@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NovaNAS TV · 客厅影院与电视直播</title>
+  <link rel="stylesheet" href="/tv.css" />
+</head>
+<body>
+  <div class="tv-bg"></div>
+
+  <div class="tv-shell">
+    <!-- 左侧极简大屏导航栏 -->
+    <aside class="tv-rail">
+      <div class="tv-brand" title="NovaNAS TV">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="2" y="5" width="20" height="14" rx="3"/>
+          <path d="M8 21h8M12 19v2"/>
+        </svg>
+      </div>
+      <nav class="tv-nav">
+        <button class="tv-nav-btn active focusable" data-tv-tab="home" tabindex="0">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
+          <span>首页</span>
+        </button>
+        <button class="tv-nav-btn focusable" data-tv-tab="live" tabindex="0">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="6" width="20" height="14" rx="2.5"/><path d="M17 2l-5 4-5-4"/></svg>
+          <span>直播</span>
+        </button>
+        <button class="tv-nav-btn focusable" data-tv-tab="movies" tabindex="0">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="3"/><polygon points="10,8.5 16,12 10,15.5" fill="currentColor" stroke="none"/></svg>
+          <span>影视</span>
+        </button>
+        <button class="tv-nav-btn focusable" data-tv-tab="photos" tabindex="0">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.5" fill="currentColor"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg>
+          <span>相册</span>
+        </button>
+      </nav>
+      <div class="tv-clock" id="tv-clock">--:--</div>
+    </aside>
+
+    <!-- 右侧大屏主舞台 -->
+    <main class="tv-stage">
+      <!-- 1. 影院首页 -->
+      <section id="tv-page-home" class="tv-page active">
+        <div id="tv-hero" class="tv-hero">
+          <div class="tv-hero-content">
+            <span class="tv-kicker">NOVANAS 客厅影院</span>
+            <h1 id="tv-hero-title">欢迎来到家庭影院</h1>
+            <p id="tv-hero-sub">遥控器方向键选片 · 直播支持 ↑↓ 直接换台</p>
+            <div class="tv-hero-actions">
+              <button id="tv-hero-play" class="tv-cta focusable" tabindex="0">立即观看</button>
+              <button id="tv-hero-live" class="tv-cta-ghost focusable" tabindex="0">看电视直播</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="tv-row-title">热门电视直播</div>
+        <div id="tv-home-live" class="tv-hrow"></div>
+
+        <div class="tv-row-title">最近影片</div>
+        <div id="tv-home-videos" class="tv-hrow"></div>
+
+        <div class="tv-row-title">家庭相册</div>
+        <div id="tv-home-photos" class="tv-hrow"></div>
+      </section>
+
+      <!-- 2. 电视直播 (IPTV) -->
+      <section id="tv-page-live" class="tv-page">
+        <div class="tv-page-header">
+          <h2>电视直播 · IPTV</h2>
+          <span class="tv-tip">全屏播放时按 ↑ / ↓ 换台 · ← / → 切换线路 · 返回键退出</span>
+        </div>
+        <div id="tv-live-groups" class="tv-chips"></div>
+        <div id="tv-live-grid" class="tv-channel-grid"></div>
+      </section>
+
+      <!-- 3. 本地影视库 -->
+      <section id="tv-page-movies" class="tv-page">
+        <div class="tv-page-header">
+          <h2>本地影视库</h2>
+          <span id="tv-movies-count" class="tv-tip">自动扫描 NAS 全部目录</span>
+        </div>
+        <div id="tv-movie-folders" class="tv-chips"></div>
+        <div id="tv-movie-grid" class="tv-poster-grid"></div>
+      </section>
+
+      <!-- 4. 家庭相册 -->
+      <section id="tv-page-photos" class="tv-page">
+        <div class="tv-page-header">
+          <h2>家庭相册</h2>
+          <button id="tv-btn-slideshow" class="tv-cta focusable" style="height:44px;padding:0 22px;font-size:16px;" tabindex="0">▶ 开启全屏幻灯片</button>
+        </div>
+        <div id="tv-photo-grid" class="tv-photo-grid"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 全屏播放器（影片 + IPTV 直播共用） -->
+  <div id="tv-player" class="tv-fullscreen hidden">
+    <video id="tv-video" playsinline autoplay></video>
+    <div id="tv-osd" class="tv-osd">
+      <div class="tv-osd-left">
+        <span id="tv-osd-badge" class="tv-live-badge">LIVE</span>
+        <div>
+          <div id="tv-osd-title" class="tv-osd-title">--</div>
+          <div id="tv-osd-sub" class="tv-osd-sub">--</div>
+        </div>
+      </div>
+      <div class="tv-osd-hints" id="tv-osd-hints">↑↓ 换台 · ←→ 切线 · OK 信息 · 返回退出</div>
+    </div>
+  </div>
+
+  <!-- 全屏相册幻灯片 -->
+  <div id="tv-slideshow" class="tv-fullscreen hidden">
+    <img id="tv-slide-img" src="" alt="" />
+    <div class="tv-osd">
+      <div id="tv-slide-title" class="tv-osd-title">--</div>
+      <div id="tv-slide-sub" class="tv-osd-hints">←→ 切图 · OK 暂停/继续轮播 · 返回退出</div>
+    </div>
+  </div>
+
+  <script src="/hls.min.js"></script>
+  <script src="/tv.js"></script>
+</body>
+</html>

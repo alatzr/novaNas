@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*.tmp
+
+# Logs
+*.log
+
+# Personal Credentials, Cookies & Private User Data (NEVER COMMIT)
+config.json
+ai_config.json
+ai_history.json
+pica_config.json
+iptv_config.json
+iptv_favs.json
+comic_progress.json
+comic_favs.json
+comic_sources.json
+notes.json
+wol_devices.json
+wallpaper_config.json
+bills_data.json
+vault_data.json
+known_devices.json
+cf_tunnel_token
+ytdlp_cookies.txt
+ncm_cookie.txt
+
+# Runtime caches & temp directories
+thumbs/
+clipboard_tmp/
+agent_workspace/
+venera_sources/
+static/wallpapers/custom_*

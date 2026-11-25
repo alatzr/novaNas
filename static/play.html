@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>NovaNAS 云游戏厅</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; background: #07090f; color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; overflow: hidden; display: flex; flex-direction: column; }
+    .play-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
+      background: rgba(13, 17, 28, 0.88); backdrop-filter: blur(18px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12); flex-shrink: 0; z-index: 20;
+    }
+    .play-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .play-title { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .core-badge { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: rgba(139, 92, 246, 0.25); color: #ddd6fe; border: 1px solid rgba(167, 139, 250, 0.35); flex-shrink: 0; }
+    .play-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .pbtn {
+      border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.08);
+      color: #fff; font-size: 12px; padding: 5px 10px; border-radius: 9px; cursor: pointer;
+    }
+    .pbtn.primary { background: linear-gradient(135deg, #ec4899, #8b5cf6); border-color: transparent; font-weight: 600; }
+    #game-wrap { flex: 1; width: 100%; min-height: 0; position: relative; }
+    #game { width: 100%; height: 100%; }
+    #toast {
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.92); color: #fff; padding: 8px 16px; border-radius: 999px;
+      font-size: 12.5px; border: 1px solid rgba(255, 255, 255, 0.16); z-index: 99; display: none;
+    }
+  </style>
+</head>
+<body>
+  <header class="play-bar">
+    <div class="play-left">
+      <button class="pbtn" onclick="history.length > 1 ? history.back() : (location.href='/')">← 返回</button>
+      <span id="core-badge" class="core-badge">EMU</span>
+      <span id="game-title" class="play-title">加载中...</span>
+    </div>
+    <div class="play-actions">
+      <button id="btn-cloud-load" class="pbtn">☁ 读档</button>
+      <button id="btn-cloud-save" class="pbtn primary">☁ 存档</button>
+    </div>
+  </header>
+  <div id="game-wrap"><div id="game"></div></div>
+  <div id="toast"></div>
+
+  <script>
+    const qs = new URLSearchParams(location.search);
+    const gameId = qs.get("id") || "";
+    const gamePath = qs.get("path") || "";
+    const gameCore = qs.get("core") || "gba";
+    const gameName = qs.get("name") || "复古游戏";
+
+    document.getElementById("game-title").textContent = gameName;
+    document.getElementById("core-badge").textContent = gameCore.toUpperCase();
+    document.title = `${gameName} · NovaNAS 云游戏厅`;
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.style.display = "block";
+      clearTimeout(showToast._tm);
+      showToast._tm = setTimeout(() => { t.style.display = "none"; }, 2600);
+    }
+
+    window.EJS_player = "#game";
+    window.EJS_core = gameCore;
+    window.EJS_gameUrl = `/api/files/raw?path=${encodeURIComponent(gamePath)}`;
+    window.EJS_pathtodata = "https://cdn.emulatorjs.org/stable/data/";
+    window.EJS_language = "zh-CN";
+    window.EJS_color = "#8b5cf6";
+    window.EJS_startOnLoaded = true;
+    if (gameCore === "psp" && window.crossOriginIsolated) {
+      window.EJS_threads = true;
+    }
+
+    async function cloudSave() {
+      try {
+        const emu = window.EJS_emulator;
+        if (!emu || !emu.gameManager || !emu.gameManager.getState) {
+          showToast("请等待游戏启动完成后再存档");
+          return;
+        }
+        const stateBytes = emu.gameManager.getState();
+        if (!stateBytes || !stateBytes.length) {
+          showToast("当前核心暂未返回存档数据");
+          return;
+        }
+        showToast("正在上传云存档到 NAS...");
+        const res = await fetch(`/api/games/save?id=${encodeURIComponent(gameId)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: stateBytes,
+        });
+        if (!res.ok) throw new Error("上传失败");
+        showToast("☁ 云存档已保存到 NAS！");
+      } catch (e) {
+        showToast("云存档失败：" + e.message);
+      }
+    }
+
+    async function cloudLoad() {
+      try {
+        const emu = window.EJS_emulator;
+        if (!emu || !emu.gameManager || !emu.gameManager.loadState) {
+          showToast("请等待游戏启动完成后再读档");
+          return;
+        }
+        showToast("正在从 NAS 读取云存档...");
+        const res = await fetch(`/api/games/save?id=${encodeURIComponent(gameId)}`, { cache: "no-store" });
+        if (res.status === 404) { showToast("该游戏暂无云存档"); return; }
+        if (!res.ok) throw new Error("下载存档失败");
+        const buf = new Uint8Array(await res.arrayBuffer());
+        emu.gameManager.loadState(buf);
+        showToast("☁ 云存档已恢复！");
+      } catch (e) {
+        showToast("读档失败：" + e.message);
+      }
+    }
+
+    document.getElementById("btn-cloud-save").onclick = cloudSave;
+    document.getElementById("btn-cloud-load").onclick = cloudLoad;
+
+    const s = document.createElement("script");
+    s.src = "https://cdn.emulatorjs.org/stable/data/loader.js";
+    document.body.appendChild(s);
+  </script>
+</body>
+</html>

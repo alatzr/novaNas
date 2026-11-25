@@ -1,0 +1,1879 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#090b10" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="NovaNAS" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg?v=20261125d" />
+  <link rel="apple-touch-icon" href="/icon.svg?v=20261125d" />
+  <title>NovaNAS</title>
+  <link rel="stylesheet" href="/style.css?v=20261126ai4" />
+</head>
+<body>
+  <div class="ambient-glow"></div>
+  <div id="app-wallpaper" class="app-wallpaper" aria-hidden="true"></div>
+
+  <!-- 登录页 -->
+  <div id="login-view" class="login-screen hidden">
+    <div class="login-bg-blur" aria-hidden="true"></div>
+    <div class="login-bg-main" aria-hidden="true"></div>
+    <div class="login-bg-vignette" aria-hidden="true"></div>
+    <div class="login-panel">
+      <div class="login-logo">
+        <svg viewBox="0 0 64 64" width="42" height="42" fill="none">
+          <defs>
+            <linearGradient id="lgCore" x1="16" y1="12" x2="48" y2="52" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#ffffff"/>
+              <stop offset="100%" stop-color="#fce7f3"/>
+            </linearGradient>
+          </defs>
+          <path d="M32 10L38.2 25.8L54 32L38.2 38.2L32 54L25.8 38.2L10 32L25.8 25.8L32 10Z" fill="url(#lgCore)"/>
+          <circle cx="48" cy="16" r="2.8" fill="#ffffff" fill-opacity="0.92"/>
+          <circle cx="17" cy="47" r="2" fill="#ffffff" fill-opacity="0.72"/>
+        </svg>
+      </div>
+      <h1 class="login-title">NovaNAS</h1>
+      <form id="login-form">
+        <div class="login-input-wrap">
+          <input id="login-password" class="field-input login-input" type="password" placeholder="输入访问密码" autocomplete="current-password" required />
+          <button type="button" id="btn-toggle-pw" class="login-eye-btn" title="显示/隐藏密码" aria-label="显示/隐藏密码">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+        <div id="login-error" class="form-error hidden"></div>
+        <button type="submit" class="btn btn-lg btn-full login-submit">
+          <span>解锁进入</span>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 主应用外壳 -->
+  <div id="app-view" class="app-layout hidden">
+    <!-- 桌面端悬浮毛玻璃侧边栏 (Arc / macOS 风格) -->
+    <aside class="sidebar" id="app-sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark">
+          <svg viewBox="0 0 64 64" width="20" height="20" fill="none">
+            <path d="M32 10L38.2 25.8L54 32L38.2 38.2L32 54L25.8 38.2L10 32L25.8 25.8L32 10Z" fill="#ffffff"/>
+            <circle cx="48" cy="16" r="2.8" fill="#ffffff" fill-opacity="0.9"/>
+          </svg>
+        </div>
+        <div class="sidebar-brand-text">
+          <div class="brand-name">NovaNAS</div>
+          <div id="side-ip" class="brand-sub">私人云主机</div>
+        </div>
+        <button id="btn-sidebar-collapse" class="sidebar-collapse-btn" title="收起/展开侧边栏">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+        </button>
+      </div>
+
+      <button id="btn-side-cmdk" class="side-cmdk-btn" title="快速搜索应用 (Ctrl + K)">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+        <span class="side-cmdk-text">快速跳转...</span>
+        <kbd class="side-cmdk-kbd">⌘K</kbd>
+      </button>
+
+      <div class="sidebar-scroll">
+        <!-- 核心常驻 -->
+        <div class="nav-group">
+          <button class="side-item active" data-nav="home" title="系统概览">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+            <span>系统概览</span>
+          </button>
+          <button class="side-item" data-nav="files" title="文件管理">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
+            <span>文件管理</span>
+          </button>
+          <button class="side-item" data-nav="music" title="私人音乐">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            <span>私人音乐</span>
+          </button>
+          <button class="side-item" data-nav="ai" title="AI 助手">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3z" stroke-linejoin="round"/></svg>
+            <span>AI 助手</span>
+          </button>
+        </div>
+
+        <!-- 影音娱乐（可折叠） -->
+        <div class="nav-group nav-collapsible" data-group="media">
+          <button type="button" class="nav-group-toggle">
+            <span>影音娱乐</span>
+            <svg class="nav-chev" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="nav-group-body">
+            <button class="side-item" data-nav="media" title="相册与影音">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><polygon points="10,8.5 16,12 10,15.5" fill="currentColor" stroke="none"/></svg>
+              <span>相册与影音</span>
+            </button>
+            <button class="side-item" data-nav="comics" title="漫画书架">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              <span>漫画书架</span>
+            </button>
+            <button class="side-item" data-nav="iptv" title="电视直播">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="20" height="14" rx="2.5"/><path d="M17 2l-5 4-5-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>电视直播</span>
+            </button>
+            <button class="side-item" data-nav="games" title="云游戏厅">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M6 12h4M8 10v4M15 11h.01M17 13h.01" stroke-linecap="round"/></svg>
+              <span>云游戏厅</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 生活工具（可折叠） -->
+        <div class="nav-group nav-collapsible" data-group="life">
+          <button type="button" class="nav-group-toggle">
+            <span>生活工具</span>
+            <svg class="nav-chev" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="nav-group-body">
+            <button class="side-item" data-nav="ytdlp" title="全网下载">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>全网下载</span>
+            </button>
+            <button class="side-item" data-nav="bills" title="账单统计">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M2 10h20M6 15h4" stroke-linecap="round"/></svg>
+              <span>账单统计</span>
+            </button>
+            <button class="side-item" data-nav="hot" title="全网热榜">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2c.5 3.5-2 5.5-2 8.5a4 4 0 1 0 8 0c0-3.5-2.5-6-6-8.5z"/></svg>
+              <span>全网热榜</span>
+            </button>
+            <button class="side-item" data-nav="privacy" title="网络隐私">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/><path d="M9 12l2 2 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>网络隐私</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 服务与系统（可折叠） -->
+        <div class="nav-group nav-collapsible" data-group="sys">
+          <button type="button" class="nav-group-toggle">
+            <span>服务与系统</span>
+            <svg class="nav-chev" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="nav-group-body">
+            <a id="side-link-qb" class="side-item" href="#" target="_blank" rel="noopener" title="磁力下载">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+              <span>磁力下载</span>
+              <span id="side-dot-qb" class="status-dot"></span>
+            </a>
+            <a id="side-link-openlist" class="side-item" href="#" target="_blank" rel="noopener" title="网盘聚合">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
+              <span>网盘聚合</span>
+              <span id="side-dot-openlist" class="status-dot"></span>
+            </a>
+            <button class="side-item" data-nav="connect" title="电视与挂载">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+              <span>电视与挂载</span>
+            </button>
+            <button class="side-item" data-nav="settings" title="系统设置">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span>系统设置</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="mini-disk">
+          <div class="mini-disk-head">
+            <span>存储空间</span>
+            <span id="side-disk-pct">0%</span>
+          </div>
+          <div class="mini-bar"><div id="side-disk-bar" class="mini-bar-fill"></div></div>
+          <div id="side-disk-sub" class="mini-disk-sub">可用 --</div>
+        </div>
+        <a id="net-switch-desktop" class="side-logout hidden" style="margin-bottom:6px;text-decoration:none;" href="#">
+          <span id="net-switch-desktop-label">🏠 切局域网满速</span>
+        </a>
+        <button id="btn-logout-desktop" class="side-logout">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+          <span>退出登录</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 主内容区 -->
+    <div class="workspace">
+      <!-- 移动端顶部 App 栏：左 Logo + 标题，右 切换内外网 + 退出 -->
+      <header class="mobile-header">
+        <div class="mobile-header-left">
+          <div class="mobile-logo-mark">
+            <svg viewBox="0 0 64 64" width="16" height="16" fill="none">
+              <path d="M32 10L38.2 25.8L54 32L38.2 38.2L32 54L25.8 38.2L10 32L25.8 25.8L32 10Z" fill="#ffffff"/>
+              <circle cx="48" cy="16" r="2.8" fill="#ffffff" fill-opacity="0.9"/>
+            </svg>
+          </div>
+          <span id="mobile-page-title" class="mobile-title">NovaNAS</span>
+        </div>
+        <div class="mobile-header-right">
+          <a id="net-switch-mobile" class="mobile-net-pill hidden" href="#">🌐 外网</a>
+        </div>
+      </header>
+
+      <main class="content-scroll">
+        <!-- 1. 系统概览 -->
+        <section id="page-home" class="page active">
+          <div class="page-head">
+            <div>
+              <h1>系统概览</h1>
+              <p id="uptime-text" class="page-sub">Huawei nova 2s · 正在读取运行状态...</p>
+            </div>
+            <div class="head-meta">
+              <span id="top-clock" class="clock-badge">--:--</span>
+            </div>
+          </div>
+
+          <div id="default-pw-banner" class="notice-bar hidden">
+            <span>安全提示：当前仍在使用初始密码，建议尽快修改。</span>
+            <button class="btn btn-sm btn-primary" data-nav="settings">前往修改</button>
+          </div>
+
+          <!-- 硬件监控环形卡片 -->
+          <div class="metrics-grid">
+            <div class="metric-card">
+              <div class="ring-wrap">
+                <svg class="ring-svg" viewBox="0 0 64 64">
+                  <circle class="ring-bg" cx="32" cy="32" r="26"/>
+                  <circle id="ring-cpu" class="ring-fg stroke-blue" cx="32" cy="32" r="26"/>
+                </svg>
+                <span id="stat-cpu" class="ring-val">0%</span>
+              </div>
+              <div class="metric-info">
+                <div class="metric-label">处理器</div>
+                <div class="metric-title">Kirin 960</div>
+                <div class="metric-sub">8 核 ARM64</div>
+              </div>
+            </div>
+
+            <div class="metric-card">
+              <div class="ring-wrap">
+                <svg class="ring-svg" viewBox="0 0 64 64">
+                  <circle class="ring-bg" cx="32" cy="32" r="26"/>
+                  <circle id="ring-mem" class="ring-fg stroke-violet" cx="32" cy="32" r="26"/>
+                </svg>
+                <span id="stat-mem" class="ring-val">0%</span>
+              </div>
+              <div class="metric-info">
+                <div class="metric-label">系统内存</div>
+                <div id="stat-mem-used" class="metric-title">--</div>
+                <div id="stat-mem-total" class="metric-sub">共 --</div>
+              </div>
+            </div>
+
+            <div class="metric-card metric-card-clickable" id="card-nas-storage" title="点击查看存储分类统计">
+              <div class="ring-wrap">
+                <svg class="ring-svg" viewBox="0 0 64 64">
+                  <circle class="ring-bg" cx="32" cy="32" r="26"/>
+                  <circle id="ring-disk" class="ring-fg stroke-teal" cx="32" cy="32" r="26"/>
+                </svg>
+                <span id="stat-disk" class="ring-val">0%</span>
+              </div>
+              <div class="metric-info">
+                <div class="metric-label">NAS 存储 <span style="opacity:.55;font-size:11px;">›</span></div>
+                <div id="stat-disk-free" class="metric-title">--</div>
+                <div id="stat-disk-total" class="metric-sub">共 --</div>
+              </div>
+            </div>
+
+            <div class="metric-card">
+              <div class="ring-wrap">
+                <svg class="ring-svg" viewBox="0 0 64 64">
+                  <circle class="ring-bg" cx="32" cy="32" r="26"/>
+                  <circle id="ring-bat" class="ring-fg stroke-emerald" cx="32" cy="32" r="26"/>
+                </svg>
+                <span id="stat-bat" class="ring-val">--%</span>
+              </div>
+              <div class="metric-info">
+                <div class="metric-label">电池电源</div>
+                <div id="stat-bat-status" class="metric-title">--</div>
+                <div id="stat-bat-temp" class="metric-sub">温度 --°C</div>
+              </div>
+            </div>
+
+            <div class="metric-card metric-net">
+              <div class="metric-label">实时网络</div>
+              <div class="net-speed-list">
+                <div class="net-speed-row">
+                  <span class="net-badge down">↓</span>
+                  <span id="stat-rx" class="net-num">0 B/s</span>
+                </div>
+                <div class="net-speed-row">
+                  <span class="net-badge up">↑</span>
+                  <span id="stat-tx" class="net-num">0 B/s</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="metric-card metric-clock">
+              <div class="metric-label">当前时间</div>
+              <div id="card-clock-time" class="clock-card-time">--:--:--</div>
+              <div id="card-clock-date" class="metric-sub">--/-- 周--</div>
+            </div>
+          </div>
+
+          <div class="launcher-header">
+            <div class="launcher-cats" id="launcher-cats">
+              <button class="lcat-pill active" data-lcat="pinned">⭐ 常用</button>
+              <button class="lcat-pill" data-lcat="media">影音娱乐</button>
+              <button class="lcat-pill" data-lcat="life">生活工具</button>
+              <button class="lcat-pill" data-lcat="net">服务与网络</button>
+              <button class="lcat-pill" data-lcat="all">全部</button>
+            </div>
+            <button id="btn-home-cmdk" class="launcher-search-pill" title="快速搜索应用 (Ctrl + K)">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+              <span>搜应用</span>
+              <kbd>⌘K</kbd>
+            </button>
+          </div>
+          <div class="app-launcher" id="home-app-launcher">
+            <button class="launch-tile" data-nav="files" data-app-id="files" data-cat="life">
+              <div class="tile-icon grad-blue">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">文件管理</div>
+                <div class="tile-desc">上传、整理与多选操作</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="music" data-app-id="music" data-cat="media">
+              <div class="tile-icon grad-rose">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">私人音乐</div>
+                <div class="tile-desc">网易云 VIP 与本地无损</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="ai" data-app-id="ai" data-cat="life">
+              <div class="tile-icon grad-violet">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3z" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">AI 助手</div>
+                <div class="tile-desc">智能对话、记账与控 NAS</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="media" data-app-id="media" data-cat="media">
+              <div class="tile-icon grad-rose">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="3"/><polygon points="10,8.5 16,12 10,15.5" fill="currentColor" stroke="none"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">相册与影音</div>
+                <div class="tile-desc">照片墙与电影在线播</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="comics" data-app-id="comics" data-cat="media">
+              <div class="tile-icon grad-orange">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">漫画书架</div>
+                <div class="tile-desc">本地 CBZ 与 67+ 漫画源</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="ytdlp" data-app-id="ytdlp" data-cat="life">
+              <div class="tile-icon grad-emerald">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">全网下载</div>
+                <div class="tile-desc">抖音 / B站 / X / YouTube</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="bills" data-app-id="bills" data-cat="life">
+              <div class="tile-icon grad-amber">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M2 10h20M6 15h4" stroke-linecap="round"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">账单统计</div>
+                <div class="tile-desc">AI 自动记账与收支分析</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="hot" data-app-id="hot" data-cat="life">
+              <div class="tile-icon grad-rose">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2c.5 3.5-2 5.5-2 8.5a4 4 0 1 0 8 0c0-3.5-2.5-6-6-8.5z"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">全网热榜</div>
+                <div class="tile-desc">B站 / 微博 / 抖音 / GitHub</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="iptv" data-app-id="iptv" data-cat="media">
+              <div class="tile-icon grad-sky">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="6" width="20" height="14" rx="2.5"/><path d="M17 2l-5 4-5-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">电视直播</div>
+                <div class="tile-desc">央视 / 卫视高清 IPTV</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="games" data-app-id="games" data-cat="media">
+              <div class="tile-icon grad-indigo">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M6 12h4M8 10v4M15 11h.01M17 13h.01" stroke-linecap="round"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">云游戏厅</div>
+                <div class="tile-desc">GBA / NES / SFC 云存档</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="privacy" data-app-id="privacy" data-cat="net">
+              <div class="tile-icon grad-blue">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/><path d="M9 12l2 2 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">网络隐私</div>
+                <div class="tile-desc">蹭网检测 / 测速 / 密码箱</div>
+              </div>
+            </button>
+
+            <a id="link-qb" class="launch-tile" href="#" target="_blank" rel="noopener" data-app-id="qb" data-cat="net">
+              <div class="tile-icon grad-cyan">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">磁力下载 <span id="dot-qb" class="status-dot"></span></div>
+                <div class="tile-desc">qBittorrent 挂机下载</div>
+              </div>
+            </a>
+
+            <a id="link-openlist" class="launch-tile" href="#" target="_blank" rel="noopener" data-app-id="openlist" data-cat="net">
+              <div class="tile-icon grad-indigo">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">网盘聚合 <span id="dot-openlist" class="status-dot"></span></div>
+                <div class="tile-desc">OpenList 与 WebDAV</div>
+              </div>
+            </a>
+
+            <button class="launch-tile" data-nav="connect" data-app-id="connect" data-cat="net">
+              <div class="tile-icon grad-amber">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">电视与挂载 <span id="dot-dlna" class="status-dot"></span></div>
+                <div class="tile-desc">DLNA / WebDAV 挂载</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="connect" data-focus-wol="1" data-app-id="wol" data-cat="net">
+              <div class="tile-icon grad-cyan">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18.36 6.64a9 9 0 1 1-12.73 0M12 2v10" stroke-linecap="round"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">远程开机</div>
+                <div class="tile-desc">局域网 WOL 唤醒电脑</div>
+              </div>
+            </button>
+          </div>
+
+          <!-- 跨端共享便签（存储分类统计已移至上方「NAS 存储」点击浮窗） -->
+          <div style="margin-top:22px;">
+            <div class="surface-card">
+              <div class="card-title-row">
+                <h3>跨端共享剪贴板 / 便签</h3>
+                <button id="btn-clear-notes" class="btn btn-xs btn-ghost">清空</button>
+              </div>
+              <form id="note-form" class="note-input-row">
+                <input id="note-input" class="field-input note-field" type="text" placeholder="文字、截图(Ctrl+V)或传 ≤50MB 临时文件(24h释放)..." />
+                <input id="note-file-input" type="file" multiple class="hidden" />
+                <button type="button" id="btn-note-upload" class="btn btn-sm btn-soft" title="上传图片或 ≤50MB 文件">📎 文件</button>
+                <button type="submit" class="btn btn-sm btn-primary">发送</button>
+              </form>
+              <div id="notes-list" class="notes-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. 文件管理 -->
+        <section id="page-files" class="page">
+          <div class="surface-card" id="files-panel">
+            <!-- 顶部工具栏 -->
+            <div class="fm-header">
+              <div class="fm-path-row">
+                <button id="btn-parent-dir" class="icon-btn" title="返回上一级">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+                </button>
+                <div class="breadcrumbs" id="file-breadcrumbs"></div>
+              </div>
+
+              <div class="fm-tools">
+                <div class="search-box">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                  <input id="file-search" type="search" placeholder="筛选或回车全盘搜..." />
+                </div>
+                <button id="btn-global-search" class="btn btn-xs btn-soft" title="全盘递归搜索整个 NAS">全盘搜</button>
+
+                <div id="file-zoom-wrap" class="zoom-pill hidden" title="调节缩略图大小">
+                  <button type="button" class="zoom-step" data-zoom-target="file" data-zoom-delta="-24">−</button>
+                  <input id="file-zoom-range" class="zoom-slider" type="range" min="72" max="280" step="4" value="148" />
+                  <button type="button" class="zoom-step" data-zoom-target="file" data-zoom-delta="24">+</button>
+                </div>
+
+                <button id="btn-view-mode" class="icon-btn" title="切换列表/网格视图"></button>
+                <button id="btn-mkdir" class="icon-btn" title="新建文件夹">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/><path d="M12 11v5M9.5 13.5h5"/></svg>
+                </button>
+                <button id="btn-refresh-files" class="icon-btn" title="刷新">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+                </button>
+                <label class="btn btn-primary btn-upload-trigger">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                  <span>上传</span>
+                  <input id="file-upload-input" type="file" multiple hidden />
+                </label>
+              </div>
+            </div>
+
+            <!-- 快捷目录胶囊 -->
+            <div class="pill-strip">
+              <button class="dir-pill" data-dir="/">全部</button>
+              <button class="dir-pill" data-dir="/Movies">电影</button>
+              <button class="dir-pill" data-dir="/Downloads">下载</button>
+              <button class="dir-pill" data-dir="/Photos">相册</button>
+              <button class="dir-pill" data-dir="/Files">文档</button>
+            </div>
+
+            <!-- 批量操作浮动条 -->
+            <div id="selection-bar" class="floating-bar hidden">
+              <span id="selection-count" class="bar-label">已选 0 项</span>
+              <div class="bar-actions">
+                <button id="act-copy" class="btn btn-xs btn-soft">复制</button>
+                <button id="act-cut" class="btn btn-xs btn-soft">剪切</button>
+                <button id="act-move-to" class="btn btn-xs btn-soft">移动到</button>
+                <button id="act-zip-dl" class="btn btn-xs btn-soft">打包下载</button>
+                <button id="act-rename" class="btn btn-xs btn-soft">改名</button>
+                <button id="act-delete" class="btn btn-xs btn-danger">删除</button>
+                <button id="act-clear-sel" class="btn btn-xs btn-ghost">取消</button>
+              </div>
+            </div>
+
+            <!-- 剪贴板条 -->
+            <div id="clipboard-bar" class="floating-bar clip-bar hidden">
+              <span id="clipboard-info" class="bar-label">剪贴板</span>
+              <div class="bar-actions">
+                <button id="act-paste" class="btn btn-xs btn-primary">粘贴到此处</button>
+                <button id="act-clear-clip" class="btn btn-xs btn-ghost">清空</button>
+              </div>
+            </div>
+
+            <!-- 拖拽上传提示（仅桌面显式或拖拽激活） -->
+            <div id="dropzone" class="drop-banner">
+              拖拽文件到此处上传 · 支持 Ctrl/Shift 多选、右键菜单与 Ctrl+C/X/V
+            </div>
+
+            <div id="upload-queue" class="upload-queue hidden"></div>
+
+            <!-- 列表视图 -->
+            <div id="file-table-wrap" class="file-list-wrap">
+              <div class="list-head-row">
+                <div class="lh-check"><input id="check-all-files" type="checkbox" title="全选" /></div>
+                <button class="lh-name sortable" data-sort="name">名称 <span class="sort-ind"></span></button>
+                <button class="lh-size sortable" data-sort="size">大小 <span class="sort-ind"></span></button>
+                <button class="lh-time sortable" data-sort="mtime">修改时间 <span class="sort-ind"></span></button>
+                <div class="lh-ops"></div>
+              </div>
+              <div id="file-list-body" class="file-rows"></div>
+            </div>
+
+            <!-- 网格视图 -->
+            <div id="file-grid-wrap" class="file-grid hidden"></div>
+          </div>
+        </section>
+
+        <!-- 3. 相册与影音 -->
+        <section id="page-media" class="page">
+          <div class="surface-card">
+            <div class="fm-header">
+              <div class="segmented-tabs">
+                <button class="seg-btn active" data-media-tab="all-video">全部视频</button>
+                <button class="seg-btn" data-media-tab="Movies">电影</button>
+                <button class="seg-btn" data-media-tab="Downloads">下载</button>
+                <button class="seg-btn" data-media-tab="photos">相册</button>
+              </div>
+              <div class="fm-tools">
+                <div class="zoom-pill" title="调节缩略图大小">
+                  <button type="button" class="zoom-step" data-zoom-target="media" data-zoom-delta="-24">−</button>
+                  <input id="media-zoom-range" class="zoom-slider" type="range" min="72" max="300" step="4" value="180" />
+                  <button type="button" class="zoom-step" data-zoom-target="media" data-zoom-delta="24">+</button>
+                </div>
+                <div class="search-box">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                  <input id="media-search" type="search" placeholder="搜索片名或照片..." />
+                </div>
+                <button id="btn-refresh-media" class="icon-btn" title="重新扫描">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+                </button>
+              </div>
+            </div>
+            <div id="media-grid" class="media-grid"></div>
+          </div>
+        </section>
+
+        <!-- 3.5 漫画书架 -->
+        <section id="page-comics" class="page">
+          <div class="surface-card">
+            <div class="fm-header">
+              <div class="segmented-tabs">
+                <button class="seg-btn comic-tab active" data-comic-tab="popular">热门排行</button>
+                <button class="seg-btn comic-tab" data-comic-tab="latest">最新更新</button>
+                <button class="seg-btn comic-tab" data-comic-tab="favorites">我的收藏</button>
+                <button class="seg-btn comic-tab" data-comic-tab="local">本地书架</button>
+              </div>
+              <div class="fm-tools">
+                <select id="comic-provider" class="select-pill" title="漫画源">
+                  <optgroup label="内置核心源">
+                    <option value="pica">Pica (哔咔)</option>
+                    <option value="jm">JMComic (禁漫)</option>
+                    <option value="mangadex">MangaDex</option>
+                  </optgroup>
+                  <optgroup id="venera-optgroup" label="Venera 漫画源 (加载中...)"></optgroup>
+                </select>
+                <select id="comic-lang" class="select-pill hidden" title="翻译语言">
+                  <option value="zh">中文优先</option>
+                  <option value="all">全部语言</option>
+                  <option value="en">English</option>
+                  <option value="ja">日本語</option>
+                </select>
+                <select id="pica-tt" class="select-pill" title="榜单周期">
+                  <option value="H24">24小时榜</option>
+                  <option value="D7">7天榜</option>
+                  <option value="D30">30天榜</option>
+                </select>
+                <select id="pica-sort" class="select-pill hidden" title="分类排序">
+                  <option value="ld">最多爱心</option>
+                  <option value="vd">最多观看</option>
+                  <option value="dd">最新上传</option>
+                  <option value="da">最早上传</option>
+                </select>
+                <select id="jm-time" class="select-pill hidden" title="JM 榜单周期">
+                  <option value="week">周榜</option>
+                  <option value="month">月榜</option>
+                  <option value="day">日榜</option>
+                  <option value="all">总榜</option>
+                </select>
+                <button id="btn-pica-config" class="btn btn-sm btn-soft" title="配置哔咔账号与代理">账号/代理</button>
+                <button id="btn-pica-punch" class="btn btn-sm btn-soft" title="哔咔每日打卡">打卡</button>
+                <div class="search-box">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                  <input id="comic-search" type="search" placeholder="搜索关键词或车牌/ID(#分隔)..." />
+                </div>
+                <button id="btn-comic-search" class="btn btn-sm btn-primary">搜索</button>
+              </div>
+            </div>
+            <div id="comic-cat-bar" class="comic-cat-bar hidden"></div>
+            <div id="comic-dl-banner" class="comic-dl-banner hidden"></div>
+            <div id="comic-shelf" class="comic-grid"></div>
+            <div id="comic-more-wrap" class="comic-more-wrap hidden">
+              <button id="btn-comic-more" class="btn btn-soft">加载更多</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3.9 AI 智能助手 (Nanobot Agent Workbench) -->
+        <section id="page-ai" class="page">
+          <div class="surface-card ai-shell ai-shell-clean">
+            <!-- 极简单行顶栏 (ChatGPT / Claude 风格)：左历史抽屉 · 中对话标题 · 右新建与设置 -->
+            <div class="ai-topbar-clean">
+              <button id="btn-ai-history" class="ai-icon-btn" title="历史对话">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="15" y2="12"/><line x1="4" y1="17" x2="18" y2="17"/></svg>
+              </button>
+              <button id="ai-current-title-btn" class="ai-title-trigger" title="点击切换历史对话">
+                <span id="ai-current-title">新对话</span>
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div class="ai-topbar-acts">
+                <button id="btn-ai-new" class="ai-icon-btn" title="开启新对话">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+                <button id="btn-ai-settings" class="ai-icon-btn" title="AI 设置（模型 / API / 记忆 / 技能 / 定时）">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                </button>
+              </div>
+              <select id="ai-session-select" class="hidden"></select>
+            </div>
+
+            <!-- 纯净沉浸式对话区 -->
+            <div id="ai-panel-chat" class="ai-subpanel ai-chat-stage">
+              <div id="ai-messages" class="ai-messages ai-messages-clean"></div>
+              <div class="ai-composer-wrap">
+                <form id="ai-chat-form" class="ai-input-bar ai-composer-pill">
+                  <textarea id="ai-input" class="field-input ai-textarea" rows="1"></textarea>
+                  <button id="ai-send-btn" type="submit" class="btn btn-primary ai-send-btn">发送</button>
+                </form>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3.91 私人音乐站 -->
+        <section id="page-music" class="page">
+          <div class="ym-shell">
+            <!-- 动态专辑封面流光背景 -->
+            <div id="ym-ambient-bg" class="ym-ambient-bg"></div>
+
+            <!-- 顶部极简毛玻璃导航栏：仅保留搜索框 + 账号 -->
+            <header class="ym-topbar">
+              <div class="ym-search">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                <input id="music-search" type="search" placeholder="搜索网易云全网歌曲（回车）或筛选本地..." />
+              </div>
+
+              <div class="ym-top-actions">
+                <input id="music-upload-input" type="file" accept="audio/*,.lrc,.flac,.mp3,.m4a,.wav,.ogg" multiple class="hidden" />
+                <div id="ncm-account-box" class="ym-account"></div>
+              </div>
+            </header>
+
+            <!-- 扫码登录浮层卡片 -->
+            <div id="ncm-qr-box" class="ym-qr-card hidden">
+              <img id="ncm-qr-img" src="" alt="网易云扫码登录" class="ym-qr-img" />
+              <div class="ym-qr-info">
+                <div class="ym-qr-title">打开手机「网易云音乐 App」扫码登录</div>
+                <div id="ncm-qr-status" class="ym-qr-sub">等待扫码...</div>
+                <div class="btn-group" style="margin-top:12px;">
+                  <button id="btn-ncm-qr-refresh" class="ym-pill-btn">刷新二维码</button>
+                  <button id="btn-ncm-qr-cancel" class="ym-pill-btn ym-pill-ghost">关闭</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 主体双栏：左沉浸播放台 + 右歌单/曲目库 -->
+            <div class="ym-body">
+              <!-- 左侧：Apple Music / YesPlayMusic 风格沉浸播放台（手机端自动变为全屏上滑播放页） -->
+              <aside class="ym-stage" id="ym-stage">
+                <div class="ym-mobile-sheet-bar">
+                  <button id="ym-mobile-close" class="ym-mobile-close" title="收起播放页" aria-label="收起播放页">
+                    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                  <div class="ym-sheet-grabber"></div>
+                  <button id="ym-mobile-lrc-toggle" class="ym-mobile-close" title="切换全屏歌词" style="font-size:13px;font-weight:700;">词</button>
+                </div>
+                <div class="ym-cover-wrap" id="ym-cover-wrap">
+                  <img id="music-now-cover" class="ym-cover hidden" alt="" />
+                  <div id="ym-cover-placeholder" class="ym-cover-placeholder">
+                    <svg viewBox="0 0 24 24" width="54" height="54" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3v3M12 18v3" opacity=".4"/></svg>
+                  </div>
+                </div>
+
+                <div class="ym-meta">
+                  <div id="music-now-title" class="ym-title">未在播放</div>
+                  <div id="music-now-artist" class="ym-artist">选择一首歌曲开始聆听</div>
+                </div>
+
+                <!-- 进度条与时间 -->
+                <div class="ym-progress-wrap">
+                  <input id="ym-seek" class="ym-seek" type="range" min="0" max="1000" value="0" />
+                  <div class="ym-time-row">
+                    <span id="ym-cur-time">00:00</span>
+                    <span id="ym-dur-time">00:00</span>
+                  </div>
+                </div>
+
+                <!-- 播放控制 -->
+                <div class="ym-controls">
+                  <button id="ym-btn-mode" class="ym-ctrl-btn" title="列表循环 / 随机播放">
+                    <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                  </button>
+                  <button id="ym-btn-prev" class="ym-ctrl-btn" title="上一首">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+                  </button>
+                  <button id="ym-btn-play" class="ym-play-btn" title="播放 / 暂停">
+                    <svg id="ym-play-icon" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><polygon points="7,4 20,12 7,20"/></svg>
+                  </button>
+                  <button id="ym-btn-next" class="ym-ctrl-btn" title="下一首">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                  </button>
+                  <button id="ym-btn-like" class="ym-ctrl-btn ym-like-btn" title="红心收藏到「我喜欢的音乐」">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+                  </button>
+                </div>
+
+                <!-- Apple Music 风格渐变同步歌词 -->
+                <div id="music-lrc-box" class="ym-lyrics">
+                  <div class="ym-lrc-empty">点击任意歌曲，支持本地 .lrc 与网易云同步歌词</div>
+                </div>
+              </aside>
+
+              <!-- 右侧：横向封面歌单墙（含本地音乐默认歌单）+ 曲目列表 -->
+              <main class="ym-library">
+                <div id="ym-shelf-wrap" class="ym-shelf-wrap">
+                  <div id="ym-playlist-shelf" class="ym-shelf"></div>
+                </div>
+
+                <div class="ym-list-head">
+                  <span id="ym-list-title" class="ym-list-title">本地音乐</span>
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <button id="btn-music-upload" class="ym-pill-btn" style="height:26px;padding:0 10px;font-size:11.5px;">＋ 上传</button>
+                    <span id="ym-list-count" class="ym-list-count">0 首</span>
+                  </div>
+                </div>
+
+                <div id="music-list" class="ym-track-list"></div>
+              </main>
+            </div>
+          </div>
+
+          <!-- 仅手机端显示的 Apple Music 风格底部毛玻璃播放胶囊（含顺序/随机/单曲循环切换） -->
+          <div id="ym-mobile-dock" class="ym-mobile-dock hidden">
+            <img id="ym-dock-cover" class="ym-dock-cover hidden" alt="" />
+            <div id="ym-dock-ph" class="ym-dock-cover ym-dock-ph">🎵</div>
+            <div class="ym-dock-info">
+              <div id="ym-dock-title" class="ym-dock-title">未在播放</div>
+              <div id="ym-dock-sub" class="ym-dock-sub">点击展开全屏播放与歌词</div>
+            </div>
+            <div class="ym-dock-actions">
+              <button id="ym-dock-mode" class="ym-dock-btn" title="顺序播放 / 随机播放 / 单曲循环" aria-label="播放模式">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+              </button>
+              <button id="ym-dock-play" class="ym-dock-btn" aria-label="播放/暂停">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><polygon points="7,4 20,12 7,20"/></svg>
+              </button>
+              <button id="ym-dock-next" class="ym-dock-btn" aria-label="下一首">
+                <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3.92 复古云游戏厅 -->
+        <section id="page-games" class="page">
+          <div class="surface-card">
+            <div class="fm-header">
+              <div class="fm-tools">
+                <h3 style="margin:0;">🕹️ 复古云游戏厅</h3>
+                <button id="btn-games-refresh" class="btn btn-xs btn-soft">刷新</button>
+                <button id="btn-games-upload" class="btn btn-xs btn-primary">上传 ROM</button>
+                <input id="games-upload-input" type="file" multiple class="hidden" />
+              </div>
+              <span class="muted-text" style="font-size:12px;">支持 PSP(.iso/.cso) / NDS / PS1 / GBA / NES / SFC / N64 / MD / 街机(/Games/Arcade/*.zip)，存档云同步</span>
+            </div>
+            <div id="games-grid" class="games-grid"></div>
+          </div>
+        </section>
+
+        <!-- 3.93 全网视频/音乐下载器 (yt-dlp) -->
+        <section id="page-ytdlp" class="page">
+          <div class="surface-card">
+            <h3 style="margin-bottom:8px;">⚡ 全网视频 / 音乐嗅探下载 (yt-dlp)</h3>
+            <p class="muted-text" style="margin-bottom:12px;">粘贴 B站 / YouTube / X / 抖音等链接，手机 NAS 后台自动下载 MP4 到 <code>/Movies</code> 或提取 MP3 到 <code>/Music</code>。</p>
+            <form id="ytdlp-form" class="ytdlp-form">
+              <input id="ytdlp-url" class="field-input" type="text" placeholder="粘贴视频链接或整段抖音/B站分享文案 (自动提取链接)..." required />
+              <div class="btn-group" style="flex-wrap:wrap;align-items:center;">
+                <select id="ytdlp-mode" class="select-pill">
+                  <option value="video">🎬 下载视频 (MP4 → /Movies)</option>
+                  <option value="audio">🎵 提取音频 (MP3 → /Music)</option>
+                </select>
+                <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-2);cursor:pointer;">
+                  <input id="ytdlp-proxy" type="checkbox" />
+                  <span>强制走代理（YouTube/X 自动启用）</span>
+                </label>
+                <button type="submit" class="btn btn-sm btn-primary">开始下载</button>
+              </div>
+            </form>
+            <details style="margin-top:12px;">
+              <summary style="cursor:pointer;font-size:12.5px;color:#93c5fd;">🍪 配置 Cookies（抖音 / X 限制视频 / B站 4K 必备）<span id="ytdlp-cookie-badge" class="note-ttl" style="margin-left:6px;">未配置</span></summary>
+              <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px;">
+                <p class="muted-text" style="font-size:11.5px;">在电脑浏览器安装「Get cookies.txt LOCALLY」插件，在抖音 / X / B站页面导出的 Netscape 格式 <code>cookies.txt</code> 内容粘贴到下方保存即可。</p>
+                <textarea id="ytdlp-cookies-input" class="field-input ai-code-area" rows="4" placeholder="# Netscape HTTP Cookie File&#10;.douyin.com&#9;TRUE&#9;/&#9;..."></textarea>
+                <div class="btn-group">
+                  <button type="button" id="btn-ytdlp-save-cookies" class="btn btn-xs btn-primary">保存 Cookies</button>
+                  <button type="button" id="btn-ytdlp-clear-cookies" class="btn btn-xs btn-ghost">清空</button>
+                </div>
+              </div>
+            </details>
+            <div class="card-title-row" style="margin:16px 0 8px;">
+              <h3 style="margin:0;font-size:14.5px;">下载任务队列</h3>
+              <button id="btn-ytdlp-refresh" class="btn btn-xs btn-soft">刷新进度</button>
+            </div>
+            <div id="ytdlp-list" class="ai-card-list"></div>
+          </div>
+        </section>
+
+        <!-- 3.7b 账单统计系统 (AI 自动记账) -->
+        <section id="page-bills" class="page">
+          <div class="surface-card">
+            <div class="card-title-row" style="margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+              <div>
+                <h2 class="section-title" style="margin:0;">💳 账单统计与 AI 自动记账</h2>
+                <p class="muted-text" style="font-size:12px;margin-top:2px;">把消费流水直接发给 AI 助手（或在下方粘贴），自动分类整理入账</p>
+              </div>
+              <div class="btn-group">
+                <select id="bills-month-select" class="select-pill"></select>
+                <button id="btn-bills-export" class="btn btn-xs btn-soft">导出 CSV</button>
+              </div>
+            </div>
+
+            <!-- AI 快速记账框 -->
+            <div class="lt-ai-box">
+              <textarea id="bills-ai-input" class="field-input" rows="2" placeholder="直接粘贴账单或用大白话输入，例如：今天午饭外卖 32.5，打车 18，昨晚充了 B站大会员 15，工资到账 8500..."></textarea>
+              <div class="btn-group" style="margin-top:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;">
+                <span class="muted-text" style="font-size:11.5px;">💡 也可以直接在「AI 助手」对话里发送账单，会自动同步到这里</span>
+                <button id="btn-bills-ai-submit" class="btn btn-sm btn-primary">🤖 AI 智能整理入账</button>
+              </div>
+              <div id="bills-ai-reply" class="lt-ai-reply hidden"></div>
+            </div>
+
+            <!-- 汇总指标卡 -->
+            <div class="lt-kpi-grid" style="margin-top:14px;">
+              <div class="lt-kpi-card">
+                <div class="lt-kpi-label">本月支出</div>
+                <div id="bills-kpi-expense" class="lt-kpi-val lt-red">¥0.00</div>
+              </div>
+              <div class="lt-kpi-card">
+                <div class="lt-kpi-label">本月收入</div>
+                <div id="bills-kpi-income" class="lt-kpi-val lt-green">¥0.00</div>
+              </div>
+              <div class="lt-kpi-card">
+                <div class="lt-kpi-label">本月结余</div>
+                <div id="bills-kpi-net" class="lt-kpi-val">¥0.00</div>
+              </div>
+              <div class="lt-kpi-card">
+                <div class="lt-kpi-label" style="display:flex;justify-content:space-between;align-items:center;">
+                  <span>月度预算</span>
+                  <button id="btn-bills-budget" class="btn btn-xs btn-ghost" style="padding:2px 6px;font-size:11px;">修改</button>
+                </div>
+                <div id="bills-kpi-budget" class="lt-kpi-val" style="font-size:16px;">¥3000 (0%)</div>
+                <div class="lt-bar-track"><div id="bills-budget-bar" class="lt-bar-fill" style="width:0%"></div></div>
+              </div>
+            </div>
+
+            <!-- 分类占比 & 近期趋势 -->
+            <div class="lt-two-col" style="margin-top:14px;">
+              <div class="lt-subcard">
+                <h3 class="lt-subcard-title">📊 支出分类占比</h3>
+                <div id="bills-cat-chart" class="lt-cat-list"></div>
+              </div>
+              <div class="lt-subcard">
+                <h3 class="lt-subcard-title">➕ 手动记一笔</h3>
+                <form id="bills-manual-form" class="lt-manual-form">
+                  <div class="lt-form-row">
+                    <select id="bill-type" class="select-pill">
+                      <option value="expense">支出</option>
+                      <option value="income">收入</option>
+                    </select>
+                    <input id="bill-amount" class="field-input" type="number" step="0.01" min="0.01" placeholder="金额 (元)" required />
+                  </div>
+                  <div class="lt-form-row">
+                    <select id="bill-category" class="select-pill">
+                      <option value="餐饮">餐饮</option>
+                      <option value="交通">交通</option>
+                      <option value="购物">购物</option>
+                      <option value="娱乐">娱乐</option>
+                      <option value="居住">居住</option>
+                      <option value="会员订阅">会员订阅</option>
+                      <option value="医疗">医疗</option>
+                      <option value="社交">社交</option>
+                      <option value="其他">其他</option>
+                      <option value="工资">工资</option>
+                      <option value="兼职">兼职</option>
+                      <option value="理财">理财</option>
+                      <option value="退款">退款</option>
+                    </select>
+                    <input id="bill-date" class="field-input" type="date" />
+                  </div>
+                  <div class="lt-form-row">
+                    <input id="bill-note" class="field-input" type="text" placeholder="备注（如：瑞幸咖啡、地铁）" />
+                    <button type="submit" class="btn btn-sm btn-primary">记账</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            <!-- 账单明细 -->
+            <div class="card-title-row" style="margin:16px 0 8px;">
+              <h3 style="margin:0;font-size:14.5px;">账单明细 <span id="bills-count-badge" class="note-ttl">0 笔</span></h3>
+            </div>
+            <div id="bills-list" class="lt-record-list"></div>
+          </div>
+        </section>
+
+        <!-- 3.7c 全网热榜 -->
+        <section id="page-hot" class="page">
+          <div class="surface-card">
+            <div class="card-title-row" style="margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+              <div>
+                <h2 class="section-title" style="margin:0;">🔥 全网热榜聚合</h2>
+                <p id="hot-meta" class="muted-text" style="font-size:12px;margin-top:2px;">实时抓取各大平台热点，5 分钟本地缓存</p>
+              </div>
+              <button id="btn-hot-refresh" class="btn btn-xs btn-soft">强制刷新</button>
+            </div>
+            <div id="hot-tabs" class="lt-tab-bar">
+              <button class="lt-tab active" data-hot="bilibili">📺 B站热门</button>
+              <button class="lt-tab" data-hot="game">🎮 游戏资讯</button>
+              <button class="lt-tab" data-hot="tech_ai">🤖 科技 AI</button>
+              <button class="lt-tab" data-hot="weibo">🔥 微博热搜</button>
+              <button class="lt-tab" data-hot="douyin">🎵 抖音热榜</button>
+              <button class="lt-tab" data-hot="baidu">🔍 百度热搜</button>
+              <button class="lt-tab" data-hot="toutiao">📰 今日头条</button>
+              <button class="lt-tab" data-hot="github">💻 GitHub</button>
+              <button class="lt-tab" data-hot="hn">🟠 Hacker News</button>
+            </div>
+            <div id="hot-list" class="lt-hot-list" style="margin-top:12px;"></div>
+          </div>
+        </section>
+
+        <!-- 3.7d 网络与隐私中心 -->
+        <section id="page-privacy" class="page">
+          <div class="surface-card">
+            <div class="card-title-row" style="margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+              <div>
+                <h2 class="section-title" style="margin:0;">🛡️ 网络与隐私中心</h2>
+                <p class="muted-text" style="font-size:12px;margin-top:2px;">局域网蹭网检测 · 内网真实测速 · AES-256-GCM 私有密码箱与 2FA</p>
+              </div>
+            </div>
+
+            <div class="lt-tab-bar" id="privacy-tabs">
+              <button class="lt-tab active" data-ptab="lan">📡 局域网设备扫描</button>
+              <button class="lt-tab" data-ptab="speed">⚡ 内网测速仪</button>
+              <button class="lt-tab" data-ptab="vault">🔐 加密密码箱 & 2FA</button>
+            </div>
+
+            <!-- 子面板 1：局域网扫描 -->
+            <div id="ptab-lan" class="lt-ptab-panel" style="margin-top:14px;">
+              <div class="card-title-row" style="margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+                <span id="lan-summary" class="muted-text" style="font-size:12.5px;">点击「立即扫描」检测当前 Wi-Fi 下的所有在线设备</span>
+                <button id="btn-lan-scan" class="btn btn-sm btn-primary">📡 立即扫描网段</button>
+              </div>
+              <div id="lan-list" class="lt-record-list"></div>
+            </div>
+
+            <!-- 子面板 2：内网测速仪 -->
+            <div id="ptab-speed" class="lt-ptab-panel hidden" style="margin-top:14px;">
+              <div class="lt-kpi-grid">
+                <div class="lt-kpi-card">
+                  <div class="lt-kpi-label">延迟 (Ping)</div>
+                  <div id="spd-ping" class="lt-kpi-val">-- ms</div>
+                </div>
+                <div class="lt-kpi-card">
+                  <div class="lt-kpi-label">下载速度 (NAS → 本机)</div>
+                  <div id="spd-down" class="lt-kpi-val lt-green">-- MB/s</div>
+                </div>
+                <div class="lt-kpi-card">
+                  <div class="lt-kpi-label">上传速度 (本机 → NAS)</div>
+                  <div id="spd-up" class="lt-kpi-val lt-blue">-- MB/s</div>
+                </div>
+              </div>
+              <div style="margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+                <button id="btn-speed-run" class="btn btn-sm btn-primary">⚡ 开始测速（6 MB）</button>
+                <span id="spd-status" class="muted-text" style="font-size:12.5px;">用于排查 4K 播放卡顿或对比局域网/公网传输带宽</span>
+              </div>
+            </div>
+
+            <!-- 子面板 3：AES-256-GCM 密码箱 & 2FA -->
+            <div id="ptab-vault" class="lt-ptab-panel hidden" style="margin-top:14px;">
+              <div id="vault-lock-box" class="lt-subcard" style="max-width:440px;">
+                <h3 id="vault-lock-title" class="lt-subcard-title">🔐 解锁私有密码箱</h3>
+                <p id="vault-lock-desc" class="muted-text" style="font-size:12px;margin-bottom:10px;">使用 PBKDF2 + AES-256-GCM 加密保存在手机本地，主密码仅在内存中使用。</p>
+                <form id="vault-unlock-form" style="display:flex;gap:8px;">
+                  <input id="vault-master-input" class="field-input" type="password" placeholder="输入主密码（至少 4 位）" required />
+                  <button type="submit" id="btn-vault-unlock" class="btn btn-sm btn-primary">解锁</button>
+                </form>
+              </div>
+
+              <div id="vault-open-box" class="hidden">
+                <div class="card-title-row" style="margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+                  <input id="vault-search" class="field-input" style="max-width:260px;" type="text" placeholder="搜索账号/网站..." />
+                  <div class="btn-group">
+                    <button id="btn-vault-genpw" class="btn btn-xs btn-soft">🎲 生成强密码</button>
+                    <button id="btn-vault-lock" class="btn btn-xs btn-ghost">🔒 锁定</button>
+                  </div>
+                </div>
+                <form id="vault-add-form" class="lt-subcard" style="margin-bottom:14px;">
+                  <div class="lt-form-row">
+                    <input id="v-title" class="field-input" type="text" placeholder="名称（如：GitHub / 阿里云）" required />
+                    <input id="v-user" class="field-input" type="text" placeholder="用户名 / 邮箱" />
+                  </div>
+                  <div class="lt-form-row" style="margin-top:8px;">
+                    <input id="v-pass" class="field-input" type="text" placeholder="密码（可点上方生成强密码）" />
+                    <input id="v-totp" class="field-input" type="text" placeholder="2FA Base32 密钥（可选）" />
+                  </div>
+                  <div class="lt-form-row" style="margin-top:8px;">
+                    <input id="v-note" class="field-input" type="text" placeholder="网址或备注（可选）" />
+                    <button type="submit" class="btn btn-sm btn-primary">加密保存</button>
+                  </div>
+                </form>
+                <div id="vault-list" class="lt-record-list"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3.8 电视直播 IPTV -->
+        <section id="page-iptv" class="page">
+          <div class="surface-card">
+            <div class="fm-header">
+              <div class="fm-tools">
+                <select id="iptv-source-select" class="select-pill" title="选择直播源">
+                  <option value="vbskycn_v4">vbskycn IPTV (IPv4 推荐)</option>
+                  <option value="vbskycn_v6">vbskycn IPTV (IPv6)</option>
+                  <option value="guovin">Guovin iptv-api 聚合源</option>
+                  <option value="custom">自定义 M3U 源</option>
+                </select>
+                <button id="btn-iptv-custom" class="btn btn-sm btn-soft">自定义源</button>
+                <button id="btn-iptv-refresh" class="btn btn-sm btn-soft">刷新频道</button>
+                <button id="btn-iptv-copy-m3u" class="btn btn-sm btn-soft" title="复制给电视机 TVBox / Kodi / 酷9 使用">复制电视订阅</button>
+              </div>
+              <div class="search-box">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                <input id="iptv-search" type="search" placeholder="搜索频道（如 CCTV5、湖南）..." />
+              </div>
+            </div>
+
+            <div class="iptv-layout">
+              <!-- 播放器区 -->
+              <div class="iptv-player-col">
+                <div class="iptv-video-box">
+                  <video id="iptv-video" controls playsinline autoplay></video>
+                  <div id="iptv-placeholder" class="iptv-placeholder">
+                    <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.5"><rect x="2" y="6" width="20" height="14" rx="2.5"/><path d="M17 2l-5 4-5-4"/></svg>
+                    <span>在右侧选择频道开始观看直播</span>
+                  </div>
+                </div>
+                <div class="iptv-now-bar">
+                  <div class="iptv-now-info">
+                    <div id="iptv-now-title" class="iptv-now-title">未选择频道</div>
+                    <div id="iptv-now-status" class="muted-text">支持自动切线与 HLS 跨域代理</div>
+                  </div>
+                  <div class="btn-group">
+                    <button id="btn-iptv-fav" class="btn btn-xs btn-soft hidden">☆ 收藏</button>
+                    <button id="btn-iptv-next-line" class="btn btn-xs btn-soft hidden">换一条线路</button>
+                  </div>
+                </div>
+                <div id="iptv-lines-bar" class="pill-strip hidden" style="padding-bottom:0;margin-top:8px;"></div>
+              </div>
+
+              <!-- 频道列表区 -->
+              <div class="iptv-list-col">
+                <div id="iptv-groups" class="pill-strip" style="padding-bottom:8px;"></div>
+                <div id="iptv-channels" class="iptv-channel-list"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. 电视与挂载 -->
+        <section id="page-connect" class="page">
+          <div class="surface-card" id="wol-card" style="margin-bottom:16px;">
+            <h3 style="margin-bottom:6px;">🖥️ 远程开机棒 (Wake-on-LAN)</h3>
+            <p class="muted-text" style="margin-bottom:12px;">手机 7×24 在线，出门通过 <code>https://gdynas.top</code> 点一下即可发送局域网魔术包唤醒家里电脑（需电脑主板 BIOS 开启 Wake on LAN）。</p>
+            <form id="wol-form" class="ai-cron-form">
+              <input id="wol-name" class="field-input" type="text" placeholder="设备名称（如：书房台式机）" required />
+              <input id="wol-mac" class="field-input" type="text" placeholder="MAC 地址（如 AA:BB:CC:DD:EE:FF）" required />
+              <button type="submit" class="btn btn-sm btn-primary">+ 添加设备</button>
+            </form>
+            <div id="wol-list" class="ai-card-list" style="margin-top:12px;"></div>
+          </div>
+          <div class="page-head">
+            <div>
+              <h1>电视与多端挂载</h1>
+              <p class="page-sub">电视免装 App 直连、海报墙播放器与电脑磁盘挂载</p>
+            </div>
+          </div>
+          <div class="two-col">
+            <div class="surface-card">
+              <div class="card-title-row">
+                <h3>电视机直连（DLNA 影院）</h3>
+                <span id="connect-dlna-pill" class="pill-state">--</span>
+              </div>
+              <p class="muted-text">确保电视与手机在同一 Wi-Fi，打开电视自带“媒体中心 / 家庭共享”即可直接播放。</p>
+              <div class="kv-list">
+                <div class="kv-row"><span>设备名称</span><code>NovaNAS 家庭影院</code></div>
+                <div class="kv-row"><span>共享目录</span><code>/Movies · /Downloads · /Photos</code></div>
+              </div>
+              <div class="btn-group">
+                <button class="btn btn-primary" data-svc="minidlna" data-act="rescan">刷新电视媒体库</button>
+                <button class="btn btn-soft" data-svc="minidlna" data-act="restart">重启 DLNA</button>
+              </div>
+              <p class="hint-note">安卓电视 / 盒子 / Apple TV 装 <strong>Kodi、Nova Player、当贝播放器、Infuse</strong> 连接右侧 WebDAV 可自动刮削电影海报墙。</p>
+            </div>
+
+            <div class="surface-card">
+              <h3>挂载与远程地址</h3>
+              <div class="addr-list">
+                <div class="addr-card">
+                  <div class="addr-meta">
+                    <div class="addr-label">电视专属大屏影院 + IPTV 直播（免装 App，电视浏览器直开）</div>
+                    <code id="addr-tv-mode">--</code>
+                  </div>
+                  <div class="btn-group">
+                    <a class="btn btn-xs btn-primary" href="/tv" target="_blank">预览大屏</a>
+                    <button class="btn btn-xs btn-soft" data-copy="addr-tv-mode">复制</button>
+                  </div>
+                </div>
+                <div class="addr-card">
+                  <div class="addr-meta">
+                    <div class="addr-label">OpenList WebDAV（电视海报墙 / 电脑磁盘）</div>
+                    <code id="addr-webdav">--</code>
+                  </div>
+                  <button class="btn btn-xs btn-soft" data-copy="addr-webdav">复制</button>
+                </div>
+                <div class="addr-card">
+                  <div class="addr-meta">
+                    <div class="addr-label">SFTP 磁盘（Linux 文件管理器直连）</div>
+                    <code id="addr-sftp">--</code>
+                  </div>
+                  <button class="btn btn-xs btn-soft" data-copy="addr-sftp">复制</button>
+                </div>
+                <div class="addr-card">
+                  <div class="addr-meta">
+                    <div class="addr-label">SSH 终端维护</div>
+                    <code id="addr-ssh">--</code>
+                  </div>
+                  <button class="btn btn-xs btn-soft" data-copy="addr-ssh">复制</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="surface-card span-2">
+              <h3>主力手机安装为桌面 App</h3>
+              <p class="muted-text">在手机浏览器打开 <code id="addr-portal">--</code>，点击浏览器菜单中的 <strong>「添加到主屏幕」</strong>，即可全屏像原生 App 一样使用。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. 系统设置 -->
+        <section id="page-settings" class="page">
+          <div class="ios-settings-wrap">
+            <!-- 顶部设备名片 (Apple ID / 设备信息卡风格) -->
+            <div class="ios-hero-card" id="settings-hero-card">
+              <div class="ios-hero-avatar">
+                <svg viewBox="0 0 64 64" width="30" height="30" fill="none">
+                  <path d="M32 10L38.2 25.8L54 32L38.2 38.2L32 54L25.8 38.2L10 32L25.8 25.8L32 10Z" fill="#ffffff"/>
+                  <circle cx="48" cy="16" r="2.8" fill="#ffffff" fill-opacity="0.9"/>
+                </svg>
+              </div>
+              <div class="ios-hero-info">
+                <div class="ios-hero-name">NovaNAS 私人主机</div>
+                <div class="ios-hero-sub">Huawei nova 2s · Kirin 960 · 全天候在线</div>
+              </div>
+              <span class="ios-hero-badge">运行中</span>
+            </div>
+
+            <!-- 分组 0：外观与壁纸 -->
+            <div class="ios-group-label">外观与壁纸</div>
+            <div class="ios-group">
+              <details class="ios-details" id="settings-wp-details">
+                <summary class="ios-row">
+                  <div class="ios-row-icon">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                  </div>
+                  <div class="ios-row-body">
+                    <div class="ios-row-title">桌面壁纸设置 <span id="wp-mode-badge" class="pill-state">随机切换</span></div>
+                    <div class="ios-row-sub">选择固定壁纸、每次刷新随机切换，或上传自定义壁纸</div>
+                  </div>
+                  <span class="ios-chev">›</span>
+                </summary>
+                <div class="ios-details-body">
+                  <div class="wp-toolbar">
+                    <div class="segmented-tabs" id="wp-mode-tabs">
+                      <button type="button" class="seg-btn active" data-wpmode="random">刷新随机</button>
+                      <button type="button" class="seg-btn" data-wpmode="fixed">固定壁纸</button>
+                      <button type="button" class="seg-btn" data-wpmode="none">纯净暗黑</button>
+                    </div>
+                    <div class="btn-group">
+                      <button type="button" id="btn-wp-shuffle" class="btn btn-xs btn-soft">换一张</button>
+                      <button type="button" id="btn-wp-upload" class="btn btn-xs btn-primary">＋ 上传壁纸</button>
+                      <input id="wp-upload-input" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" />
+                    </div>
+                  </div>
+                  <div class="lt-tab-bar" id="wp-src-tabs" style="margin-bottom:10px;">
+                    <button type="button" class="lt-tab active" data-wpsrc="builtin">内置与上传</button>
+                    <button type="button" class="lt-tab" data-wpsrc="album">从 NAS 相册选</button>
+                  </div>
+                  <div id="wp-gallery" class="wp-grid">
+                    <div class="muted-text" style="grid-column:1/-1;padding:12px 0;text-align:center;">正在加载壁纸库...</div>
+                  </div>
+                </div>
+              </details>
+            </div>
+
+            <!-- 分组 1：后台服务（折叠收纳，避免多服务铺满页面） -->
+            <div class="ios-group-label">服务控制</div>
+            <div class="ios-group">
+              <details class="ios-details">
+                <summary class="ios-row">
+                  <div class="ios-row-icon">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg>
+                  </div>
+                  <div class="ios-row-body">
+                    <div class="ios-row-title">后台服务管理 <span id="svc-summary-pill" class="pill-state">--</span></div>
+                    <div class="ios-row-sub">OpenList · qBittorrent · MiniDLNA 启停与重启</div>
+                  </div>
+                  <span class="ios-chev">›</span>
+                </summary>
+                <div class="ios-details-body" style="padding:4px 12px 12px;">
+                  <div class="ios-row ios-svc-row" style="padding:10px 4px;">
+                    <div class="ios-row-body">
+                      <div class="ios-row-title">OpenList 网盘 <span id="svc-tag-openlist" class="pill-state">--</span></div>
+                      <div class="ios-row-sub">端口 5244 · 网盘聚合与 WebDAV</div>
+                    </div>
+                    <div class="ios-row-acts">
+                      <button class="btn btn-xs btn-soft" data-svc="openlist" data-act="restart">重启</button>
+                      <button class="btn btn-xs btn-soft" data-svc="openlist" data-act="start">启动</button>
+                      <button class="btn btn-xs btn-danger" data-svc="openlist" data-act="stop">停止</button>
+                    </div>
+                  </div>
+
+                  <div class="ios-row ios-svc-row" style="padding:10px 4px;border-top:1px solid rgba(255,255,255,0.07);">
+                    <div class="ios-row-body">
+                      <div class="ios-row-title">qBittorrent <span id="svc-tag-qbittorrent" class="pill-state">--</span></div>
+                      <div class="ios-row-sub">端口 8080 · 磁力与 BT 挂机</div>
+                    </div>
+                    <div class="ios-row-acts">
+                      <button class="btn btn-xs btn-soft" data-svc="qbittorrent" data-act="restart">重启</button>
+                      <button class="btn btn-xs btn-soft" data-svc="qbittorrent" data-act="start">启动</button>
+                      <button class="btn btn-xs btn-danger" data-svc="qbittorrent" data-act="stop">停止</button>
+                    </div>
+                  </div>
+
+                  <div class="ios-row ios-svc-row" style="padding:10px 4px;border-top:1px solid rgba(255,255,255,0.07);">
+                    <div class="ios-row-body">
+                      <div class="ios-row-title">MiniDLNA 影院 <span id="svc-tag-minidlna" class="pill-state">--</span></div>
+                      <div class="ios-row-sub">端口 8200 · 电视免装 App 直连</div>
+                    </div>
+                    <div class="ios-row-acts">
+                      <button class="btn btn-xs btn-soft" data-svc="minidlna" data-act="rescan">重扫</button>
+                      <button class="btn btn-xs btn-soft" data-svc="minidlna" data-act="restart">重启</button>
+                      <button class="btn btn-xs btn-danger" data-svc="minidlna" data-act="stop">停止</button>
+                    </div>
+                  </div>
+                </div>
+              </details>
+            </div>
+
+            <!-- 分组 2：网络与安全 -->
+            <div class="ios-group-label">网络与安全</div>
+            <div class="ios-group">
+              <details class="ios-details">
+                <summary class="ios-row">
+                  <div class="ios-row-icon grad-blue">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M2 12h20M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+                  </div>
+                  <div class="ios-row-body">
+                    <div class="ios-row-title">全局网络代理</div>
+                    <div class="ios-row-sub">供漫画源 / 外网下载共用</div>
+                  </div>
+                  <span class="ios-chev">›</span>
+                </summary>
+                <div class="ios-details-body">
+                  <form id="proxy-form" class="note-input-row">
+                    <input id="global-proxy-input" class="field-input note-field" type="text" placeholder="例如 http://192.168.1.4:7897（留空直连）" />
+                    <button type="submit" class="btn btn-sm btn-primary">保存</button>
+                  </form>
+                </div>
+              </details>
+
+              <details class="ios-details">
+                <summary class="ios-row">
+                  <div class="ios-row-icon grad-rose">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                  </div>
+                  <div class="ios-row-body">
+                    <div class="ios-row-title">修改门户访问密码</div>
+                    <div class="ios-row-sub">保护局域网与公网登录安全</div>
+                  </div>
+                  <span class="ios-chev">›</span>
+                </summary>
+                <div class="ios-details-body">
+                  <form id="pw-form" class="stack-form">
+                    <input id="pw-old" class="field-input" type="password" placeholder="当前密码" required />
+                    <input id="pw-new" class="field-input" type="password" placeholder="新密码（至少 4 位）" minlength="4" required />
+                    <input id="pw-confirm" class="field-input" type="password" placeholder="确认新密码" minlength="4" required />
+                    <button type="submit" class="btn btn-sm btn-primary btn-full">更新密码</button>
+                  </form>
+                </div>
+              </details>
+
+              <button type="button" class="ios-row ios-row-btn" data-nav="privacy">
+                <div class="ios-row-icon grad-emerald">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/><path d="M9 12l2 2 4-4"/></svg>
+                </div>
+                <div class="ios-row-body">
+                  <div class="ios-row-title">网络隐私与密码箱</div>
+                  <div class="ios-row-sub">局域网蹭网检测 · 测速 · AES 密码箱</div>
+                </div>
+                <span class="ios-chev">›</span>
+              </button>
+
+              <button type="button" class="ios-row ios-row-btn" data-nav="connect">
+                <div class="ios-row-icon grad-violet">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.36 6.64a9 9 0 1 1-12.73 0M12 2v10"/></svg>
+                </div>
+                <div class="ios-row-body">
+                  <div class="ios-row-title">电视挂载与远程开机</div>
+                  <div class="ios-row-sub">DLNA / WebDAV 与局域网 WOL</div>
+                </div>
+                <span class="ios-chev">›</span>
+              </button>
+            </div>
+
+            <!-- 分组 3：存储维护与日志 -->
+            <div class="ios-group-label">维护与诊断</div>
+            <div class="ios-group">
+              <div class="ios-row">
+                <div class="ios-row-icon grad-orange">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                </div>
+                <div class="ios-row-body">
+                  <div class="ios-row-title">缩略图缓存</div>
+                  <div id="thumb-cache-info" class="ios-row-sub">统计中...</div>
+                </div>
+                <button id="btn-clear-thumbs" class="btn btn-xs btn-danger">清理</button>
+              </div>
+
+              <details class="ios-details">
+                <summary class="ios-row">
+                  <div class="ios-row-icon grad-sky">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                  </div>
+                  <div class="ios-row-body">
+                    <div class="ios-row-title">服务运行日志</div>
+                    <div class="ios-row-sub">查看 NovaNAS / OpenList / qB 实时输出</div>
+                  </div>
+                  <span class="ios-chev">›</span>
+                </summary>
+                <div class="ios-details-body">
+                  <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center;">
+                    <select id="log-service-select" class="select-pill" style="height:32px;font-size:12.5px;flex:1;">
+                      <option value="novanas">NovaNAS</option>
+                      <option value="openlist">OpenList</option>
+                      <option value="qbittorrent">qBittorrent</option>
+                      <option value="minidlna">MiniDLNA</option>
+                    </select>
+                    <button id="btn-refresh-log" class="btn btn-xs btn-soft">刷新日志</button>
+                  </div>
+                  <pre id="ops-log-viewer" class="log-viewer">点击「刷新日志」查看最新运行输出...</pre>
+                </div>
+              </details>
+            </div>
+
+            <!-- 底部极简退出按钮 -->
+            <button type="button" id="btn-logout-settings" class="ios-logout-btn">退出当前登录</button>
+          </div>
+        </section>
+      </main>
+
+      <!-- 全局常驻毛玻璃迷你音乐播放条 -->
+      <div id="music-mini-bar" class="music-mini-bar hidden">
+        <audio id="global-audio" preload="metadata"></audio>
+        <div class="mini-m-left" id="mini-m-jump">
+          <img id="mini-m-cover" class="mini-m-cover hidden" alt="" />
+          <div class="mini-m-info">
+            <div id="mini-m-title" class="mini-m-title">--</div>
+            <div id="mini-m-lrc" class="mini-m-sub">--</div>
+          </div>
+        </div>
+        <div class="mini-m-controls">
+          <button id="mini-m-prev" class="icon-btn" title="上一首">⏮</button>
+          <button id="mini-m-play" class="icon-btn mini-play-btn" title="播放/暂停">▶</button>
+          <button id="mini-m-next" class="icon-btn" title="下一首">⏭</button>
+          <button id="mini-m-mode" class="icon-btn" title="循环/随机">🔁</button>
+          <button id="mini-m-close" class="icon-btn" title="关闭播放器">✕</button>
+        </div>
+        <input id="mini-m-seek" class="mini-m-seek" type="range" min="0" max="100" value="0" />
+      </div>
+
+      <!-- 移动端底部原生 Tab 导航栏 -->
+      <nav class="mobile-tabbar">
+        <button class="tab-item active" data-nav="home">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+          <span>概览</span>
+        </button>
+        <button class="tab-item" data-nav="files">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
+          <span>文件</span>
+        </button>
+        <button class="tab-item" data-nav="music">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          <span>音乐</span>
+        </button>
+        <button class="tab-item" data-nav="ai">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3z" stroke-linejoin="round"/></svg>
+          <span>AI</span>
+        </button>
+        <button class="tab-item" data-nav="settings">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>设置</span>
+        </button>
+      </nav>
+    </div>
+  </div>
+
+  <!-- 沉浸式媒体预览灯箱 -->
+  <div id="player-modal" class="lightbox hidden">
+    <div class="lightbox-top">
+      <button id="modal-close" class="icon-btn light-btn" title="关闭 (Esc)">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+      <div id="modal-title" class="lightbox-title">预览</div>
+      <div class="lightbox-actions">
+        <button id="modal-video-mode" class="btn btn-xs btn-soft hidden" style="margin-right:4px;" title="切换播放模式（原画 / 实时转封装 / 兼容转码）">⚡ 转封装</button>
+        <button id="modal-copy-link" class="icon-btn light-btn" title="复制播放直链">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        </button>
+        <a id="modal-download" class="icon-btn light-btn" href="#" download title="下载原文件">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        </a>
+      </div>
+    </div>
+    <button id="modal-prev" class="lightbox-arrow left hidden" title="上一个 (←)">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <div id="modal-body" class="lightbox-stage"></div>
+    <button id="modal-next" class="lightbox-arrow right hidden" title="下一个 (→)">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+    </button>
+  </div>
+
+  <!-- 漫画章节详情弹窗 -->
+  <div id="comic-detail-modal" class="dialog-overlay hidden">
+    <div class="dialog-card comic-detail-card">
+      <div class="dialog-head">
+        <span id="comic-detail-title">漫画详情</span>
+        <button id="comic-detail-close" class="icon-btn">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="comic-detail-hero">
+        <img id="comic-detail-cover" class="comic-detail-cover" src="" alt="" />
+        <div class="comic-detail-meta">
+          <h3 id="comic-detail-name">--</h3>
+          <div id="comic-detail-tags" class="comic-tags"></div>
+          <p id="comic-detail-desc" class="comic-desc"></p>
+          <div class="btn-group" style="margin-top:10px;align-items:center;">
+            <button id="btn-comic-continue" class="btn btn-sm btn-primary">开始阅读</button>
+            <button id="btn-comic-fav" class="btn btn-sm btn-soft">收藏</button>
+            <button id="btn-comic-delete" class="btn btn-sm btn-danger hidden">删除本地</button>
+            <button id="btn-comic-batch-dl" class="btn btn-sm btn-soft hidden">批量缓存全本</button>
+            <label id="comic-cbz-wrap" class="cbz-toggle hidden">
+              <input id="comic-pack-cbz" type="checkbox" checked />
+              <span>打包 CBZ</span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="comic-ch-head" style="display:flex;align-items:center;justify-content:space-between;padding:8px 18px 4px;border-top:1px solid var(--border);">
+        <span id="comic-ch-count" style="font-size:12px;color:var(--text-dim);">章节列表</span>
+        <button id="btn-comic-ch-sort" class="btn btn-xs btn-soft" title="正序/倒序切换">正序 ↑</button>
+      </div>
+      <div id="comic-chapter-list" class="comic-chapters"></div>
+    </div>
+  </div>
+
+  <!-- 沉浸式漫画阅读器 -->
+  <div id="comic-reader" class="comic-reader hidden">
+    <div id="reader-top" class="reader-bar reader-top">
+      <button id="reader-close" class="icon-btn light-btn" title="退出阅读">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div id="reader-title" class="lightbox-title">漫画阅读器</div>
+      <button id="reader-mode-btn" class="btn btn-xs btn-soft">条漫模式</button>
+    </div>
+
+    <div id="reader-stage" class="reader-stage"></div>
+
+    <div id="reader-bottom" class="reader-bar reader-bottom">
+      <button id="reader-toc-btn" class="btn btn-xs btn-soft" title="章节目录">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" stroke-linecap="round"/></svg>
+        <span>目录</span>
+      </button>
+      <button id="reader-prev-ch" class="btn btn-xs btn-soft">上一话</button>
+      <div class="reader-progress-wrap">
+        <input id="reader-slider" class="zoom-slider reader-slider" type="range" min="1" max="1" value="1" />
+        <span id="reader-page-num" class="reader-page-num">1 / 1</span>
+      </div>
+      <button id="reader-next-ch" class="btn btn-xs btn-primary">下一话</button>
+    </div>
+
+    <!-- 阅读器内章节目录抽屉（桌面右侧抽屉 / 手机底部抽屉） -->
+    <div id="reader-toc-backdrop" class="reader-toc-backdrop hidden"></div>
+    <div id="reader-toc-drawer" class="reader-toc-drawer hidden">
+      <div class="toc-handle"></div>
+      <div class="toc-head">
+        <div class="toc-head-info">
+          <div id="toc-manga-title" class="toc-title">章节目录</div>
+          <div id="toc-count" class="toc-sub">共 0 话</div>
+        </div>
+        <div class="btn-group">
+          <button id="toc-sort-btn" class="btn btn-xs btn-soft" title="正序/倒序切换">正序 ↑</button>
+          <button id="toc-close-btn" class="icon-btn">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="toc-search-wrap">
+        <input id="toc-search" class="field-input toc-search-input" type="search" placeholder="快速查找章节..." />
+      </div>
+      <div id="toc-list" class="toc-list"></div>
+    </div>
+  </div>
+
+  <!-- AI Agent API 配置弹窗 -->
+  <div id="ai-config-modal" class="dialog-overlay hidden">
+    <div class="dialog-card">
+      <div class="dialog-head">
+        <span>AI Agent · API 配置</span>
+        <button id="ai-config-close" class="icon-btn">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="ai-config-form" class="stack-form" style="padding:16px;">
+        <div class="btn-group" style="align-items:center;">
+          <select id="ai-cfg-profile-select" class="select-pill" style="flex:1;height:36px;" title="选择已保存的 API 配置"></select>
+          <button type="button" id="btn-ai-add-profile" class="btn btn-sm btn-soft">+ 新增</button>
+          <button type="button" id="btn-ai-del-profile" class="btn btn-sm btn-ghost">删</button>
+        </div>
+        <input id="ai-cfg-name" class="field-input" type="text" placeholder="配置名称，如：DeepSeek / AIHub / Gemini" required />
+        <input id="ai-cfg-baseurl" class="field-input" type="text" placeholder="Base URL，如 https://aihub.dog/v1" required />
+        <input id="ai-cfg-key" class="field-input" type="password" placeholder="API Key（已保存可留空不改）" />
+        <div class="btn-group">
+          <input id="ai-cfg-model" class="field-input" type="text" placeholder="默认模型，如 gpt-6.2-sol" style="flex:1;" />
+          <button type="button" id="btn-ai-fetch-models" class="btn btn-sm btn-soft">拉取模型</button>
+        </div>
+        <textarea id="ai-cfg-prompt" class="field-input" rows="3" placeholder="系统提示词（留空使用默认 NAS 管家设定）" style="padding:10px 12px;height:auto;"></textarea>
+        <div class="btn-group" style="gap:14px;flex-wrap:wrap;font-size:13px;color:var(--text-2);">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+            <input id="ai-cfg-tools" type="checkbox" checked />
+            <span>NAS 与联网工具</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+            <input id="ai-cfg-shell" type="checkbox" />
+            <span>允许 Shell 命令</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+            <input id="ai-cfg-proxy" type="checkbox" />
+            <span>走全局代理</span>
+          </label>
+        </div>
+        <div id="ai-cfg-status" class="muted-text"></div>
+        <button type="submit" class="btn btn-primary btn-full">保存并启用此配置</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Pica 账号与代理配置弹窗 -->
+  <div id="pica-config-modal" class="dialog-overlay hidden">
+    <div class="dialog-card">
+      <div class="dialog-head">
+        <span>Pica (哔咔) 账号与代理配置</span>
+        <button id="pica-config-close" class="icon-btn">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="pica-config-form" class="stack-form" style="padding:16px;">
+        <input id="pica-account" class="field-input" type="text" placeholder="哔咔账号（邮箱/用户名）" required />
+        <input id="pica-password" class="field-input" type="password" placeholder="哔咔密码（已保存可留空）" />
+        <input id="pica-proxy" class="field-input" type="text" placeholder="可选代理地址，如 http://192.168.1.x:7890" />
+        <div class="btn-group">
+          <select id="pica-channel" class="select-pill" style="flex:1;">
+            <option value="2">分流 2（推荐）</option>
+            <option value="1">分流 1</option>
+            <option value="3">分流 3</option>
+          </select>
+          <select id="pica-quality" class="select-pill" style="flex:1;">
+            <option value="original">原图画质</option>
+            <option value="high">高清画质</option>
+            <option value="medium">中等画质</option>
+          </select>
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">保存并登录</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 在线文本/代码/字幕编辑器弹窗 -->
+  <div id="text-editor-modal" class="dialog-overlay hidden">
+    <div class="dialog-card editor-card">
+      <div class="dialog-head">
+        <span id="editor-title">文本编辑器</span>
+        <div class="btn-group">
+          <button id="editor-save" class="btn btn-sm btn-primary">保存</button>
+          <button id="editor-close" class="icon-btn">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+      <textarea id="editor-textarea" class="editor-textarea" spellcheck="false"></textarea>
+    </div>
+  </div>
+
+  <!-- 移动到目录选择弹窗 -->
+  <div id="move-modal" class="dialog-overlay hidden">
+    <div class="dialog-card">
+      <div class="dialog-head">
+        <span id="move-modal-title">选择目标文件夹</span>
+        <button id="move-modal-close" class="icon-btn">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div id="move-dir-list" class="dir-tree"></div>
+      <div class="dialog-foot">
+        <span id="move-target-preview" class="muted-text">目标：/</span>
+        <div class="btn-group">
+          <button id="move-confirm-copy" class="btn btn-sm btn-soft">复制到此</button>
+          <button id="move-confirm-move" class="btn btn-sm btn-primary">移动到此</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI 历史对话黑曜石毛玻璃浮窗（取代丑陋原生下拉框） -->
+  <div id="ai-history-modal" class="dialog-backdrop glass-modal-backdrop hidden">
+    <div class="dialog-card glass-storage-card" style="max-width:440px;">
+      <div class="dialog-head" style="margin-bottom:12px;">
+        <h3 style="margin:0;">历史对话</h3>
+        <div class="btn-group">
+          <button id="btn-ai-hist-new" class="btn btn-xs btn-primary">＋ 新对话</button>
+          <button id="btn-close-ai-history" class="icon-btn" title="关闭">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+      <div id="ai-history-list" class="ai-hist-list"></div>
+    </div>
+  </div>
+
+  <!-- AI 专属设置中心弹窗（统一收纳模型、API、记忆、技能、定时任务） -->
+  <div id="ai-settings-modal" class="dialog-backdrop glass-modal-backdrop hidden">
+    <div class="dialog-card glass-storage-card ai-settings-card">
+      <div class="dialog-head" style="margin-bottom:12px;">
+        <h3 style="margin:0;">AI 助手设置</h3>
+        <button id="btn-close-ai-settings" class="icon-btn" title="关闭">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+
+      <div class="lt-tab-bar" id="ai-settings-tabs" style="margin-bottom:14px;">
+        <button type="button" class="lt-tab active" data-ais-tab="model">模型与 API</button>
+        <button type="button" class="lt-tab" data-ais-tab="memory">长期记忆</button>
+        <button type="button" class="lt-tab" data-ais-tab="skills">技能插件</button>
+        <button type="button" class="lt-tab" data-ais-tab="cron">定时任务</button>
+      </div>
+
+      <div class="ai-settings-scroll">
+        <!-- Tab 1: 模型与 API -->
+        <div id="ais-panel-model" class="ais-panel">
+          <div class="ios-group" style="margin-bottom:12px;">
+            <div class="ios-row" style="flex-wrap:wrap;gap:10px;">
+              <div class="ios-row-body">
+                <div class="ios-row-title">当前对话模型</div>
+                <div class="ios-row-sub">切换后立即对下一条对话生效</div>
+              </div>
+              <select id="ai-model-select" class="select-pill" style="min-width:180px;"></select>
+            </div>
+            <div class="ios-row">
+              <div class="ios-row-body">
+                <div class="ios-row-title">API 密钥、多配置与系统提示词</div>
+                <div class="ios-row-sub">管理多套模型接口、工具开关与人设</div>
+              </div>
+              <button id="btn-ai-config" type="button" class="btn btn-xs btn-primary">打开配置</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: 长期记忆 -->
+        <div id="ais-panel-memory" class="ais-panel hidden">
+          <div class="card-title-row" style="margin-bottom:8px;">
+            <h4 style="margin:0;font-size:13.5px;">长期记忆 (MEMORY.md)</h4>
+            <button id="btn-ai-save-mem" class="btn btn-xs btn-primary">保存记忆</button>
+          </div>
+          <p class="muted-text" style="font-size:12px;margin-bottom:8px;">这里的事实与偏好每次对话会自动注入上下文，也可以直接对话让它记住。</p>
+          <textarea id="ai-memory-editor" class="field-input ai-code-area" rows="7"></textarea>
+          <div class="card-title-row" style="margin:12px 0 6px;">
+            <h4 style="margin:0;font-size:13.5px;">事件日志 (HISTORY.md)</h4>
+            <button id="btn-ai-refresh-mem" class="btn btn-xs btn-soft">刷新</button>
+          </div>
+          <pre id="ai-history-log" class="log-viewer" style="max-height:150px;"></pre>
+        </div>
+
+        <!-- Tab 3: 技能插件 -->
+        <div id="ais-panel-skills" class="ais-panel hidden">
+          <div class="card-title-row" style="margin-bottom:10px;">
+            <h4 style="margin:0;font-size:13.5px;">Markdown 技能插件</h4>
+            <button id="btn-ai-new-skill" class="btn btn-xs btn-primary">＋ 新建技能</button>
+          </div>
+          <div id="ai-skills-list" class="ai-card-list"></div>
+          <form id="ai-skill-form" class="stack-form ai-inline-form hidden" style="margin-top:12px;">
+            <input id="ai-skill-id" type="hidden" />
+            <input id="ai-skill-name" class="field-input" type="text" placeholder="技能名称，如：番剧追更专家" required />
+            <textarea id="ai-skill-content" class="field-input ai-code-area" rows="5" placeholder="用 Markdown 写明触发场景和执行步骤..." required></textarea>
+            <div class="btn-group">
+              <button type="submit" class="btn btn-sm btn-primary">保存技能</button>
+              <button type="button" id="btn-ai-cancel-skill" class="btn btn-sm btn-soft">取消</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Tab 4: 定时任务 -->
+        <div id="ais-panel-cron" class="ais-panel hidden">
+          <form id="ai-cron-form" class="ai-cron-form">
+            <input id="ai-cron-name" class="field-input" type="text" placeholder="任务名称（如：每日科技早报）" required />
+            <input id="ai-cron-time" class="field-input" type="text" placeholder="每天时间 HH:MM（如 08:00）" />
+            <input id="ai-cron-interval" class="field-input" type="number" min="0" placeholder="或每隔 N 分钟（>=5）" />
+            <input id="ai-cron-prompt" class="field-input" type="text" placeholder="定时指令（如：搜今日科技新闻写进剪贴板）" style="grid-column:1/-1;" required />
+            <button type="submit" class="btn btn-sm btn-primary" style="grid-column:1/-1;">＋ 添加定时任务</button>
+          </form>
+          <div id="ai-cron-list" class="ai-card-list" style="margin-top:12px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 存储分类统计毛玻璃浮窗 -->
+  <div id="storage-modal" class="dialog-backdrop glass-modal-backdrop hidden">
+    <div class="dialog-card glass-storage-card">
+      <div class="dialog-head">
+        <h3 style="margin:0;">💾 存储分类统计</h3>
+        <div class="btn-group">
+          <button id="btn-refresh-storage" class="btn btn-xs btn-soft">刷新</button>
+          <button id="btn-close-storage" class="icon-btn" title="返回/关闭">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+      <div id="storage-breakdown" class="storage-list" style="margin-top:12px;">
+        <div class="muted-text">正在统计各目录占用...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Spotlight / Raycast 风格全局快捷搜索 (Ctrl+K) -->
+  <div id="cmdk-modal" class="dialog-backdrop glass-modal-backdrop hidden">
+    <div class="cmdk-box">
+      <div class="cmdk-input-row">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+        <input id="cmdk-input" type="text" placeholder="输入应用名或关键词快速跳转（如：音乐、账单、漫画、热榜）..." autocomplete="off" />
+        <kbd class="cmdk-esc">ESC</kbd>
+      </div>
+      <div id="cmdk-list" class="cmdk-list"></div>
+    </div>
+  </div>
+
+  <!-- 桌面右键菜单 / 移动端底部抽屉菜单 -->
+  <div id="ctx-backdrop" class="ctx-backdrop hidden"></div>
+  <div id="context-menu" class="context-menu hidden"></div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/hls.min.js"></script>
+  <script src="/app.js?v=20261126ai5"></script>
+</body>
+</html>

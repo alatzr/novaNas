@@ -1,0 +1,14 @@
+services:
+  novanas:
+    build: .
+    container_name: novanas
+    restart: unless-stopped
+    ports:
+      - "8888:8888"
+    volumes:
+      - ./data:/data/nas
+      - ./config_backup:/app_state
+    environment:
+      - NOVANAS_ROOT=/data/nas
+      - NOVANAS_PORT=8888
+      - TZ=Asia/Shanghai
