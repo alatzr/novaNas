@@ -3947,6 +3947,10 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 self._send_json(life_tools.get_pc_status(BASE_DIR))
                 return
 
+            if path == "/api/ui/prefs":
+                self._send_json({"pinned_apps": CONFIG.get("pinned_apps")})
+                return
+
             if path == "/api/ncm/status":
                 import ncm_client
                 self._send_json(ncm_client.get_status(BASE_DIR))
@@ -4999,6 +5003,26 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 self._send_json(res)
             except Exception as e:
                 self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/ui/prefs":
+            body = self._read_json()
+            raw = body.get("pinned_apps")
+            if not isinstance(raw, list):
+                self._send_json({"error": "Invalid pinned_apps"}, 400)
+                return
+            seen = set()
+            clean = []
+            for item in raw:
+                s = str(item or "").strip()
+                if s and len(s) <= 40 and s not in seen:
+                    seen.add(s)
+                    clean.append(s)
+                if len(clean) >= 40:
+                    break
+            CONFIG["pinned_apps"] = clean
+            save_config(CONFIG)
+            self._send_json({"ok": True, "pinned_apps": clean})
             return
 
         if path == "/api/ncm/cookie":

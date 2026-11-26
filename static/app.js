@@ -373,6 +373,7 @@
     refreshSystem();
     loadStorageBreakdown();
     loadNotes();
+    if (typeof syncPinnedAppsFromServer === "function") syncPinnedAppsFromServer();
     clearInterval(state.pollTimer);
     state.pollTimer = setInterval(refreshSystem, 3000);
   }
@@ -1539,15 +1540,50 @@
     });
   });
 
-  // 3. Home Launchpad Pin & Category Filter
+  // 3. Home Launchpad Pin & Category Filter (Synced to NovaNAS Server)
   let pinnedApps = [];
+  let hasLocalPinned = false;
   try {
     const raw = JSON.parse(localStorage.getItem(PINNED_APPS_KEY) || "null");
-    pinnedApps = Array.isArray(raw) && raw.length ? raw : [...DEFAULT_PINNED_APPS];
+    if (Array.isArray(raw)) {
+      pinnedApps = raw;
+      hasLocalPinned = true;
+    } else {
+      pinnedApps = [...DEFAULT_PINNED_APPS];
+    }
   } catch (_) {
     pinnedApps = [...DEFAULT_PINNED_APPS];
   }
   let activeLauncherCat = "pinned";
+
+  async function savePinnedAppsToServer() {
+    try {
+      await api("/api/ui/prefs", {
+        method: "POST",
+        body: JSON.stringify({ pinned_apps: pinnedApps }),
+      });
+    } catch (_) {}
+  }
+
+  async function syncPinnedAppsFromServer() {
+    try {
+      const res = await api("/api/ui/prefs");
+      if (res && Array.isArray(res.pinned_apps)) {
+        pinnedApps = res.pinned_apps;
+        localStorage.setItem(PINNED_APPS_KEY, JSON.stringify(pinnedApps));
+        applyLauncherFilter();
+      } else if (hasLocalPinned) {
+        // First migration: push existing browser favorites to NAS server
+        await savePinnedAppsToServer();
+      }
+    } catch (_) {}
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && !$("#app-view")?.classList.contains("hidden")) {
+      syncPinnedAppsFromServer();
+    }
+  });
 
   function applyLauncherFilter() {
     const tiles = $$("#home-app-launcher .launch-tile");
@@ -1580,13 +1616,14 @@
       const idx = pinnedApps.indexOf(id);
       if (idx >= 0) {
         pinnedApps.splice(idx, 1);
-        toast("已取消常用置顶");
+        toast("已取消常用置顶（已云同步）");
       } else {
         pinnedApps.push(id);
-        toast("⭐ 已置顶到常用");
+        toast("⭐ 已置顶到常用（已云同步）");
       }
       localStorage.setItem(PINNED_APPS_KEY, JSON.stringify(pinnedApps));
       applyLauncherFilter();
+      savePinnedAppsToServer();
     });
     tile.appendChild(pin);
   });

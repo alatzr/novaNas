@@ -32,6 +32,10 @@
       background: radial-gradient(circle at 50% 35%, #13161e 0%, #06070a 78%);
       overflow: hidden; touch-action: none;
     }
+    #stage.hide-local-cursor,
+    #stage.hide-local-cursor * {
+      cursor: none !important;
+    }
     #display-wrap {
       position: absolute; left: 0; top: 0;
       transform-origin: 0 0;
@@ -422,7 +426,17 @@
       fabDot.className = "fab-dot" + (state === "connected" ? " ok" : state === "connecting" ? " warn" : state === "error" ? " err" : "");
       sheetStatus.textContent = text;
       sheetStatus.className = "badge-mini" + (state === "connected" ? " ok" : "");
+      updateLocalCursorVisibility();
     }
+
+    function updateLocalCursorVisibility() {
+      const hide = (connState === "connected") && !isUiOverlayOpen();
+      stage.classList.toggle("hide-local-cursor", hide);
+    }
+
+    const modalObs = new MutationObserver(() => updateLocalCursorVisibility());
+    modalObs.observe(connectModal, { attributes: true, attributeFilter: ["class"] });
+    modalObs.observe(textModal, { attributes: true, attributeFilter: ["class"] });
 
     function loadPrefs() {
       let prefs = null;
@@ -482,7 +496,9 @@
           : "单指直接点击对应位置 · 双指轻点=右键 · 双指捏合=缩放画面";
       document.getElementById("q-high").classList.toggle("active", qualityEl.value === "high");
       document.getElementById("q-smooth").classList.toggle("active", qualityEl.value === "smooth");
-      vCursor.style.display = (connState === "connected" && inputMode === "touchpad") ? "block" : "none";
+      // Remote RDP already renders the real system cursor; keep custom SVG hidden to avoid double cursors
+      vCursor.style.display = "none";
+      updateLocalCursorVisibility();
     }
 
     function applyTransform() {
@@ -1022,6 +1038,7 @@
       const open = force !== undefined ? force : !ctrlSheet.classList.contains("open");
       ctrlSheet.classList.toggle("open", open);
       ctrlBackdrop.classList.toggle("open", open);
+      updateLocalCursorVisibility();
     }
     ctrlBackdrop.addEventListener("click", () => toggleSheet(false));
     document.getElementById("btn-close-sheet").addEventListener("click", () => toggleSheet(false));
