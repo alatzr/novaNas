@@ -29,12 +29,11 @@
 
     #stage {
       position: fixed; inset: 0;
-      display: flex; align-items: center; justify-content: center;
       background: radial-gradient(circle at 50% 35%, #13161e 0%, #06070a 78%);
       overflow: hidden; touch-action: none;
     }
     #display-wrap {
-      position: relative;
+      position: absolute; left: 0; top: 0;
       transform-origin: 0 0;
       will-change: transform;
       box-shadow: 0 24px 80px rgba(0, 0, 0, 0.78);
@@ -638,8 +637,10 @@
         displayWrap.insertBefore(dispEl, vCursor);
 
         disp.onresize = (newW, newH) => {
-          if (newW > 0 && newH > 0) {
-            dw = newW; dh = newH;
+          const w0 = newW || disp.getWidth();
+          const h0 = newH || disp.getHeight();
+          if (w0 > 0 && h0 > 0) {
+            dw = w0; dh = h0;
             cursorX = Math.min(cursorX, dw - 1);
             cursorY = Math.min(cursorY, dh - 1);
             applyTransform();
@@ -707,16 +708,22 @@
           handleConnError((st && st.message) || "WebSocket 通道中断");
         };
 
-        // Desktop mouse handler (non-touch)
+        // Desktop mouse handler (non-touch) — convert CSS-scaled coords back to 1:1 remote pixels
         const mouse = new Guacamole.Mouse(dispEl);
         const onDeskMouse = (ms) => {
           if (isTouchDevice && inputMode === "touchpad") return;
-          cursorX = Math.max(0, Math.min(dw - 1, ms.x));
-          cursorY = Math.max(0, Math.min(dh - 1, ms.y));
+          const sc = (fitScale * zoom) || 1;
+          const rx = Math.max(0, Math.min(dw - 1, Math.round(ms.x / sc)));
+          const ry = Math.max(0, Math.min(dh - 1, Math.round(ms.y / sc)));
+          cursorX = rx;
+          cursorY = ry;
           mouseButtons.left = ms.left;
           mouseButtons.middle = ms.middle;
           mouseButtons.right = ms.right;
-          client && client.sendMouseState(ms);
+          const scaled = new Guacamole.Mouse.State(
+            rx, ry, ms.left, ms.middle, ms.right, ms.up, ms.down
+          );
+          client && client.sendMouseState(scaled);
         };
         mouse.onmousedown = mouse.onmouseup = mouse.onmousemove = onDeskMouse;
 
