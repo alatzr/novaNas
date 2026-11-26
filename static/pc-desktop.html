@@ -393,6 +393,8 @@
     // Runtime state
     let client = null;
     let keyboard = null;
+    let activeDisp = null;
+    let activeDispEl = null;
     let connState = "idle"; // idle | connecting | connected | error
     let manualDisconnect = false;
     let activePort = 3390;
@@ -576,6 +578,8 @@
         try { keyboard.onkeydown = null; keyboard.onkeyup = null; } catch {}
         keyboard = null;
       }
+      activeDisp = null;
+      activeDispEl = null;
       // Remove only guacamole canvas children, preserve vCursor
       for (const ch of Array.from(displayWrap.children)) {
         if (ch !== vCursor) ch.remove();
@@ -633,6 +637,8 @@
 
         const disp = client.getDisplay();
         const dispEl = disp.getElement();
+        activeDisp = disp;
+        activeDispEl = dispEl;
         disp.scale(1);
         displayWrap.insertBefore(dispEl, vCursor);
 
@@ -708,24 +714,8 @@
           handleConnError((st && st.message) || "WebSocket 通道中断");
         };
 
-        // Desktop mouse handler (non-touch) — convert CSS-scaled coords back to 1:1 remote pixels
-        const mouse = new Guacamole.Mouse(dispEl);
-        const onDeskMouse = (ms) => {
-          if (isTouchDevice && inputMode === "touchpad") return;
-          const sc = (fitScale * zoom) || 1;
-          const rx = Math.max(0, Math.min(dw - 1, Math.round(ms.x / sc)));
-          const ry = Math.max(0, Math.min(dh - 1, Math.round(ms.y / sc)));
-          cursorX = rx;
-          cursorY = ry;
-          mouseButtons.left = ms.left;
-          mouseButtons.middle = ms.middle;
-          mouseButtons.right = ms.right;
-          const scaled = new Guacamole.Mouse.State(
-            rx, ry, ms.left, ms.middle, ms.right, ms.up, ms.down
-          );
-          client && client.sendMouseState(scaled);
-        };
-        mouse.onmousedown = mouse.onmouseup = mouse.onmousemove = onDeskMouse;
+        // Desktop mouse events are handled natively on #stage via getBoundingClientRect()
+        // so CSS transform translate/scale never introduces cursor offset.
 
         // Desktop keyboard handler
         keyboard = new Guacamole.Keyboard(document);
@@ -775,6 +765,62 @@
     }
 
     // ========================================================
+    // Exact Coordinate Mapping (getBoundingClientRect -> 1:1 Remote Pixels)
+    // ========================================================
+    function clientToRemote(clientX, clientY) {
+      const targetEl = activeDispEl || displayWrap;
+      const rect = targetEl.getBoundingClientRect();
+      const rw = (activeDisp && activeDisp.getWidth()) || dw || 1;
+      const rh = (activeDisp && activeDisp.getHeight()) || dh || 1;
+      if (!rect.width || !rect.height) return { x: cursorX, y: cursorY };
+      const x = Math.max(0, Math.min(rw - 1, Math.round(((clientX - rect.left) / rect.width) * rw)));
+      const y = Math.max(0, Math.min(rh - 1, Math.round(((clientY - rect.top) / rect.height) * rh)));
+      return { x, y };
+    }
+
+    function isUiOverlayOpen() {
+      return ctrlSheet.classList.contains("open") ||
+        !connectModal.classList.contains("hidden") ||
+        !textModal.classList.contains("hidden");
+    }
+
+    // Native Desktop Mouse (PointerEvent mouse) — zero CSS-transform offset
+    function handleMousePointer(e) {
+      if (e.pointerType !== "mouse" || connState !== "connected" || isUiOverlayOpen()) return;
+      const pt = clientToRemote(e.clientX, e.clientY);
+      cursorX = pt.x;
+      cursorY = pt.y;
+      mouseButtons.left = !!(e.buttons & 1);
+      mouseButtons.right = !!(e.buttons & 2);
+      mouseButtons.middle = !!(e.buttons & 4);
+      sendMouseState();
+    }
+    stage.addEventListener("pointermove", handleMousePointer);
+    stage.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "mouse" || connState !== "connected" || isUiOverlayOpen()) return;
+      e.preventDefault();
+      handleMousePointer(e);
+    });
+    stage.addEventListener("pointerup", (e) => {
+      if (e.pointerType !== "mouse" || connState !== "connected" || isUiOverlayOpen()) return;
+      e.preventDefault();
+      handleMousePointer(e);
+    });
+    stage.addEventListener("contextmenu", (e) => {
+      if (connState === "connected" && !isUiOverlayOpen()) e.preventDefault();
+    });
+    stage.addEventListener("wheel", (e) => {
+      if (connState !== "connected" || isUiOverlayOpen()) return;
+      e.preventDefault();
+      const pt = clientToRemote(e.clientX, e.clientY);
+      cursorX = pt.x;
+      cursorY = pt.y;
+      const up = e.deltaY < 0;
+      sendMouseState(up, !up);
+      sendMouseState(false, false);
+    }, { passive: false });
+
+    // ========================================================
     // RustDesk-style Touchpad + Direct Touch + Pinch-to-Zoom
     // ========================================================
     let tState = null;
@@ -787,7 +833,7 @@
 
     stage.addEventListener("touchstart", (e) => {
       if (connState !== "connected") return;
-      if (!ctrlSheet.classList.contains("open") && connectModal.classList.contains("hidden") && textModal.classList.contains("hidden")) {
+      if (!isUiOverlayOpen()) {
         e.preventDefault();
       } else {
         return;
@@ -810,10 +856,9 @@
           mouseButtons.left = true;
           sendMouseState();
         } else if (inputMode === "direct") {
-          const rect = displayWrap.getBoundingClientRect();
-          const sc = fitScale * zoom;
-          cursorX = Math.max(0, Math.min(dw - 1, (t.clientX - rect.left) / sc));
-          cursorY = Math.max(0, Math.min(dh - 1, (t.clientY - rect.top) / sc));
+          const pt = clientToRemote(t.clientX, t.clientY);
+          cursorX = pt.x;
+          cursorY = pt.y;
           mouseButtons.left = true;
           sendMouseState();
         }
@@ -859,10 +904,9 @@
           keepCursorInView();
           sendMouseState();
         } else {
-          const rect = displayWrap.getBoundingClientRect();
-          const sc = fitScale * zoom;
-          cursorX = Math.max(0, Math.min(dw - 1, (t.clientX - rect.left) / sc));
-          cursorY = Math.max(0, Math.min(dh - 1, (t.clientY - rect.top) / sc));
+          const pt = clientToRemote(t.clientX, t.clientY);
+          cursorX = pt.x;
+          cursorY = pt.y;
           sendMouseState();
         }
       } else if (tState.count === 2 && touches.length === 2) {
