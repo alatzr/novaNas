@@ -582,6 +582,7 @@
               <div class="ai-hist-title">${escapeHtml(s.title || "未命名对话")}</div>
               <div class="ai-hist-sub">${(s.messages || []).length} 条消息</div>
             </div>
+            <button type="button" class="ai-hist-del ai-hist-rename" data-ren-sid="${escapeHtml(s.id)}" data-ren-title="${escapeHtml(s.title || "")}" title="重命名对话">✎</button>
             <button type="button" class="ai-hist-del" data-del-sid="${escapeHtml(s.id)}" title="删除对话">✕</button>
           </div>
         `).join("");
@@ -592,6 +593,24 @@
             $("#ai-history-modal")?.classList.add("hidden");
             renderAiSessionSelect();
             renderAiMessages();
+          });
+        });
+        listBox.querySelectorAll(".ai-hist-rename").forEach((btn) => {
+          btn.addEventListener("click", async (ev) => {
+            ev.stopPropagation();
+            const sid = btn.dataset.renSid;
+            const oldTitle = btn.dataset.renTitle || "";
+            const next = prompt("输入新的对话名称：", oldTitle);
+            if (next === null) return;
+            const title = next.trim().slice(0, 40);
+            if (!title) return toast("名称不能为空");
+            try {
+              await api("/api/ai/sessions", { method: "POST", body: JSON.stringify({ action: "rename", id: sid, title }) });
+              const target = aiState.sessions.find((x) => x.id === sid);
+              if (target) target.title = title;
+              renderAiSessionSelect();
+              toast("对话已重命名");
+            } catch (err) { toast(err.message || "重命名失败"); }
           });
         });
         listBox.querySelectorAll(".ai-hist-del").forEach((btn) => {

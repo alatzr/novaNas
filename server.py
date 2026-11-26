@@ -5066,6 +5066,14 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 if action == "delete":
                     sid = str(body.get("id") or "")
                     sessions = [s for s in sessions if s.get("id") != sid]
+                elif action == "rename":
+                    sid = str(body.get("id") or "")
+                    new_title = str(body.get("title") or "").strip()[:40]
+                    if new_title:
+                        for s in sessions:
+                            if s.get("id") == sid:
+                                s["title"] = new_title
+                                break
                 elif action == "clear":
                     sessions = []
                 save_json_file(AI_HISTORY_PATH, sessions)
