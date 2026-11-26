@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>我的电脑 · 远程桌面 - NovaNAS</title>
+  <style>
+    :root {
+      --bg: #08090c;
+      --glass: rgba(18, 20, 26, 0.78);
+      --border: rgba(255, 255, 255, 0.09);
+      --gold: #d4b483;
+      --gold-dim: rgba(212, 180, 131, 0.16);
+      --text: #f3f1ec;
+      --muted: #9a968e;
+      --ok: #34d399;
+      --err: #f87171;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif;
+      overflow: hidden;
+    }
+    .topbar {
+      position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+      z-index: 40; display: flex; align-items: center; gap: 6px;
+      padding: 6px 10px; border-radius: 999px;
+      background: var(--glass); border: 1px solid var(--border);
+      backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+      max-width: calc(100vw - 16px); overflow-x: auto; white-space: nowrap;
+      scrollbar-width: none;
+    }
+    .topbar::-webkit-scrollbar { display: none; }
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex-shrink: 0;
+    }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 8px rgba(52, 211, 153, 0.7); }
+    .dot.err { background: var(--err); }
+    .status-lbl { font-size: 12px; color: var(--muted); margin-right: 4px; }
+    .tb-btn {
+      appearance: none; border: 1px solid var(--border); background: rgba(255,255,255,0.05);
+      color: var(--text); font-size: 12px; padding: 5px 10px; border-radius: 999px;
+      cursor: pointer; transition: 0.15s; flex-shrink: 0;
+    }
+    .tb-btn:hover { background: rgba(255,255,255,0.12); border-color: rgba(212,180,131,0.4); }
+    .tb-btn.gold { background: var(--gold-dim); color: var(--gold); border-color: rgba(212,180,131,0.38); }
+    .tb-btn.danger { color: #fca5a5; border-color: rgba(248,113,113,0.3); }
+
+    #stage {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 30%, #14161d 0%, #07080b 75%);
+      overflow: hidden; touch-action: none;
+    }
+    #display-wrap {
+      position: relative; transform-origin: center center;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.75);
+    }
+
+    .modal-bg {
+      position: fixed; inset: 0; z-index: 60;
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+      background: rgba(6, 7, 10, 0.82); backdrop-filter: blur(18px);
+    }
+    .modal-bg.hidden { display: none; }
+    .card {
+      width: 100%; max-width: 400px; padding: 24px; border-radius: 22px;
+      background: rgba(20, 22, 28, 0.92); border: 1px solid var(--border);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+    }
+    .card h2 {
+      margin: 0 0 6px; font-size: 19px; font-weight: 600; color: var(--text);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .card p { margin: 0 0 18px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+    .field { margin-bottom: 13px; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .field input, .field select {
+      width: 100%; padding: 10px 12px; border-radius: 12px;
+      background: rgba(255,255,255,0.05); border: 1px solid var(--border);
+      color: var(--text); font-size: 14px; outline: none;
+    }
+    .field input:focus, .field select:focus { border-color: rgba(212,180,131,0.55); }
+    .row-check {
+      display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted);
+      margin: 4px 0 16px; cursor: pointer;
+    }
+    .primary-btn {
+      width: 100%; padding: 12px; border-radius: 12px; border: none;
+      background: linear-gradient(135deg, #e5c898, #c49f68); color: #16130e;
+      font-size: 14px; font-weight: 600; cursor: pointer; transition: 0.15s;
+    }
+    .primary-btn:hover { filter: brightness(1.06); }
+    .primary-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .err-msg {
+      margin-top: 12px; font-size: 12px; color: var(--err); min-height: 16px;
+      text-align: center; word-break: break-word;
+    }
+    #mobile-kb-input {
+      position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar" id="topbar">
+    <span class="dot" id="conn-dot"></span>
+    <span class="status-lbl" id="conn-text">未连接</span>
+    <button class="tb-btn gold" id="btn-kb" title="弹出手机键盘">⌨️ 键盘</button>
+    <button class="tb-btn" id="btn-super" title="发送 Super/Win 键">⊞ Super</button>
+    <button class="tb-btn" id="btn-esc" title="发送 Esc 键">Esc</button>
+    <button class="tb-btn" id="btn-cad" title="发送 Ctrl+Alt+Del">CAD</button>
+    <button class="tb-btn" id="btn-fit" title="重新适配窗口分辨率">🔄 适配</button>
+    <button class="tb-btn" id="btn-fs" title="全屏">⛶ 全屏</button>
+    <button class="tb-btn danger" id="btn-disc" title="断开并返回">✕ 断开</button>
+  </div>
+
+  <div id="stage">
+    <div id="display-wrap"></div>
+  </div>
+
+  <input id="mobile-kb-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+
+  <div class="modal-bg" id="connect-modal">
+    <div class="card">
+      <h2>🖥️ 我的电脑 · 远程桌面</h2>
+      <p>通过家里的 NovaNAS 安全中转直连 Fedora 44，外网浏览器免装 App 即可操作桌面与登录界面。</p>
+
+      <div class="field">
+        <label>连接模式 / 端口</label>
+        <select id="rdp-port">
+          <option value="3390">3390 · 远程登录（支持开机/锁屏密码界面）</option>
+          <option value="3389">3389 · 桌面共享（已登录桌面直连）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>远程桌面用户名（见 Fedora「远程登录」设置页）</label>
+        <input id="rdp-user" type="text" placeholder="输入远程登录用户名" autocomplete="username" />
+      </div>
+      <div class="field">
+        <label>远程桌面密码</label>
+        <input id="rdp-pass" type="password" placeholder="输入远程登录密码" autocomplete="current-password" />
+      </div>
+      <label class="row-check">
+        <input id="rdp-save" type="checkbox" checked />
+        <span>仅在当前浏览器记住连接凭据</span>
+      </label>
+
+      <button class="primary-btn" id="btn-connect">连接电脑桌面</button>
+      <div class="err-msg" id="err-msg"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import Guacamole from "/guac.min.js";
+
+    const STORAGE_KEY = "novanas_pc_rdp_prefs_v1";
+    const modal = document.getElementById("connect-modal");
+    const portEl = document.getElementById("rdp-port");
+    const userEl = document.getElementById("rdp-user");
+    const passEl = document.getElementById("rdp-pass");
+    const saveEl = document.getElementById("rdp-save");
+    const btnConnect = document.getElementById("btn-connect");
+    const errMsg = document.getElementById("err-msg");
+    const connDot = document.getElementById("conn-dot");
+    const connText = document.getElementById("conn-text");
+    const displayWrap = document.getElementById("display-wrap");
+    const mobileKb = document.getElementById("mobile-kb-input");
+
+    let client = null;
+    let keyboard = null;
+    let resizeTimer = null;
+
+    // Load saved preferences from local browser storage
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+      if (saved) {
+        if (saved.port) portEl.value = String(saved.port);
+        if (saved.username) userEl.value = saved.username;
+        if (saved.password) passEl.value = saved.password;
+      }
+    } catch {}
+
+    function setStatus(state, text) {
+      connDot.className = "dot" + (state === "ok" ? " ok" : state === "err" ? " err" : "");
+      connText.textContent = text;
+    }
+
+    function fitDisplay() {
+      if (!client) return;
+      const disp = client.getDisplay();
+      const dw = disp.getWidth();
+      const dh = disp.getHeight();
+      if (!dw || !dh) return;
+      const scale = Math.min(window.innerWidth / dw, window.innerHeight / dh);
+      disp.scale(scale);
+    }
+
+    function disconnect(showModal = true) {
+      if (client) {
+        try { client.disconnect(); } catch {}
+        client = null;
+      }
+      if (keyboard) {
+        try { keyboard.onkeydown = null; keyboard.onkeyup = null; } catch {}
+        keyboard = null;
+      }
+      displayWrap.innerHTML = "";
+      setStatus("", "未连接");
+      if (showModal) modal.classList.remove("hidden");
+    }
+
+    function sendKeyCombo(keys) {
+      if (!client) return;
+      for (const k of keys) client.sendKeyEvent(1, k);
+      for (let i = keys.length - 1; i >= 0; i--) client.sendKeyEvent(0, keys[i]);
+    }
+
+    async function startConnect() {
+      errMsg.textContent = "";
+      const username = userEl.value.trim();
+      const password = passEl.value;
+      const port = parseInt(portEl.value, 10) || 3390;
+
+      if (!username || !password) {
+        errMsg.textContent = "请填写 Fedora「远程桌面」页面中的用户名和密码";
+        return;
+      }
+
+      if (saveEl.checked) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({ port, username, password }));
+        } catch {}
+      } else {
+        try { localStorage.removeItem(STORAGE_KEY); } catch {}
+      }
+
+      btnConnect.disabled = true;
+      btnConnect.textContent = "正在建立加密通道...";
+      setStatus("", "连接中...");
+
+      try {
+        const w = Math.max(800, Math.min(2560, Math.round(window.innerWidth)));
+        const h = Math.max(600, Math.min(1600, Math.round(window.innerHeight)));
+        const res = await fetch("/api/pc/rdp/mint", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password, port, width: w, height: h, dpi: 96 }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok || !data.token) {
+          throw new Error(data.error || "无法获取远程桌面令牌");
+        }
+
+        const proto = location.protocol === "https:" ? "wss:" : "ws:";
+        const wsUrl = `${proto}//${location.host}/api/pc/rdp/ws`;
+        const tunnel = new Guacamole.WebSocketTunnel(wsUrl);
+        client = new Guacamole.Client(tunnel);
+
+        displayWrap.innerHTML = "";
+        const disp = client.getDisplay();
+        const dispEl = disp.getElement();
+        displayWrap.appendChild(dispEl);
+
+        disp.onresize = () => fitDisplay();
+
+        client.onstatechange = (st) => {
+          if (st === 1) setStatus("", "正在握手...");
+          else if (st === 2) setStatus("", "等待画面...");
+          else if (st === 3) {
+            setStatus("ok", `已连接 (:${port})`);
+            modal.classList.add("hidden");
+            fitDisplay();
+          } else if (st === 5) {
+            setStatus("err", "已断开");
+          }
+        };
+
+        client.onerror = (st) => {
+          const msg = st && st.message ? st.message : `连接错误 (code ${st && st.code})`;
+          setStatus("err", "连接失败");
+          errMsg.textContent = msg + " — 请检查端口(3390/3389)及用户名密码";
+          modal.classList.remove("hidden");
+        };
+
+        tunnel.onerror = (st) => {
+          const msg = st && st.message ? st.message : "WebSocket 通道中断";
+          setStatus("err", "通道中断");
+          errMsg.textContent = msg;
+          modal.classList.remove("hidden");
+        };
+
+        // Mouse support
+        const mouse = new Guacamole.Mouse(dispEl);
+        const sendMouse = (ms) => {
+          const sc = disp.getScale() || 1;
+          const scaled = new Guacamole.Mouse.State(
+            ms.x / sc, ms.y / sc, ms.left, ms.middle, ms.right, ms.up, ms.down
+          );
+          client && client.sendMouseState(scaled);
+        };
+        mouse.onmousedown = mouse.onmouseup = mouse.onmousemove = sendMouse;
+
+        // Touch support (direct screen tap/drag)
+        const touch = new Guacamole.Mouse.Touchscreen(dispEl);
+        touch.onmousedown = touch.onmouseup = touch.onmousemove = sendMouse;
+
+        // Desktop Keyboard support
+        keyboard = new Guacamole.Keyboard(document);
+        keyboard.onkeydown = (keysym) => {
+          if (!modal.classList.contains("hidden")) return true;
+          if (document.activeElement === mobileKb) return true;
+          client && client.sendKeyEvent(1, keysym);
+          return false;
+        };
+        keyboard.onkeyup = (keysym) => {
+          if (!modal.classList.contains("hidden")) return;
+          if (document.activeElement === mobileKb) return;
+          client && client.sendKeyEvent(0, keysym);
+        };
+
+        client.connect(`token=${encodeURIComponent(data.token)}`);
+      } catch (e) {
+        errMsg.textContent = e.message || String(e);
+        setStatus("err", "连接失败");
+      } finally {
+        btnConnect.disabled = false;
+        btnConnect.textContent = "连接电脑桌面";
+      }
+    }
+
+    // Mobile virtual keyboard bridge
+    mobileKb.addEventListener("input", () => {
+      if (!client) return;
+      const val = mobileKb.value;
+      for (const ch of val) {
+        const code = ch.codePointAt(0);
+        const keysym = code >= 0x20 && code <= 0x7e ? code : (0x01000000 | code);
+        client.sendKeyEvent(1, keysym);
+        client.sendKeyEvent(0, keysym);
+      }
+      mobileKb.value = "";
+    });
+    mobileKb.addEventListener("keydown", (e) => {
+      if (!client) return;
+      if (e.key === "Backspace") {
+        e.preventDefault();
+        sendKeyCombo([0xff08]);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        sendKeyCombo([0xff0d]);
+      } else if (e.key === "Tab") {
+        e.preventDefault();
+        sendKeyCombo([0xff09]);
+      }
+    });
+
+    btnConnect.addEventListener("click", startConnect);
+    passEl.addEventListener("keydown", (e) => { if (e.key === "Enter") startConnect(); });
+    document.getElementById("btn-kb").addEventListener("click", () => {
+      mobileKb.focus();
+    });
+    document.getElementById("btn-super").addEventListener("click", () => sendKeyCombo([0xffeb]));
+    document.getElementById("btn-esc").addEventListener("click", () => sendKeyCombo([0xff1b]));
+    document.getElementById("btn-cad").addEventListener("click", () => sendKeyCombo([0xffe3, 0xffe9, 0xffff]));
+    document.getElementById("btn-fit").addEventListener("click", () => {
+      if (!client) return;
+      const w = Math.max(800, Math.min(2560, Math.round(window.innerWidth)));
+      const h = Math.max(600, Math.min(1600, Math.round(window.innerHeight)));
+      client.sendSize(w, h);
+      setTimeout(fitDisplay, 300);
+    });
+    document.getElementById("btn-fs").addEventListener("click", () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+      else document.exitFullscreen?.();
+    });
+    document.getElementById("btn-disc").addEventListener("click", () => disconnect(true));
+
+    window.addEventListener("resize", () => {
+      fitDisplay();
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (!client) return;
+        const w = Math.max(800, Math.min(2560, Math.round(window.innerWidth)));
+        const h = Math.max(600, Math.min(1600, Math.round(window.innerHeight)));
+        client.sendSize(w, h);
+      }, 450);
+    });
+  </script>
+</body>
+</html>

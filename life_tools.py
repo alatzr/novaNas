@@ -986,3 +986,33 @@ def pc_remote_action(base_dir: str, action_type: str, params: dict = None, lan_i
         return _pc_req(cfg, "POST", "/exec", {"cmd": str(params.get("cmd") or "")}, timeout=24)
 
     raise ValueError(f"不支持的电脑操作类型: {act}")
+
+
+def mint_pc_rdp_token(base_dir: str, params: dict = None) -> dict:
+    cfg = load_pc_config(base_dir)
+    host = (cfg.get("host") or "").strip()
+    rdp_port = int(cfg.get("rdp_bridge_port") or 9877)
+    tok = (cfg.get("token") or "").strip()
+    if not host or not tok:
+        raise RuntimeError("尚未配置电脑 Agent 连接信息")
+    params = params or {}
+    payload = {
+        "username": str(params.get("username") or "").strip(),
+        "password": str(params.get("password") or ""),
+        "port": int(params.get("port") or 3390),
+        "width": int(params.get("width") or 1280),
+        "height": int(params.get("height") or 800),
+        "dpi": int(params.get("dpi") or 96),
+        "security": str(params.get("security") or "any"),
+    }
+    url = f"http://{host}:{rdp_port}/mint"
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={"X-Agent-Token": tok, "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=8) as r:
+        return json.loads(r.read().decode("utf-8", "ignore"))
+

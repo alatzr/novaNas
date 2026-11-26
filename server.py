@@ -3387,6 +3387,67 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                     except Exception:
                         pass
 
+    def _proxy_pc_rdp_ws(self, query_string: str):
+        import select
+        import life_tools
+        cfg = life_tools.load_pc_config(BASE_DIR)
+        host = (cfg.get("host") or "").strip()
+        port = int(cfg.get("rdp_bridge_port") or 9877)
+        if not host:
+            self._send_json({"error": "PC Agent host not configured"}, 400)
+            return
+        if (self.headers.get("Upgrade") or "").lower() != "websocket":
+            self._send_json({"error": "WebSocket upgrade required"}, 426)
+            return
+
+        up = None
+        try:
+            up = socket.create_connection((host, port), timeout=8)
+            up.settimeout(None)
+            try:
+                up.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except Exception:
+                pass
+
+            target = f"/?{query_string}" if query_string else "/"
+            req_lines = [
+                f"GET {target} HTTP/1.1",
+                f"Host: {host}:{port}",
+                "Upgrade: websocket",
+                "Connection: Upgrade",
+            ]
+            for h in ("Sec-WebSocket-Key", "Sec-WebSocket-Version", "Sec-WebSocket-Protocol", "Origin"):
+                v = self.headers.get(h)
+                if v:
+                    req_lines.append(f"{h}: {v}")
+            raw_req = ("\r\n".join(req_lines) + "\r\n\r\n").encode("utf-8")
+            up.sendall(raw_req)
+
+            self.close_connection = True
+            client_sock = self.connection
+            socks = [client_sock, up]
+            while True:
+                rlist, _, xlist = select.select(socks, [], socks, 60.0)
+                if xlist:
+                    break
+                if not rlist:
+                    continue
+                for s in rlist:
+                    data = s.recv(65536)
+                    if not data:
+                        return
+                    dst = up if s is client_sock else client_sock
+                    dst.sendall(data)
+        except Exception:
+            pass
+        finally:
+            if up is not None:
+                try:
+                    up.close()
+                except Exception:
+                    pass
+
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
@@ -3421,6 +3482,22 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             self._serve_static("play.html")
+            return
+
+        if path == "/pc-desktop" or path == "/pc-desktop/":
+            if not self._is_authenticated():
+                self.send_response(302)
+                self.send_header("Location", "/")
+                self.end_headers()
+                return
+            self._serve_static("pc-desktop.html")
+            return
+
+        if path == "/api/pc/rdp/ws":
+            if not self._is_authenticated():
+                self._send_json({"error": "Unauthorized"}, 401)
+                return
+            self._proxy_pc_rdp_ws(parsed.query)
             return
 
         if path in ("/tvbox", "/tvbox/", "/api/tvbox/config.json"):
@@ -4909,6 +4986,16 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                     body.get("params") or body,
                     lan_ip=get_lan_ip(),
                 )
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/pc/rdp/mint":
+            import life_tools
+            body = self._read_json()
+            try:
+                res = life_tools.mint_pc_rdp_token(BASE_DIR, body)
                 self._send_json(res)
             except Exception as e:
                 self._send_json({"error": str(e)}, 400)
