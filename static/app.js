@@ -679,15 +679,64 @@
     if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = "思考中..."; }
     try {
       const model = $("#ai-model-select")?.value || aiState.config?.model || "";
-      const res = await api("/api/ai/chat", {
+      const resp = await fetch("/api/ai/chat/stream", {
         method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ session_id: aiState.currentId, message: text, model }),
       });
-      if (res.session) {
-        const idx = aiState.sessions.findIndex((s) => s.id === res.session.id);
-        if (idx >= 0) aiState.sessions[idx] = res.session;
-        else aiState.sessions.unshift(res.session);
-        aiState.currentId = res.session.id;
+      if (!resp.ok || !resp.body) {
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error(errData.error || `HTTP ${resp.status}`);
+      }
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let sseBuf = "";
+      let streamedText = "";
+      let finalSession = null;
+
+      const updateLiveBubble = () => {
+        const box = $("#ai-messages");
+        const lastBubble = box?.querySelector(".ai-msg.assistant:last-child .ai-bubble");
+        if (lastBubble) {
+          lastBubble.innerHTML = renderSimpleMd(streamedText);
+          box.scrollTop = box.scrollHeight;
+        }
+      };
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        sseBuf += decoder.decode(value, { stream: true });
+        const parts = sseBuf.split("\n\n");
+        sseBuf = parts.pop() || "";
+        for (const block of parts) {
+          const line = block.trim();
+          if (!line.startsWith("data:")) continue;
+          let ev = null;
+          try { ev = JSON.parse(line.slice(5).trim()); } catch (_) { continue; }
+          if (ev.type === "delta" && ev.text) {
+            streamedText += ev.text;
+            if (sess && sess.messages.length) {
+              const lastMsg = sess.messages[sess.messages.length - 1];
+              lastMsg.thinking = false;
+              lastMsg.content = streamedText;
+            }
+            updateLiveBubble();
+          } else if (ev.type === "done" && ev.session) {
+            finalSession = ev.session;
+          } else if (ev.type === "error") {
+            throw new Error(ev.error || "流式输出异常");
+          }
+        }
+      }
+
+      if (finalSession) {
+        const idx = aiState.sessions.findIndex((s) => s.id === finalSession.id);
+        if (idx >= 0) aiState.sessions[idx] = finalSession;
+        else aiState.sessions.unshift(finalSession);
+        aiState.currentId = finalSession.id;
       }
       renderAiSessionSelect();
       renderAiMessages();

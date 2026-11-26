@@ -1070,3 +1070,178 @@ class NanoAgentRuntime:
             self._save_json(self.sessions_path, sessions[:20])
 
         return {"session": sess, "reply": final_reply, "tools": tool_trace, "model": model}
+
+    def _stream_completion(self, payload: dict, cfg: dict, timeout: int = 90):
+        api_key = (cfg.get("api_key") or "").strip()
+        if not api_key:
+            raise RuntimeError("尚未配置 API Key，请点击右上角「AI 设置」填写")
+        url = self.normalize_base(cfg.get("base_url", "")) + "/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream",
+            "User-Agent": "NovaNAS-NanoAgent/2.0",
+        }
+        proxy_url = self.host["get_proxy"]() if cfg.get("use_proxy") else ""
+        opener = self.host["build_opener"](proxy_url)
+        p = dict(payload)
+        p["stream"] = True
+        data = json.dumps(p, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+
+        content_parts = []
+        tc_map = {}
+        try:
+            with opener.open(req, timeout=timeout) as resp:
+                for raw_line in resp:
+                    line = raw_line.decode("utf-8", errors="replace").strip()
+                    if not line or not line.startswith("data:"):
+                        continue
+                    data_str = line[5:].strip()
+                    if data_str == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(data_str)
+                    except Exception:
+                        continue
+                    choices = chunk.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta") or {}
+                    txt = delta.get("content")
+                    if txt:
+                        content_parts.append(txt)
+                        yield ("delta", txt)
+                    for tc in (delta.get("tool_calls") or []):
+                        idx = int(tc.get("index", 0))
+                        entry = tc_map.setdefault(idx, {
+                            "id": tc.get("id") or f"call_{idx}",
+                            "type": "function",
+                            "function": {"name": "", "arguments": ""},
+                        })
+                        if tc.get("id"):
+                            entry["id"] = tc["id"]
+                        fn = tc.get("function") or {}
+                        if fn.get("name"):
+                            entry["function"]["name"] += fn["name"]
+                        if fn.get("arguments"):
+                            entry["function"]["arguments"] += fn["arguments"]
+        except urllib.error.HTTPError as e:
+            err_body = ""
+            try:
+                err_body = e.read().decode("utf-8", errors="replace")[:400]
+            except Exception:
+                pass
+            raise RuntimeError(f"API HTTP {e.code}: {err_body or e.reason}")
+
+        tcalls = [tc_map[k] for k in sorted(tc_map.keys())]
+        yield ("end", {"content": "".join(content_parts), "tool_calls": tcalls})
+
+    def chat_stream(self, session_id: str, user_msg: str, model_override: str = ""):
+        cfg = self.load_config()
+        model = (model_override or cfg.get("model") or "gpt-6.2-sol").strip()
+        enable_tools = bool(cfg.get("enable_tools", True))
+        enable_shell = bool(cfg.get("enable_shell", False))
+
+        with AGENT_LOCK:
+            sessions = self._load_json(self.sessions_path, [])
+            sess = next((s for s in sessions if s.get("id") == session_id), None)
+            history_msgs = list(sess.get("messages") or []) if sess else []
+
+        api_msgs = [{"role": "system", "content": self._assemble_system_prompt(cfg)}]
+        for m in history_msgs[-18:]:
+            if m.get("role") in ("user", "assistant") and m.get("content"):
+                api_msgs.append({"role": m["role"], "content": m["content"]})
+        api_msgs.append({"role": "user", "content": user_msg})
+
+        tools_spec = self.get_tools_spec(enable_shell=enable_shell) if enable_tools else []
+        tool_trace = []
+        final_parts = []
+        max_rounds = 6
+
+        for _round in range(max_rounds):
+            payload = {"model": model, "messages": api_msgs}
+            if tools_spec:
+                payload["tools"] = tools_spec
+                payload["tool_choice"] = "auto"
+
+            round_content = ""
+            round_tcalls = []
+            for kind, val in self._stream_completion(payload, cfg=cfg, timeout=90):
+                if kind == "delta":
+                    final_parts.append(val)
+                    yield {"type": "delta", "text": val}
+                elif kind == "end":
+                    round_content = val.get("content") or ""
+                    round_tcalls = val.get("tool_calls") or []
+
+            if round_tcalls and enable_tools:
+                api_msgs.append({
+                    "role": "assistant",
+                    "content": round_content or None,
+                    "tool_calls": round_tcalls,
+                })
+                for tc in round_tcalls:
+                    fn = tc.get("function") or {}
+                    fname = fn.get("name") or ""
+                    raw_args = fn.get("arguments") or "{}"
+                    try:
+                        parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
+                    except Exception:
+                        parsed_args = {}
+                    result_str = self.execute_tool(fname, parsed_args, enable_shell=enable_shell)
+                    tool_trace.append({"name": fname, "args": parsed_args, "result": result_str[:500]})
+                    api_msgs.append({
+                        "role": "tool",
+                        "tool_call_id": tc.get("id") or f"call_{_round}",
+                        "name": fname,
+                        "content": result_str[:3200],
+                    })
+                continue
+            break
+
+        final_reply = "".join(final_parts).strip()
+        if not final_reply and tool_trace:
+            api_msgs.append({
+                "role": "user",
+                "content": "工具调用已结束，请不要再调用工具，直接根据上面已获取到的工具结果，清晰完整地总结并回答我的问题。",
+            })
+            for kind, val in self._stream_completion({"model": model, "messages": api_msgs}, cfg=cfg, timeout=90):
+                if kind == "delta":
+                    final_parts.append(val)
+                    yield {"type": "delta", "text": val}
+            final_reply = "".join(final_parts).strip()
+
+        if not final_reply:
+            final_reply = "（模型未返回文本内容）"
+            yield {"type": "delta", "text": final_reply}
+
+        now = int(time.time())
+        with AGENT_LOCK:
+            sessions = self._load_json(self.sessions_path, [])
+            sess = next((s for s in sessions if s.get("id") == session_id), None)
+            if not sess:
+                sess = {
+                    "id": session_id or f"s_{now}",
+                    "title": user_msg[:24] or "新对话",
+                    "created": now,
+                    "updated": now,
+                    "messages": [],
+                }
+                sessions.insert(0, sess)
+            if not sess.get("messages"):
+                sess["title"] = user_msg[:24] or "新对话"
+            sess["messages"].append({"role": "user", "content": user_msg, "ts": now})
+            sess["messages"].append({
+                "role": "assistant",
+                "content": final_reply,
+                "tools": tool_trace,
+                "model": model,
+                "ts": now,
+            })
+            sess["messages"] = sess["messages"][-60:]
+            sess["updated"] = now
+            sessions.sort(key=lambda x: x.get("updated", 0), reverse=True)
+            self._save_json(self.sessions_path, sessions[:20])
+
+        yield {"type": "done", "session": sess, "reply": final_reply, "model": model}

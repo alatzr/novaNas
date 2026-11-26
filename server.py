@@ -5072,6 +5072,36 @@ class NovaNASHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "sessions": sessions})
             return
 
+        if path == "/api/ai/chat/stream":
+            body = self._read_json()
+            msg = str(body.get("message") or "").strip()
+            sid = str(body.get("session_id") or f"s_{int(time.time() * 1000)}").strip()
+            model = str(body.get("model") or "").strip()
+            if not msg:
+                self._send_json({"error": "消息不能为空"}, 400)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache, no-store")
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            try:
+                for ev in get_nano_agent().chat_stream(sid, msg, model_override=model):
+                    chunk = f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8")
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception as e:
+                try:
+                    err_chunk = f"data: {json.dumps({'type': 'error', 'error': str(e)}, ensure_ascii=False)}\n\n".encode("utf-8")
+                    self.wfile.write(err_chunk)
+                    self.wfile.flush()
+                except Exception:
+                    pass
+            return
+
         if path == "/api/ai/chat":
             body = self._read_json()
             msg = str(body.get("message") or "").strip()
