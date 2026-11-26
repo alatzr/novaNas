@@ -396,10 +396,46 @@
 
     // Runtime state
     let client = null;
-    let keyboard = null;
     let activeDisp = null;
     let activeDispEl = null;
     let connState = "idle"; // idle | connecting | connected | error
+
+    // Singleton Desktop Keyboard + Official InputSink (handles focus & IME cleanly)
+    const inputSink = new Guacamole.InputSink();
+    const sinkEl = inputSink.getElement();
+    document.body.appendChild(sinkEl);
+
+    function focusDesktopKeyboard(force = false) {
+      if ((!force && isTouchDevice) || connState !== "connected" || isUiOverlayOpen()) return;
+      try { inputSink.focus(); } catch {}
+    }
+
+    // Route non-ASCII IME text (e.g. Chinese) smoothly via clipboard + Ctrl+V
+    sinkEl.addEventListener("compositionend", (e) => {
+      if (!client || connState !== "connected" || isUiOverlayOpen()) return;
+      if (e.data && /[^\x00-\x7f]/.test(e.data)) {
+        e.stopImmediatePropagation();
+        sinkEl.value = "";
+        sendClipboardText(e.data, true);
+      }
+    }, true);
+
+    const keyboard = new Guacamole.Keyboard(document);
+    keyboard.listenTo(sinkEl);
+    keyboard.onkeydown = (keysym) => {
+      if (!client || connState !== "connected" || isUiOverlayOpen()) return true;
+      if (document.activeElement === mobileKb) return true;
+      client.sendKeyEvent(1, keysym);
+      return false;
+    };
+    keyboard.onkeyup = (keysym) => {
+      if (!client || connState !== "connected" || isUiOverlayOpen()) return;
+      if (document.activeElement === mobileKb) return;
+      client.sendKeyEvent(0, keysym);
+    };
+    window.addEventListener("blur", () => {
+      try { keyboard.reset(); } catch {}
+    });
     let manualDisconnect = false;
     let activePort = 3390;
     let fallbackQueue = [];
@@ -432,6 +468,7 @@
     function updateLocalCursorVisibility() {
       const hide = (connState === "connected") && !isUiOverlayOpen();
       stage.classList.toggle("hide-local-cursor", hide);
+      if (hide) focusDesktopKeyboard();
     }
 
     const modalObs = new MutationObserver(() => updateLocalCursorVisibility());
@@ -590,10 +627,7 @@
         try { client.disconnect(); } catch {}
         client = null;
       }
-      if (keyboard) {
-        try { keyboard.onkeydown = null; keyboard.onkeyup = null; } catch {}
-        keyboard = null;
-      }
+      try { keyboard.reset(); } catch {}
       activeDisp = null;
       activeDispEl = null;
       // Remove only guacamole canvas children, preserve vCursor
@@ -696,6 +730,7 @@
             connectModal.classList.add("hidden");
             syncControlUI();
             applyTransform();
+            focusDesktopKeyboard();
             showToast(`✅ 已连接 (${port === 3390 ? "桌面共享" : "远程登录"} · ${quality === "smooth" ? "流畅" : "高清"})`);
           } else if (st === 5) {
             if (!reachedConnected && fallbackQueue.length > 0 && !manualDisconnect) {
@@ -731,21 +766,7 @@
         };
 
         // Desktop mouse events are handled natively on #stage via getBoundingClientRect()
-        // so CSS transform translate/scale never introduces cursor offset.
-
-        // Desktop keyboard handler
-        keyboard = new Guacamole.Keyboard(document);
-        keyboard.onkeydown = (keysym) => {
-          if (!connectModal.classList.contains("hidden") || !textModal.classList.contains("hidden")) return true;
-          if (document.activeElement === mobileKb) return true;
-          client && client.sendKeyEvent(1, keysym);
-          return false;
-        };
-        keyboard.onkeyup = (keysym) => {
-          if (!connectModal.classList.contains("hidden") || !textModal.classList.contains("hidden")) return;
-          if (document.activeElement === mobileKb) return;
-          client && client.sendKeyEvent(0, keysym);
-        };
+        // Desktop keyboard is handled by the singleton Guacamole.Keyboard + InputSink above.
 
         client.connect(`token=${encodeURIComponent(data.token)}`);
       } catch (e) {
@@ -815,6 +836,7 @@
     stage.addEventListener("pointerdown", (e) => {
       if (e.pointerType !== "mouse" || connState !== "connected" || isUiOverlayOpen()) return;
       e.preventDefault();
+      focusDesktopKeyboard(true);
       handleMousePointer(e);
     });
     stage.addEventListener("pointerup", (e) => {
