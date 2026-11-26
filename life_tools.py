@@ -895,3 +895,94 @@ def delete_vault_entry(base_dir: str, master: str, entry_id: str) -> list:
         entries = [e for e in entries if e.get("id") != eid]
         _write_vault_entries(base_dir, salt, key, entries)
     return _attach_totp(entries)
+
+
+# ============================================================
+# 4. 远程控制电脑 (PC Remote Control Proxy + WOL)
+# ============================================================
+
+def _pc_cfg_path(base_dir: str) -> str:
+    return os.path.join(base_dir, "pc_agent_config.json")
+
+
+def load_pc_config(base_dir: str) -> dict:
+    p = _pc_cfg_path(base_dir)
+    if os.path.isfile(p):
+        try:
+            d = json.load(open(p, "r", encoding="utf-8"))
+            if isinstance(d, dict):
+                return d
+        except Exception:
+            pass
+    return {"name": "我的电脑", "host": "", "port": 9876, "mac": "", "token": ""}
+
+
+def _pc_req(cfg: dict, method: str, endpoint: str, payload=None, timeout: int = 8) -> dict:
+    host = (cfg.get("host") or "").strip()
+    port = int(cfg.get("port") or 9876)
+    tok = (cfg.get("token") or "").strip()
+    if not host or not tok:
+        raise RuntimeError("尚未配置电脑 Agent 连接信息")
+    url = f"http://{host}:{port}{endpoint}"
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
+    hdrs = {"X-Agent-Token": tok}
+    if data is not None:
+        hdrs["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8", "ignore"))
+
+
+def get_pc_status(base_dir: str) -> dict:
+    cfg = load_pc_config(base_dir)
+    pub = {
+        "name": cfg.get("name") or "我的电脑",
+        "configured": bool(cfg.get("host") and cfg.get("token")),
+        "has_mac": bool(cfg.get("mac")),
+    }
+    if not pub["configured"]:
+        return {**pub, "online": False, "error": "尚未配置电脑远程 Agent"}
+    try:
+        st = _pc_req(cfg, "GET", "/status", timeout=4)
+        return {**pub, **st, "online": True}
+    except Exception:
+        return {**pub, "online": False, "error": "电脑当前离线或已休眠（可点击 WOL 远程开机）"}
+
+
+def pc_remote_action(base_dir: str, action_type: str, params: dict = None, lan_ip: str = "") -> dict:
+    cfg = load_pc_config(base_dir)
+    params = params or {}
+    act = (action_type or "").strip().lower()
+
+    if act == "wol":
+        mac = (params.get("mac") or cfg.get("mac") or "").strip()
+        if not mac:
+            raise RuntimeError("尚未配置电脑网卡 MAC 地址")
+        import fun_features
+        res = fun_features.wake_wol_device(base_dir, mac=mac, lan_ip=lan_ip)
+        return {"ok": True, "message": f"已发送 WOL 魔术包唤醒电脑 ({res.get('mac')})"}
+
+    if act == "power":
+        return _pc_req(cfg, "POST", "/power", {
+            "action": params.get("action") or "",
+            "minutes": int(params.get("minutes") or 0),
+        }, timeout=8)
+
+    if act == "volume":
+        payload = {}
+        if "level" in params and params["level"] is not None:
+            payload["level"] = int(params["level"])
+        if "mute" in params:
+            payload["mute"] = params["mute"]
+        return _pc_req(cfg, "POST", "/volume", payload, timeout=6)
+
+    if act == "open_url":
+        return _pc_req(cfg, "POST", "/open_url", {"url": str(params.get("url") or "")}, timeout=6)
+
+    if act == "clipboard":
+        return _pc_req(cfg, "POST", "/clipboard", {"text": str(params.get("text") or "")}, timeout=6)
+
+    if act == "exec":
+        return _pc_req(cfg, "POST", "/exec", {"cmd": str(params.get("cmd") or "")}, timeout=24)
+
+    raise ValueError(f"不支持的电脑操作类型: {act}")

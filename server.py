@@ -3865,6 +3865,11 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 self._send_json(life_tools.get_vault_status(BASE_DIR))
                 return
 
+            if path == "/api/pc/status":
+                import life_tools
+                self._send_json(life_tools.get_pc_status(BASE_DIR))
+                return
+
             if path == "/api/ncm/status":
                 import ncm_client
                 self._send_json(ncm_client.get_status(BASE_DIR))
@@ -4890,6 +4895,21 @@ class NovaNASHandler(BaseHTTPRequestHandler):
             try:
                 entries = life_tools.delete_vault_entry(BASE_DIR, str(body.get("master") or ""), str(body.get("id") or ""))
                 self._send_json({"ok": True, "entries": entries})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/pc/action":
+            import life_tools
+            body = self._read_json()
+            try:
+                res = life_tools.pc_remote_action(
+                    BASE_DIR,
+                    str(body.get("type") or ""),
+                    body.get("params") or body,
+                    lan_ip=get_lan_ip(),
+                )
+                self._send_json(res)
             except Exception as e:
                 self._send_json({"error": str(e)}, 400)
             return

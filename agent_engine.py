@@ -743,6 +743,26 @@ class NanoAgentRuntime:
                     },
                 },
             },
+            {
+                "type": "function",
+                "function": {
+                    "name": "pc_remote_control",
+                    "description": "远程查看或控制家里的 Fedora 44 电脑：查状态(status)、远程开机(wol)、锁屏/休眠/重启/定时关机/取消关机(power)、调音量或静音(volume)、隔空打开网页(open_url)、推送剪贴板(clipboard)。",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "type": {"type": "string", "enum": ["status", "wol", "power", "volume", "open_url", "clipboard"], "description": "操作类型"},
+                            "action": {"type": "string", "description": "当 type=power 时：lock / suspend / reboot / shutdown / cancel_shutdown"},
+                            "minutes": {"type": "integer", "description": "当 action=shutdown 时的延迟分钟数（0=立即关机）"},
+                            "level": {"type": "integer", "description": "当 type=volume 时的音量 0-100"},
+                            "mute": {"type": "boolean", "description": "当 type=volume 时是否静音"},
+                            "url": {"type": "string", "description": "当 type=open_url 时的网址"},
+                            "text": {"type": "string", "description": "当 type=clipboard 时的文本"},
+                        },
+                        "required": ["type"],
+                    },
+                },
+            },
         ]
         if enable_shell:
             tools.append({
@@ -936,6 +956,16 @@ class NanoAgentRuntime:
                 summary = life_tools.get_bills_summary(self.base_dir, month=month)
                 summary["records"] = summary["records"][:30]
                 return json.dumps(summary, ensure_ascii=False)
+
+            if name == "pc_remote_control":
+                import life_tools
+                tp = str(args.get("type") or "status").strip().lower()
+                if tp == "status":
+                    return json.dumps(life_tools.get_pc_status(self.base_dir), ensure_ascii=False)
+                lan_ip = self.host["get_nas_status"]().get("ip", "")
+                res = life_tools.pc_remote_action(self.base_dir, tp, args, lan_ip=lan_ip)
+                self.append_history(f"AI 远程控电脑：{tp} {args.get('action', '')}")
+                return json.dumps(res, ensure_ascii=False)
 
             if name == "run_shell":
                 if not enable_shell:

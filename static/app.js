@@ -16,6 +16,7 @@
     bills: "账单统计",
     hot: "全网热榜",
     privacy: "网络隐私",
+    pc: "我的电脑",
     connect: "电视与挂载",
     settings: "系统设置",
   };
@@ -1613,6 +1614,7 @@
     { name: "账单统计", desc: "AI 自动记账与收支分析", kw: "bills zhangdan jizhang", nav: "bills" },
     { name: "全网热榜", desc: "B站 / 微博 / 抖音 / GitHub", kw: "hot rebang resou", nav: "hot" },
     { name: "网络隐私", desc: "蹭网检测 / 测速 / 密码箱 & 2FA", kw: "privacy lan speed vault mima", nav: "privacy" },
+    { name: "我的电脑", desc: "Fedora 远控 / 电源 / 音量 / 终端", kw: "pc computer diannao fedora yuancheng", nav: "pc" },
     { name: "电视与挂载 / 远程开机", desc: "DLNA / WebDAV / WOL", kw: "connect dlna wol kaiji", nav: "connect" },
     { name: "系统设置", desc: "服务运维、主题壁纸与配置", kw: "settings shezhi", nav: "settings" },
     { name: "磁力下载 (qBittorrent)", desc: "打开外部 qBittorrent", kw: "qb qbittorrent cili bt", linkId: "link-qb" },
@@ -1633,6 +1635,129 @@
       window.open(a.href, "_blank", "noopener");
     }
   }
+
+  // ============================================================
+  // 我的电脑 (Fedora 44 远程控制)
+  // ============================================================
+  async function loadPcStatus() {
+    const badge = $("#pc-online-badge");
+    const sub = $("#pc-os-sub");
+    if (badge) { badge.textContent = "检测中..."; badge.className = "pill-state"; }
+    try {
+      const d = await api("/api/pc/status");
+      if (d.online) {
+        if (badge) { badge.textContent = "在线"; badge.className = "pill-state on"; }
+        if (sub) sub.textContent = `${d.hostname || "PC"} · ${d.os || ""} · 已运行 ${fmtUptime(d.uptime || 0)}`;
+        if ($("#pc-kpi-cpu")) $("#pc-kpi-cpu").textContent = `${Math.round(d.cpu || 0)}%`;
+        if ($("#pc-kpi-mem")) $("#pc-kpi-mem").textContent = `${Math.round(d.memory?.percent || 0)}%`;
+        if ($("#pc-kpi-mem-sub")) $("#pc-kpi-mem-sub").textContent = `${fmtBytes(d.memory?.used || 0)} / ${fmtBytes(d.memory?.total || 0)}`;
+        if ($("#pc-kpi-disk")) $("#pc-kpi-disk").textContent = `${Math.round(d.disk?.percent || 0)}%`;
+        if ($("#pc-kpi-disk-sub")) $("#pc-kpi-disk-sub").textContent = `可用 ${fmtBytes(d.disk?.free || 0)}`;
+        if (d.volume) {
+          if ($("#pc-vol-slider")) $("#pc-vol-slider").value = String(d.volume.level ?? 50);
+          if ($("#pc-vol-label")) $("#pc-vol-label").textContent = d.volume.muted ? `已静音 (${d.volume.level}%)` : `${d.volume.level}%`;
+          if ($("#btn-pc-mute")) $("#btn-pc-mute").textContent = d.volume.muted ? "取消静音" : "静音";
+        }
+      } else {
+        if (badge) { badge.textContent = "离线"; badge.className = "pill-state off"; }
+        if (sub) sub.textContent = d.error || "电脑离线或已休眠（可点击 WOL 远程开机）";
+      }
+    } catch (err) {
+      if (badge) { badge.textContent = "离线"; badge.className = "pill-state off"; }
+      if (sub) sub.textContent = err.message || "检测失败";
+    }
+  }
+
+  $("#btn-pc-refresh")?.addEventListener("click", loadPcStatus);
+  $("#btn-pc-wol")?.addEventListener("click", async () => {
+    try {
+      const r = await api("/api/pc/action", { method: "POST", body: JSON.stringify({ type: "wol" }) });
+      toast(r.message || "已发送 WOL 唤醒包");
+    } catch (err) { toast(err.message || "唤醒失败"); }
+  });
+
+  $$("[data-pc-power]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const act = btn.dataset.pcPower;
+      const mins = Number(btn.dataset.mins || 0);
+      if ((act === "reboot" || (act === "shutdown" && mins === 0) || act === "suspend") && !confirm(`确定执行「${btn.textContent.trim()}」吗？`)) {
+        return;
+      }
+      try {
+        const r = await api("/api/pc/action", {
+          method: "POST",
+          body: JSON.stringify({ type: "power", params: { action: act, minutes: mins } }),
+        });
+        toast(r.message || "指令已发送");
+      } catch (err) { toast(err.message || "操作失败"); }
+    });
+  });
+
+  $("#pc-vol-slider")?.addEventListener("change", async (e) => {
+    const lvl = Number(e.target.value || 0);
+    try {
+      const r = await api("/api/pc/action", { method: "POST", body: JSON.stringify({ type: "volume", params: { level: lvl } }) });
+      if (r.volume && $("#pc-vol-label")) $("#pc-vol-label").textContent = r.volume.muted ? `已静音 (${r.volume.level}%)` : `${r.volume.level}%`;
+    } catch (err) { toast(err.message || "调音量失败"); }
+  });
+  $("#btn-pc-mute")?.addEventListener("click", async () => {
+    try {
+      const r = await api("/api/pc/action", { method: "POST", body: JSON.stringify({ type: "volume", params: { mute: "toggle" } }) });
+      if (r.volume) {
+        if ($("#pc-vol-label")) $("#pc-vol-label").textContent = r.volume.muted ? `已静音 (${r.volume.level}%)` : `${r.volume.level}%`;
+        if ($("#btn-pc-mute")) $("#btn-pc-mute").textContent = r.volume.muted ? "取消静音" : "静音";
+      }
+    } catch (err) { toast(err.message || "静音切换失败"); }
+  });
+
+  $("#pc-openurl-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const url = ($("#pc-url-input")?.value || "").trim();
+    if (!url) return;
+    try {
+      const r = await api("/api/pc/action", { method: "POST", body: JSON.stringify({ type: "open_url", params: { url } }) });
+      $("#pc-url-input").value = "";
+      toast(r.message || "已在电脑打开");
+    } catch (err) { toast(err.message || "打开失败"); }
+  });
+
+  $("#pc-clip-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = ($("#pc-clip-input")?.value || "").trim();
+    if (!text) return;
+    try {
+      const r = await api("/api/pc/action", { method: "POST", body: JSON.stringify({ type: "clipboard", params: { text } }) });
+      $("#pc-clip-input").value = "";
+      toast(r.message || "已推送到电脑剪贴板");
+    } catch (err) { toast(err.message || "推送失败"); }
+  });
+
+  async function runPcCmd(cmd) {
+    const out = $("#pc-exec-out");
+    const btn = $("#btn-pc-exec");
+    if (!cmd) return;
+    if (out) out.textContent = `$ ${cmd}\n正在执行...`;
+    if (btn) btn.disabled = true;
+    try {
+      const r = await api("/api/pc/action", { method: "POST", body: JSON.stringify({ type: "exec", params: { cmd } }) });
+      if (out) out.textContent = `$ ${cmd}\n${r.output || "(无输出)"}\n[exit ${r.exit_code ?? 0}]`;
+    } catch (err) {
+      if (out) out.textContent = `$ ${cmd}\n错误: ${err.message || "执行失败"}`;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+  $("#pc-exec-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const cmd = ($("#pc-cmd-input")?.value || "").trim();
+    if (cmd) runPcCmd(cmd);
+  });
+  $$(".pc-quick-cmd").forEach((b) => {
+    b.addEventListener("click", () => {
+      if ($("#pc-cmd-input")) $("#pc-cmd-input").value = b.dataset.cmd || "";
+      runPcCmd(b.dataset.cmd || "");
+    });
+  });
 
   // Service-stopped warning modal (intercepts clicks on stopped services like qBittorrent / OpenList)
   let pendingSvcGuard = null;
@@ -2782,6 +2907,7 @@
     if (name === "bills") loadBills();
     if (name === "hot") loadHotTrends();
     if (name === "privacy") initPrivacyPage();
+    if (name === "pc") loadPcStatus();
     if (name === "connect") loadWolDevices();
     if (name === "settings") loadOpsPanel();
     syncNavGuard();
