@@ -1559,9 +1559,73 @@
     if (it.nav) switchPage(it.nav);
     else if (it.linkId) {
       const a = document.getElementById(it.linkId);
-      if (a && a.href && a.href !== "#") window.open(a.href, "_blank", "noopener");
+      if (!a || !a.href || a.href === "#") return;
+      if (it.linkId === "link-qb" && !guardExternalService("qbittorrent", "磁力下载 (qBittorrent)", a.href)) return;
+      if (it.linkId === "link-openlist" && !guardExternalService("openlist", "网盘聚合 (OpenList)", a.href)) return;
+      window.open(a.href, "_blank", "noopener");
     }
   }
+
+  // Service-stopped warning modal (intercepts clicks on stopped services like qBittorrent / OpenList)
+  let pendingSvcGuard = null;
+  function guardExternalService(svcKey, displayName, targetUrl) {
+    if (state.services && state.services[svcKey]) return true;
+    pendingSvcGuard = { svcKey, displayName, targetUrl };
+    if ($("#svc-warn-title")) $("#svc-warn-title").textContent = `${displayName} 未启动`;
+    if ($("#svc-warn-desc")) {
+      $("#svc-warn-desc").textContent = `当前「${displayName}」后台服务处于停止状态，直接跳转会无法访问。你可以一键启动该服务后自动打开，或前往系统设置手动管理。`;
+    }
+    const startBtn = $("#btn-svc-warn-start");
+    if (startBtn) { startBtn.disabled = false; startBtn.textContent = "一键启动并打开"; }
+    $("#svc-warn-modal")?.classList.remove("hidden");
+    syncNavGuard();
+    return false;
+  }
+  function closeSvcWarnModal() {
+    $("#svc-warn-modal")?.classList.add("hidden");
+    pendingSvcGuard = null;
+  }
+  $("#btn-close-svc-warn")?.addEventListener("click", closeSvcWarnModal);
+  $("#btn-svc-warn-cancel")?.addEventListener("click", closeSvcWarnModal);
+  $("#svc-warn-modal")?.addEventListener("click", (e) => {
+    if (e.target === $("#svc-warn-modal")) closeSvcWarnModal();
+  });
+  $("#btn-svc-warn-settings")?.addEventListener("click", () => {
+    closeSvcWarnModal();
+    switchPage("settings");
+    const svcDet = document.querySelector("#page-settings details:has(#svc-summary-pill)");
+    if (svcDet) svcDet.open = true;
+  });
+  $("#btn-svc-warn-start")?.addEventListener("click", async () => {
+    if (!pendingSvcGuard) return;
+    const { svcKey, displayName, targetUrl } = pendingSvcGuard;
+    const btn = $("#btn-svc-warn-start");
+    if (btn) { btn.disabled = true; btn.textContent = "正在启动服务..."; }
+    try {
+      await api("/api/service", { method: "POST", body: JSON.stringify({ service: svcKey, action: "start" }) });
+      await new Promise((r) => setTimeout(r, 1400));
+      await refreshSystem();
+      closeSvcWarnModal();
+      toast(`${displayName} 已启动`);
+      if (targetUrl && targetUrl !== "#") window.open(targetUrl, "_blank", "noopener");
+    } catch (err) {
+      toast(`启动失败：${err.message || ""}`);
+      if (btn) { btn.disabled = false; btn.textContent = "一键启动并打开"; }
+    }
+  });
+  [
+    ["#link-qb", "qbittorrent", "磁力下载 (qBittorrent)"],
+    ["#side-link-qb", "qbittorrent", "磁力下载 (qBittorrent)"],
+    ["#link-openlist", "openlist", "网盘聚合 (OpenList)"],
+    ["#side-link-openlist", "openlist", "网盘聚合 (OpenList)"],
+  ].forEach(([sel, svcKey, displayName]) => {
+    $(sel)?.addEventListener("click", (e) => {
+      const a = e.currentTarget;
+      if (!guardExternalService(svcKey, displayName, a.href)) {
+        e.preventDefault();
+      }
+    });
+  });
 
   function renderCmdkList() {
     const box = $("#cmdk-list");
@@ -2723,6 +2787,7 @@
       if (tvEl) tvEl.textContent = `http://${state.ip}:${location.port || 8888}/tv`;
 
       const svcs = d.services || {};
+      state.services = svcs;
       $("#dot-qb")?.classList.toggle("online", !!svcs.qbittorrent);
       $("#side-dot-qb")?.classList.toggle("online", !!svcs.qbittorrent);
       $("#dot-openlist")?.classList.toggle("online", !!svcs.openlist);

@@ -1838,6 +1838,24 @@
     </div>
   </div>
 
+  <!-- 服务未启动警告浮窗（支持一键启动并打开） -->
+  <div id="svc-warn-modal" class="dialog-backdrop glass-modal-backdrop hidden">
+    <div class="dialog-card glass-storage-card" style="max-width:400px;">
+      <div class="dialog-head" style="margin-bottom:10px;">
+        <h3 id="svc-warn-title" style="margin:0;">服务未启动</h3>
+        <button id="btn-close-svc-warn" class="icon-btn" title="关闭">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <p id="svc-warn-desc" class="muted-text" style="font-size:13.5px;line-height:1.6;margin:0 0 18px;"></p>
+      <div class="btn-group" style="justify-content:flex-end;flex-wrap:wrap;gap:8px;">
+        <button type="button" id="btn-svc-warn-cancel" class="btn btn-sm btn-ghost">取消</button>
+        <button type="button" id="btn-svc-warn-settings" class="btn btn-sm btn-soft">去设置查看</button>
+        <button type="button" id="btn-svc-warn-start" class="btn btn-sm btn-primary">一键启动并打开</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 存储分类统计毛玻璃浮窗 -->
   <div id="storage-modal" class="dialog-backdrop glass-modal-backdrop hidden">
     <div class="dialog-card glass-storage-card">
@@ -1874,6 +1892,6 @@
 
   <div id="toast" class="toast hidden"></div>
   <script src="/hls.min.js"></script>
-  <script src="/app.js?v=20261126ai5"></script>
+  <script src="/app.js?v=20261126svcwarn"></script>
 </body>
 </html>
