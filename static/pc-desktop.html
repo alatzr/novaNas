@@ -2,202 +2,573 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>我的电脑 · 远程桌面 - NovaNAS</title>
   <style>
     :root {
-      --bg: #08090c;
-      --glass: rgba(18, 20, 26, 0.78);
-      --border: rgba(255, 255, 255, 0.09);
+      --bg: #07080b;
+      --glass: rgba(16, 18, 24, 0.86);
+      --glass-strong: rgba(20, 22, 29, 0.94);
+      --border: rgba(255, 255, 255, 0.1);
       --gold: #d4b483;
-      --gold-dim: rgba(212, 180, 131, 0.16);
+      --gold-dim: rgba(212, 180, 131, 0.18);
       --text: #f3f1ec;
       --muted: #9a968e;
       --ok: #34d399;
+      --warn: #fbbf24;
       --err: #f87171;
     }
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+    input, textarea, select { user-select: text; }
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%;
       background: var(--bg); color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif;
-      overflow: hidden;
+      overflow: hidden; overscroll-behavior: none;
     }
-    .topbar {
-      position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
-      z-index: 40; display: flex; align-items: center; gap: 6px;
-      padding: 6px 10px; border-radius: 999px;
-      background: var(--glass); border: 1px solid var(--border);
-      backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
-      max-width: calc(100vw - 16px); overflow-x: auto; white-space: nowrap;
-      scrollbar-width: none;
-    }
-    .topbar::-webkit-scrollbar { display: none; }
-    .dot {
-      width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex-shrink: 0;
-    }
-    .dot.ok { background: var(--ok); box-shadow: 0 0 8px rgba(52, 211, 153, 0.7); }
-    .dot.err { background: var(--err); }
-    .status-lbl { font-size: 12px; color: var(--muted); margin-right: 4px; }
-    .tb-btn {
-      appearance: none; border: 1px solid var(--border); background: rgba(255,255,255,0.05);
-      color: var(--text); font-size: 12px; padding: 5px 10px; border-radius: 999px;
-      cursor: pointer; transition: 0.15s; flex-shrink: 0;
-    }
-    .tb-btn:hover { background: rgba(255,255,255,0.12); border-color: rgba(212,180,131,0.4); }
-    .tb-btn.gold { background: var(--gold-dim); color: var(--gold); border-color: rgba(212,180,131,0.38); }
-    .tb-btn.danger { color: #fca5a5; border-color: rgba(248,113,113,0.3); }
 
     #stage {
-      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-      background: radial-gradient(circle at 50% 30%, #14161d 0%, #07080b 75%);
+      position: fixed; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 35%, #13161e 0%, #06070a 78%);
       overflow: hidden; touch-action: none;
     }
     #display-wrap {
-      position: relative; transform-origin: center center;
-      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.75);
+      position: relative;
+      transform-origin: 0 0;
+      will-change: transform;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.78);
+    }
+    #v-cursor {
+      position: absolute; left: 0; top: 0; z-index: 25;
+      width: 22px; height: 22px; pointer-events: none;
+      transform-origin: 2px 2px;
+      display: none;
+      filter: drop-shadow(0 2px 4px rgba(0,0,0,0.75));
     }
 
+    /* Toast */
+    #toast {
+      position: fixed; top: 16px; left: 50%; transform: translateX(-50%) translateY(-10px);
+      z-index: 80; padding: 8px 16px; border-radius: 999px;
+      background: var(--glass-strong); border: 1px solid var(--border);
+      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+      font-size: 13px; color: var(--text); pointer-events: none;
+      opacity: 0; transition: opacity 0.2s, transform 0.2s;
+      max-width: calc(100vw - 32px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* Draggable Floating Pill (RustDesk style) */
+    #fab {
+      position: fixed; right: 14px; top: 44%; z-index: 50;
+      width: 48px; height: 48px; border-radius: 50%;
+      background: var(--glass); border: 1px solid rgba(212,180,131,0.35);
+      backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.62);
+      display: flex; align-items: center; justify-content: center;
+      cursor: grab; touch-action: none; transition: box-shadow 0.2s, transform 0.15s;
+    }
+    #fab:active { cursor: grabbing; transform: scale(0.95); }
+    #fab .fab-dot {
+      position: absolute; top: 7px; right: 7px;
+      width: 9px; height: 9px; border-radius: 50%;
+      background: var(--muted); border: 1.5px solid #12141a;
+    }
+    #fab .fab-dot.ok { background: var(--ok); box-shadow: 0 0 8px rgba(52,211,153,0.8); }
+    #fab .fab-dot.warn { background: var(--warn); }
+    #fab .fab-dot.err { background: var(--err); }
+    #fab svg { width: 21px; height: 21px; color: var(--gold); }
+
+    /* Control Drawer */
+    #ctrl-backdrop {
+      position: fixed; inset: 0; z-index: 55;
+      background: rgba(5, 6, 9, 0.45); backdrop-filter: blur(6px);
+      display: none;
+    }
+    #ctrl-backdrop.open { display: block; }
+    #ctrl-sheet {
+      position: fixed; right: 14px; bottom: 14px; z-index: 56;
+      width: min(360px, calc(100vw - 28px)); max-height: calc(100vh - 28px);
+      overflow-y: auto; padding: 16px; border-radius: 22px;
+      background: var(--glass-strong); border: 1px solid var(--border);
+      backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+      box-shadow: 0 24px 64px rgba(0,0,0,0.72);
+      display: none; flex-direction: column; gap: 14px;
+    }
+    #ctrl-sheet.open { display: flex; }
+    .sheet-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .sheet-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .badge-mini {
+      font-size: 11px; padding: 2px 8px; border-radius: 999px;
+      background: rgba(255,255,255,0.06); color: var(--muted);
+    }
+    .badge-mini.ok { background: rgba(52,211,153,0.16); color: var(--ok); }
+    .sheet-sec-lbl {
+      font-size: 11px; color: var(--muted); margin-bottom: 6px; letter-spacing: 0.04em;
+    }
+    .btn-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px;
+    }
+    .btn-grid.two { grid-template-columns: repeat(2, 1fr); }
+    .btn-grid.four { grid-template-columns: repeat(4, 1fr); }
+    .c-btn {
+      appearance: none; border: 1px solid var(--border);
+      background: rgba(255,255,255,0.05); color: var(--text);
+      font-size: 12px; padding: 9px 6px; border-radius: 12px;
+      cursor: pointer; transition: 0.14s; text-align: center;
+      display: flex; align-items: center; justify-content: center; gap: 4px;
+    }
+    .c-btn:hover { background: rgba(255,255,255,0.11); }
+    .c-btn.active {
+      background: var(--gold-dim); color: var(--gold);
+      border-color: rgba(212,180,131,0.45); font-weight: 600;
+    }
+    .c-btn.danger { color: #fca5a5; border-color: rgba(248,113,113,0.28); }
+    .hint-bar {
+      font-size: 11px; color: var(--muted); line-height: 1.5;
+      padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.05);
+    }
+
+    /* Text Sender Modal */
     .modal-bg {
-      position: fixed; inset: 0; z-index: 60;
+      position: fixed; inset: 0; z-index: 70;
       display: flex; align-items: center; justify-content: center; padding: 16px;
-      background: rgba(6, 7, 10, 0.82); backdrop-filter: blur(18px);
+      background: rgba(6, 7, 10, 0.78); backdrop-filter: blur(18px);
     }
     .modal-bg.hidden { display: none; }
     .card {
-      width: 100%; max-width: 400px; padding: 24px; border-radius: 22px;
-      background: rgba(20, 22, 28, 0.92); border: 1px solid var(--border);
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      width: 100%; max-width: 410px; padding: 22px; border-radius: 22px;
+      background: var(--glass-strong); border: 1px solid var(--border);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+      max-height: 92vh; overflow-y: auto;
     }
     .card h2 {
-      margin: 0 0 6px; font-size: 19px; font-weight: 600; color: var(--text);
-      display: flex; align-items: center; gap: 8px;
+      margin: 0 0 6px; font-size: 18px; font-weight: 600;
+      display: flex; align-items: center; justify-content: space-between;
     }
-    .card p { margin: 0 0 18px; font-size: 13px; color: var(--muted); line-height: 1.5; }
-    .field { margin-bottom: 13px; }
-    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
-    .field input, .field select {
+    .card p { margin: 0 0 16px; font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+    .field input, .field select, .field textarea {
       width: 100%; padding: 10px 12px; border-radius: 12px;
       background: rgba(255,255,255,0.05); border: 1px solid var(--border);
-      color: var(--text); font-size: 14px; outline: none;
+      color: var(--text); font-size: 14px; outline: none; font-family: inherit;
     }
-    .field input:focus, .field select:focus { border-color: rgba(212,180,131,0.55); }
+    .field input:focus, .field select:focus, .field textarea:focus {
+      border-color: rgba(212,180,131,0.55);
+    }
     .row-check {
       display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted);
-      margin: 4px 0 16px; cursor: pointer;
+      margin: 4px 0 14px; cursor: pointer;
     }
     .primary-btn {
-      width: 100%; padding: 12px; border-radius: 12px; border: none;
+      width: 100%; padding: 11px; border-radius: 12px; border: none;
       background: linear-gradient(135deg, #e5c898, #c49f68); color: #16130e;
       font-size: 14px; font-weight: 600; cursor: pointer; transition: 0.15s;
     }
     .primary-btn:hover { filter: brightness(1.06); }
     .primary-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .sub-btn {
+      width: 100%; margin-top: 8px; padding: 10px; border-radius: 12px;
+      background: rgba(255,255,255,0.06); border: 1px solid var(--border);
+      color: var(--text); font-size: 13px; cursor: pointer;
+    }
     .err-msg {
-      margin-top: 12px; font-size: 12px; color: var(--err); min-height: 16px;
+      margin-top: 10px; font-size: 12px; color: var(--err); min-height: 16px;
       text-align: center; word-break: break-word;
     }
+    details.adv {
+      margin: 8px 0 12px; padding: 10px 12px; border-radius: 12px;
+      background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);
+    }
+    details.adv summary { font-size: 12px; color: var(--gold); cursor: pointer; }
     #mobile-kb-input {
       position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0;
     }
   </style>
 </head>
 <body>
-  <div class="topbar" id="topbar">
-    <span class="dot" id="conn-dot"></span>
-    <span class="status-lbl" id="conn-text">未连接</span>
-    <button class="tb-btn gold" id="btn-kb" title="弹出手机键盘">⌨️ 键盘</button>
-    <button class="tb-btn" id="btn-super" title="发送 Super/Win 键">⊞ Super</button>
-    <button class="tb-btn" id="btn-esc" title="发送 Esc 键">Esc</button>
-    <button class="tb-btn" id="btn-cad" title="发送 Ctrl+Alt+Del">CAD</button>
-    <button class="tb-btn" id="btn-fit" title="重新适配窗口分辨率">🔄 适配</button>
-    <button class="tb-btn" id="btn-fs" title="全屏">⛶ 全屏</button>
-    <button class="tb-btn danger" id="btn-disc" title="断开并返回">✕ 断开</button>
-  </div>
+  <div id="toast"></div>
 
   <div id="stage">
-    <div id="display-wrap"></div>
+    <div id="display-wrap">
+      <svg id="v-cursor" viewBox="0 0 24 24" fill="none">
+        <path d="M4 2L19 13.2L11.8 14.3L8.2 21L4 2Z" fill="#f3f1ec" stroke="#0b0c10" stroke-width="2" stroke-linejoin="round"/>
+      </svg>
+    </div>
   </div>
 
-  <input id="mobile-kb-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+  <!-- Draggable Floating Pill -->
+  <div id="fab" title="点击打开远程控制菜单（可拖动位置）">
+    <span class="fab-dot" id="fab-dot"></span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2" y="3" width="20" height="14" rx="2.5"></rect>
+      <path d="M8 21h8M12 17v4"></path>
+    </svg>
+  </div>
 
-  <div class="modal-bg" id="connect-modal">
+  <!-- Control Drawer -->
+  <div id="ctrl-backdrop"></div>
+  <div id="ctrl-sheet">
+    <div class="sheet-head">
+      <div class="sheet-title">
+        <span>🖥️ 远程控制</span>
+        <span class="badge-mini" id="sheet-status">未连接</span>
+      </div>
+      <button class="c-btn" id="btn-close-sheet" style="padding:4px 10px;">收起</button>
+    </div>
+
+    <div>
+      <div class="sheet-sec-lbl">操控模式（参考 RustDesk）</div>
+      <div class="btn-grid two">
+        <button class="c-btn" id="mode-touchpad">🖱️ 触控板模式</button>
+        <button class="c-btn" id="mode-direct">👆 直接触屏</button>
+      </div>
+      <div class="hint-bar" style="margin-top:7px;" id="mode-hint">
+        单指滑=移光标 · 单指点=左键 · 双指点=右键 · 双指滑=滚轮 · 双指捏合=缩放
+      </div>
+    </div>
+
+    <div>
+      <div class="sheet-sec-lbl">画质与画面</div>
+      <div class="btn-grid four">
+        <button class="c-btn" id="q-high">✨ 高清</button>
+        <button class="c-btn" id="q-smooth">⚡ 流畅</button>
+        <button class="c-btn" id="btn-zoom-in">🔍 放大</button>
+        <button class="c-btn" id="btn-zoom-reset">1:1</button>
+      </div>
+      <div class="btn-grid two" style="margin-top:7px;">
+        <button class="c-btn" id="btn-fit">🔄 适配窗口分辨率</button>
+        <button class="c-btn" id="btn-fs">⛶ 全屏显示</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="sheet-sec-lbl">输入与双向剪贴板</div>
+      <div class="btn-grid">
+        <button class="c-btn active" id="btn-kb">⌨️ 键盘</button>
+        <button class="c-btn active" id="btn-send-text">💬 发中文</button>
+        <button class="c-btn" id="btn-copy-remote">📋 复制电脑</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="sheet-sec-lbl">快捷组合键</div>
+      <div class="btn-grid four">
+        <button class="c-btn" data-combo="ctrl+c">Ctrl+C</button>
+        <button class="c-btn" data-combo="ctrl+v">Ctrl+V</button>
+        <button class="c-btn" data-combo="ctrl+z">Ctrl+Z</button>
+        <button class="c-btn" data-combo="alt+tab">Alt+Tab</button>
+        <button class="c-btn" data-combo="super">⊞ Super</button>
+        <button class="c-btn" data-combo="esc">Esc</button>
+        <button class="c-btn" data-combo="tab">Tab</button>
+        <button class="c-btn" data-combo="cad">CAD</button>
+        <button class="c-btn" data-combo="left">←</button>
+        <button class="c-btn" data-combo="up">↑</button>
+        <button class="c-btn" data-combo="down">↓</button>
+        <button class="c-btn" data-combo="right">→</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="sheet-sec-lbl">电源与连接</div>
+      <div class="btn-grid four">
+        <button class="c-btn" id="btn-lock-pc">🔒 锁屏</button>
+        <button class="c-btn" id="btn-settings">⚙ 设置</button>
+        <button class="c-btn" id="btn-reconnect">🔄 重连</button>
+        <button class="c-btn danger" id="btn-disc">✕ 断开</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Chinese Text Direct-Send Modal -->
+  <div class="modal-bg hidden" id="text-modal">
     <div class="card">
-      <h2>🖥️ 我的电脑 · 远程桌面</h2>
-      <p>通过家里的 NovaNAS 安全中转直连 Fedora 44，外网浏览器免装 App 即可操作桌面与登录界面。</p>
+      <h2>
+        <span>💬 发送文本到电脑</span>
+        <button class="c-btn" id="btn-close-text" style="padding:4px 10px;">关闭</button>
+      </h2>
+      <p>支持中文、网址和长文本。点击发送后会写入电脑剪贴板，并自动执行 Ctrl+V 粘贴到当前光标处。</p>
+      <div class="field">
+        <textarea id="text-send-box" rows="3" placeholder="在这里输入要发送的中文或文本..."></textarea>
+      </div>
+      <button class="primary-btn" id="btn-do-send-paste">写入剪贴板并粘贴 (Ctrl+V)</button>
+      <button class="sub-btn" id="btn-do-send-only">仅写入电脑剪贴板</button>
+    </div>
+  </div>
+
+  <!-- Connection Settings Modal -->
+  <div class="modal-bg hidden" id="connect-modal">
+    <div class="card">
+      <h2>
+        <span>🖥️ 远程桌面连接设置</span>
+        <button class="c-btn" id="btn-close-connect" style="padding:4px 10px;">关闭</button>
+      </h2>
+      <p>保存后下次打开将<strong>自动无感直连</strong>。自动模式会优先连当前桌面 (3390)，锁屏或刚开机时自动切换远程登录 (3389)。</p>
 
       <div class="field">
-        <label>连接端口（请与 Fedora「远程桌面」设置页显示的端口一致）</label>
-        <select id="rdp-port">
-          <option value="3390">3390 · 桌面共享 / 当前桌面</option>
-          <option value="3389">3389 · 远程登录（开机/锁屏密码界面）</option>
+        <label>连接模式</label>
+        <select id="rdp-mode">
+          <option value="auto">智能自动（优先 3390 桌面共享，失败自动切 3389 远程登录）</option>
+          <option value="3390">仅连 3390（桌面共享）</option>
+          <option value="3389">仅连 3389（远程登录 / 锁屏密码界面）</option>
         </select>
       </div>
       <div class="field">
-        <label>远程桌面用户名（见 Fedora「远程登录」设置页）</label>
-        <input id="rdp-user" type="text" placeholder="输入远程登录用户名" autocomplete="username" />
+        <label>画质模式</label>
+        <select id="rdp-quality">
+          <option value="high">✨ 高清画质（24位色 · Wi-Fi / 宽带推荐）</option>
+          <option value="smooth">⚡ 流畅省流（16位色 · 外网 4G/5G 推荐）</option>
+        </select>
       </div>
       <div class="field">
-        <label>远程桌面密码</label>
-        <input id="rdp-pass" type="password" placeholder="输入远程登录密码" autocomplete="current-password" />
+        <label>桌面共享用户名 (3390)</label>
+        <input id="rdp-user" type="text" placeholder="例如 gdy" autocomplete="username" />
       </div>
+      <div class="field">
+        <label>桌面共享密码 (3390)</label>
+        <input id="rdp-pass" type="password" placeholder="输入桌面共享密码" autocomplete="current-password" />
+      </div>
+
+      <details class="adv">
+        <summary>远程登录 (3389) 使用不同账号密码？（可选）</summary>
+        <div class="field" style="margin-top:10px;">
+          <label>远程登录用户名（留空则复用上方用户名）</label>
+          <input id="rdp-user-login" type="text" placeholder="留空复用" />
+        </div>
+        <div class="field" style="margin-bottom:0;">
+          <label>远程登录密码（留空则复用上方密码）</label>
+          <input id="rdp-pass-login" type="password" placeholder="留空复用" />
+        </div>
+      </details>
+
       <label class="row-check">
         <input id="rdp-save" type="checkbox" checked />
-        <span>仅在当前浏览器记住连接凭据</span>
+        <span>保存在本机浏览器，下次打开自动直连</span>
       </label>
 
-      <button class="primary-btn" id="btn-connect">连接电脑桌面</button>
+      <button class="primary-btn" id="btn-connect">保存并连接</button>
       <div class="err-msg" id="err-msg"></div>
     </div>
   </div>
 
+  <input id="mobile-kb-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+
   <script type="module">
     import Guacamole from "/guac.min.js";
 
-    const STORAGE_KEY = "novanas_pc_rdp_prefs_v1";
-    const modal = document.getElementById("connect-modal");
-    const portEl = document.getElementById("rdp-port");
+    const STORAGE_KEY = "novanas_pc_rdp_prefs_v2";
+    const LEGACY_KEY = "novanas_pc_rdp_prefs_v1";
+    const isTouchDevice = ("ontouchstart" in window) || navigator.maxTouchPoints > 0;
+
+    // DOM refs
+    const stage = document.getElementById("stage");
+    const displayWrap = document.getElementById("display-wrap");
+    const vCursor = document.getElementById("v-cursor");
+    const toastEl = document.getElementById("toast");
+    const fab = document.getElementById("fab");
+    const fabDot = document.getElementById("fab-dot");
+    const ctrlBackdrop = document.getElementById("ctrl-backdrop");
+    const ctrlSheet = document.getElementById("ctrl-sheet");
+    const sheetStatus = document.getElementById("sheet-status");
+    const connectModal = document.getElementById("connect-modal");
+    const textModal = document.getElementById("text-modal");
+    const textSendBox = document.getElementById("text-send-box");
+    const mobileKb = document.getElementById("mobile-kb-input");
+
+    const modeEl = document.getElementById("rdp-mode");
+    const qualityEl = document.getElementById("rdp-quality");
     const userEl = document.getElementById("rdp-user");
     const passEl = document.getElementById("rdp-pass");
+    const userLoginEl = document.getElementById("rdp-user-login");
+    const passLoginEl = document.getElementById("rdp-pass-login");
     const saveEl = document.getElementById("rdp-save");
     const btnConnect = document.getElementById("btn-connect");
     const errMsg = document.getElementById("err-msg");
-    const connDot = document.getElementById("conn-dot");
-    const connText = document.getElementById("conn-text");
-    const displayWrap = document.getElementById("display-wrap");
-    const mobileKb = document.getElementById("mobile-kb-input");
 
+    // Runtime state
     let client = null;
     let keyboard = null;
+    let connState = "idle"; // idle | connecting | connected | error
+    let manualDisconnect = false;
+    let activePort = 3390;
+    let fallbackQueue = [];
     let resizeTimer = null;
+    let toastTimer = null;
+    let remoteClipText = "";
 
-    // Load saved preferences from local browser storage
-    try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-      if (saved) {
-        if (saved.port) portEl.value = String(saved.port);
-        if (saved.username) userEl.value = saved.username;
-        if (saved.password) passEl.value = saved.password;
-      }
-    } catch {}
+    // Viewport & Touchpad state
+    let inputMode = isTouchDevice ? "touchpad" : "direct";
+    let dw = 1280, dh = 800;
+    let fitScale = 1, zoom = 1, panX = 0, panY = 0;
+    let cursorX = 640, cursorY = 400;
+    let mouseButtons = { left: false, middle: false, right: false };
+
+    function showToast(msg, ms = 2400) {
+      toastEl.textContent = msg;
+      toastEl.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove("show"), ms);
+    }
 
     function setStatus(state, text) {
-      connDot.className = "dot" + (state === "ok" ? " ok" : state === "err" ? " err" : "");
-      connText.textContent = text;
+      connState = state;
+      fabDot.className = "fab-dot" + (state === "connected" ? " ok" : state === "connecting" ? " warn" : state === "error" ? " err" : "");
+      sheetStatus.textContent = text;
+      sheetStatus.className = "badge-mini" + (state === "connected" ? " ok" : "");
     }
 
-    function fitDisplay() {
-      if (!client) return;
-      const disp = client.getDisplay();
-      const dw = disp.getWidth();
-      const dh = disp.getHeight();
-      if (!dw || !dh) return;
-      const scale = Math.min(window.innerWidth / dw, window.innerHeight / dh);
-      disp.scale(scale);
+    function loadPrefs() {
+      let prefs = null;
+      try { prefs = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null"); } catch {}
+      if (!prefs) {
+        try {
+          const old = JSON.parse(localStorage.getItem(LEGACY_KEY) || "null");
+          if (old && old.username) {
+            prefs = {
+              mode: "auto",
+              quality: "high",
+              username: old.username,
+              password: old.password || "",
+              usernameLogin: "",
+              passwordLogin: "",
+              inputMode: isTouchDevice ? "touchpad" : "direct",
+            };
+          }
+        } catch {}
+      }
+      if (prefs) {
+        if (prefs.mode) modeEl.value = prefs.mode;
+        if (prefs.quality) qualityEl.value = prefs.quality;
+        if (prefs.username) userEl.value = prefs.username;
+        if (prefs.password) passEl.value = prefs.password;
+        if (prefs.usernameLogin) userLoginEl.value = prefs.usernameLogin;
+        if (prefs.passwordLogin) passLoginEl.value = prefs.passwordLogin;
+        if (prefs.inputMode) inputMode = prefs.inputMode;
+      }
+      syncControlUI();
+      return prefs;
     }
 
-    function disconnect(showModal = true) {
+    function savePrefs() {
+      if (!saveEl.checked) {
+        try { localStorage.removeItem(STORAGE_KEY); } catch {}
+        return;
+      }
+      const data = {
+        mode: modeEl.value,
+        quality: qualityEl.value,
+        username: userEl.value.trim(),
+        password: passEl.value,
+        usernameLogin: userLoginEl.value.trim(),
+        passwordLogin: passLoginEl.value,
+        inputMode,
+      };
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch {}
+    }
+
+    function syncControlUI() {
+      document.getElementById("mode-touchpad").classList.toggle("active", inputMode === "touchpad");
+      document.getElementById("mode-direct").classList.toggle("active", inputMode === "direct");
+      document.getElementById("mode-hint").textContent =
+        inputMode === "touchpad"
+          ? "单指滑=移光标 · 单指点=左键 · 双击拖=拖拽 · 双指点=右键 · 双指滑=滚轮 · 捏合=缩放"
+          : "单指直接点击对应位置 · 双指轻点=右键 · 双指捏合=缩放画面";
+      document.getElementById("q-high").classList.toggle("active", qualityEl.value === "high");
+      document.getElementById("q-smooth").classList.toggle("active", qualityEl.value === "smooth");
+      vCursor.style.display = (connState === "connected" && inputMode === "touchpad") ? "block" : "none";
+    }
+
+    function applyTransform() {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      fitScale = Math.min(vw / dw, vh / dh);
+      const totalScale = fitScale * zoom;
+      const renderedW = dw * totalScale;
+      const renderedH = dh * totalScale;
+
+      if (zoom <= 1.01) {
+        zoom = 1;
+        panX = (vw - renderedW) / 2;
+        panY = (vh - renderedH) / 2;
+      } else {
+        const minX = Math.min(0, vw - renderedW);
+        const maxX = renderedW < vw ? (vw - renderedW) / 2 : 0;
+        const minY = Math.min(0, vh - renderedH);
+        const maxY = renderedH < vh ? (vh - renderedH) / 2 : 0;
+        panX = Math.max(minX, Math.min(maxX, panX));
+        panY = Math.max(minY, Math.min(maxY, panY));
+      }
+
+      displayWrap.style.width = `${dw}px`;
+      displayWrap.style.height = `${dh}px`;
+      displayWrap.style.transform = `translate(${panX}px, ${panY}px) scale(${totalScale})`;
+
+      // Keep virtual cursor crisp and fixed visual size
+      const inv = 1 / totalScale;
+      vCursor.style.transform = `translate(${cursorX}px, ${cursorY}px) scale(${inv})`;
+    }
+
+    function keepCursorInView() {
+      if (zoom <= 1.01) return;
+      const totalScale = fitScale * zoom;
+      const sx = panX + cursorX * totalScale;
+      const sy = panY + cursorY * totalScale;
+      const pad = 42;
+      if (sx < pad) panX += (pad - sx);
+      if (sx > window.innerWidth - pad) panX -= (sx - (window.innerWidth - pad));
+      if (sy < pad) panY += (pad - sy);
+      if (sy > window.innerHeight - pad) panY -= (sy - (window.innerHeight - pad));
+      applyTransform();
+    }
+
+    function sendMouseState(up = false, down = false) {
+      if (!client || connState !== "connected") return;
+      const st = new Guacamole.Mouse.State(
+        Math.round(cursorX),
+        Math.round(cursorY),
+        mouseButtons.left,
+        mouseButtons.middle,
+        mouseButtons.right,
+        up,
+        down
+      );
+      client.sendMouseState(st);
+    }
+
+    function sendKeyCombo(keys) {
+      if (!client || connState !== "connected") return;
+      for (const k of keys) client.sendKeyEvent(1, k);
+      for (let i = keys.length - 1; i >= 0; i--) client.sendKeyEvent(0, keys[i]);
+    }
+
+    function sendClipboardText(text, autoPaste = false) {
+      if (!client || connState !== "connected") {
+        showToast("尚未连接到电脑");
+        return;
+      }
+      try {
+        const stream = client.createClipboardStream("text/plain");
+        const writer = new Guacamole.StringWriter(stream);
+        writer.sendText(text);
+        writer.sendEnd();
+        if (autoPaste) {
+          setTimeout(() => sendKeyCombo([0xffe3, 0x0076]), 90);
+          showToast("已发送并粘贴到电脑");
+        } else {
+          showToast("已写入电脑剪贴板");
+        }
+      } catch (e) {
+        showToast("剪贴板发送失败: " + e.message);
+      }
+    }
+
+    function cleanupClient() {
       if (client) {
         try { client.disconnect(); } catch {}
         client = null;
@@ -206,51 +577,54 @@
         try { keyboard.onkeydown = null; keyboard.onkeyup = null; } catch {}
         keyboard = null;
       }
-      displayWrap.innerHTML = "";
-      setStatus("", "未连接");
-      if (showModal) modal.classList.remove("hidden");
+      // Remove only guacamole canvas children, preserve vCursor
+      for (const ch of Array.from(displayWrap.children)) {
+        if (ch !== vCursor) ch.remove();
+      }
+      vCursor.style.display = "none";
     }
 
-    function sendKeyCombo(keys) {
-      if (!client) return;
-      for (const k of keys) client.sendKeyEvent(1, k);
-      for (let i = keys.length - 1; i >= 0; i--) client.sendKeyEvent(0, keys[i]);
+    function disconnect(openModal = false) {
+      manualDisconnect = true;
+      fallbackQueue = [];
+      cleanupClient();
+      setStatus("idle", "未连接");
+      if (openModal) connectModal.classList.remove("hidden");
     }
 
-    async function startConnect() {
+    function getTargetResolution() {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      // On portrait phones, give a comfortable desktop workspace so UI isn't crushed
+      const minW = vw < 600 ? 1024 : 960;
+      const w = Math.max(minW, Math.min(2560, Math.round(vw * (vw < 600 ? 2.4 : 1))));
+      const h = Math.max(640, Math.min(1600, Math.round(w * (vh / vw))));
+      return { w, h };
+    }
+
+    async function tryConnectPort(port) {
+      activePort = port;
+      const isLoginPort = (port === 3389);
+      const username = (isLoginPort && userLoginEl.value.trim()) ? userLoginEl.value.trim() : userEl.value.trim();
+      const password = (isLoginPort && passLoginEl.value) ? passLoginEl.value : passEl.value;
+      const quality = qualityEl.value || "high";
+
+      setStatus("connecting", `连接 :${port}...`);
+      showToast(`正在连接电脑 (:${port})...`, 2000);
       errMsg.textContent = "";
-      const username = userEl.value.trim();
-      const password = passEl.value;
-      const port = parseInt(portEl.value, 10) || 3390;
 
-      if (!username || !password) {
-        errMsg.textContent = "请填写 Fedora「远程桌面」页面中的用户名和密码";
-        return;
-      }
-
-      if (saveEl.checked) {
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify({ port, username, password }));
-        } catch {}
-      } else {
-        try { localStorage.removeItem(STORAGE_KEY); } catch {}
-      }
-
-      btnConnect.disabled = true;
-      btnConnect.textContent = "正在建立加密通道...";
-      setStatus("", "连接中...");
+      cleanupClient();
 
       try {
-        const w = Math.max(800, Math.min(2560, Math.round(window.innerWidth)));
-        const h = Math.max(600, Math.min(1600, Math.round(window.innerHeight)));
+        const { w, h } = getTargetResolution();
         const res = await fetch("/api/pc/rdp/mint", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username, password, port, width: w, height: h, dpi: 96 }),
+          body: JSON.stringify({ username, password, port, width: w, height: h, dpi: 96, quality }),
         });
         const data = await res.json();
         if (!res.ok || !data.ok || !data.token) {
-          throw new Error(data.error || "无法获取远程桌面令牌");
+          throw new Error(data.error || "无法签发远程桌面令牌");
         }
 
         const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -258,135 +632,543 @@
         const tunnel = new Guacamole.WebSocketTunnel(wsUrl);
         client = new Guacamole.Client(tunnel);
 
-        displayWrap.innerHTML = "";
         const disp = client.getDisplay();
         const dispEl = disp.getElement();
-        displayWrap.appendChild(dispEl);
+        disp.scale(1);
+        displayWrap.insertBefore(dispEl, vCursor);
 
-        disp.onresize = () => fitDisplay();
-
-        client.onstatechange = (st) => {
-          if (st === 1) setStatus("", "正在握手...");
-          else if (st === 2) setStatus("", "等待画面...");
-          else if (st === 3) {
-            setStatus("ok", `已连接 (:${port})`);
-            modal.classList.add("hidden");
-            fitDisplay();
-          } else if (st === 5) {
-            setStatus("err", "已断开");
+        disp.onresize = (newW, newH) => {
+          if (newW > 0 && newH > 0) {
+            dw = newW; dh = newH;
+            cursorX = Math.min(cursorX, dw - 1);
+            cursorY = Math.min(cursorY, dh - 1);
+            applyTransform();
           }
         };
 
-        client.onerror = (st) => {
-          const msg = st && st.message ? st.message : `连接错误 (code ${st && st.code})`;
-          setStatus("err", "连接失败");
-          errMsg.textContent = msg + " — 请检查端口(3390/3389)及用户名密码";
-          modal.classList.remove("hidden");
+        // Bidirectional clipboard (PC -> Browser)
+        client.onclipboard = (stream, mimetype) => {
+          if (!mimetype || !mimetype.startsWith("text/")) return;
+          const reader = new Guacamole.StringReader(stream);
+          let buf = "";
+          reader.ontext = (chunk) => { buf += chunk; };
+          reader.onend = () => {
+            remoteClipText = buf;
+            if (buf && navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(buf).catch(() => {});
+            }
+            if (buf) showToast("📋 已收到电脑剪贴板内容");
+          };
         };
 
-        tunnel.onerror = (st) => {
-          const msg = st && st.message ? st.message : "WebSocket 通道中断";
-          setStatus("err", "通道中断");
+        let reachedConnected = false;
+
+        client.onstatechange = (st) => {
+          if (st === 1) setStatus("connecting", `握手中 :${port}`);
+          else if (st === 2) setStatus("connecting", `等待画面 :${port}`);
+          else if (st === 3) {
+            reachedConnected = true;
+            fallbackQueue = [];
+            setStatus("connected", `已连接 :${port}`);
+            connectModal.classList.add("hidden");
+            syncControlUI();
+            applyTransform();
+            showToast(`✅ 已连接 (${port === 3390 ? "桌面共享" : "远程登录"} · ${quality === "smooth" ? "流畅" : "高清"})`);
+          } else if (st === 5) {
+            if (!reachedConnected && fallbackQueue.length > 0 && !manualDisconnect) {
+              const nextPort = fallbackQueue.shift();
+              showToast(`:${port} 不可用，自动切换 :${nextPort}...`);
+              setTimeout(() => tryConnectPort(nextPort), 250);
+              return;
+            }
+            if (connState === "connected") {
+              setStatus("error", "连接已断开");
+              vCursor.style.display = "none";
+            }
+          }
+        };
+
+        const handleConnError = (msg) => {
+          if (!reachedConnected && fallbackQueue.length > 0 && !manualDisconnect) {
+            const nextPort = fallbackQueue.shift();
+            showToast(`:${port} 未就绪，自动切至 :${nextPort}...`);
+            setTimeout(() => tryConnectPort(nextPort), 250);
+            return;
+          }
+          setStatus("error", "连接失败");
           errMsg.textContent = msg;
-          modal.classList.remove("hidden");
+          connectModal.classList.remove("hidden");
         };
 
-        // Mouse support
+        client.onerror = (st) => {
+          handleConnError((st && st.message) || `连接错误 (${st && st.code})`);
+        };
+        tunnel.onerror = (st) => {
+          handleConnError((st && st.message) || "WebSocket 通道中断");
+        };
+
+        // Desktop mouse handler (non-touch)
         const mouse = new Guacamole.Mouse(dispEl);
-        const sendMouse = (ms) => {
-          const sc = disp.getScale() || 1;
-          const scaled = new Guacamole.Mouse.State(
-            ms.x / sc, ms.y / sc, ms.left, ms.middle, ms.right, ms.up, ms.down
-          );
-          client && client.sendMouseState(scaled);
+        const onDeskMouse = (ms) => {
+          if (isTouchDevice && inputMode === "touchpad") return;
+          cursorX = Math.max(0, Math.min(dw - 1, ms.x));
+          cursorY = Math.max(0, Math.min(dh - 1, ms.y));
+          mouseButtons.left = ms.left;
+          mouseButtons.middle = ms.middle;
+          mouseButtons.right = ms.right;
+          client && client.sendMouseState(ms);
         };
-        mouse.onmousedown = mouse.onmouseup = mouse.onmousemove = sendMouse;
+        mouse.onmousedown = mouse.onmouseup = mouse.onmousemove = onDeskMouse;
 
-        // Touch support (direct screen tap/drag)
-        const touch = new Guacamole.Mouse.Touchscreen(dispEl);
-        touch.onmousedown = touch.onmouseup = touch.onmousemove = sendMouse;
-
-        // Desktop Keyboard support
+        // Desktop keyboard handler
         keyboard = new Guacamole.Keyboard(document);
         keyboard.onkeydown = (keysym) => {
-          if (!modal.classList.contains("hidden")) return true;
+          if (!connectModal.classList.contains("hidden") || !textModal.classList.contains("hidden")) return true;
           if (document.activeElement === mobileKb) return true;
           client && client.sendKeyEvent(1, keysym);
           return false;
         };
         keyboard.onkeyup = (keysym) => {
-          if (!modal.classList.contains("hidden")) return;
+          if (!connectModal.classList.contains("hidden") || !textModal.classList.contains("hidden")) return;
           if (document.activeElement === mobileKb) return;
           client && client.sendKeyEvent(0, keysym);
         };
 
         client.connect(`token=${encodeURIComponent(data.token)}`);
       } catch (e) {
+        if (fallbackQueue.length > 0 && !manualDisconnect) {
+          const nextPort = fallbackQueue.shift();
+          setTimeout(() => tryConnectPort(nextPort), 250);
+          return;
+        }
+        setStatus("error", "连接失败");
         errMsg.textContent = e.message || String(e);
-        setStatus("err", "连接失败");
-      } finally {
-        btnConnect.disabled = false;
-        btnConnect.textContent = "连接电脑桌面";
+        connectModal.classList.remove("hidden");
       }
     }
 
-    // Mobile virtual keyboard bridge
+    function connectNow(silent = false) {
+      const u = userEl.value.trim();
+      const p = passEl.value;
+      if (!u || !p) {
+        if (!silent) errMsg.textContent = "请先填写 Fedora 远程桌面用户名和密码";
+        connectModal.classList.remove("hidden");
+        return;
+      }
+      savePrefs();
+      manualDisconnect = false;
+      const mode = modeEl.value;
+      if (mode === "auto") {
+        fallbackQueue = [3389];
+        tryConnectPort(3390);
+      } else {
+        fallbackQueue = [];
+        tryConnectPort(parseInt(mode, 10) || 3390);
+      }
+    }
+
+    // ========================================================
+    // RustDesk-style Touchpad + Direct Touch + Pinch-to-Zoom
+    // ========================================================
+    let tState = null;
+    let lastTapTime = 0;
+    let dragLock = false;
+
+    function touchDist(t1, t2) {
+      return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+    }
+
+    stage.addEventListener("touchstart", (e) => {
+      if (connState !== "connected") return;
+      if (!ctrlSheet.classList.contains("open") && connectModal.classList.contains("hidden") && textModal.classList.contains("hidden")) {
+        e.preventDefault();
+      } else {
+        return;
+      }
+
+      const touches = e.touches;
+      const now = Date.now();
+      if (touches.length === 1) {
+        const t = touches[0];
+        const isDoubleTap = (now - lastTapTime) < 280;
+        tState = {
+          count: 1,
+          startX: t.clientX, startY: t.clientY,
+          lastX: t.clientX, lastY: t.clientY,
+          moved: 0, startTime: now,
+          isDoubleTap,
+        };
+        if (inputMode === "touchpad" && isDoubleTap) {
+          dragLock = true;
+          mouseButtons.left = true;
+          sendMouseState();
+        } else if (inputMode === "direct") {
+          const rect = displayWrap.getBoundingClientRect();
+          const sc = fitScale * zoom;
+          cursorX = Math.max(0, Math.min(dw - 1, (t.clientX - rect.left) / sc));
+          cursorY = Math.max(0, Math.min(dh - 1, (t.clientY - rect.top) / sc));
+          mouseButtons.left = true;
+          sendMouseState();
+        }
+      } else if (touches.length === 2) {
+        if (dragLock) {
+          dragLock = false;
+          mouseButtons.left = false;
+          sendMouseState();
+        }
+        const [t1, t2] = touches;
+        tState = {
+          count: 2,
+          startTime: now,
+          startDist: touchDist(t1, t2),
+          startZoom: zoom,
+          lastMidX: (t1.clientX + t2.clientX) / 2,
+          lastMidY: (t1.clientY + t2.clientY) / 2,
+          scrollAcc: 0,
+          pinched: false,
+          moved: 0,
+        };
+      }
+    }, { passive: false });
+
+    stage.addEventListener("touchmove", (e) => {
+      if (!tState || connState !== "connected") return;
+      e.preventDefault();
+      const touches = e.touches;
+
+      if (tState.count === 1 && touches.length === 1) {
+        const t = touches[0];
+        const dx = t.clientX - tState.lastX;
+        const dy = t.clientY - tState.lastY;
+        tState.moved += Math.hypot(dx, dy);
+        tState.lastX = t.clientX;
+        tState.lastY = t.clientY;
+
+        if (inputMode === "touchpad") {
+          const speed = 1.45 / (fitScale * zoom);
+          cursorX = Math.max(0, Math.min(dw - 1, cursorX + dx * speed));
+          cursorY = Math.max(0, Math.min(dh - 1, cursorY + dy * speed));
+          applyTransform();
+          keepCursorInView();
+          sendMouseState();
+        } else {
+          const rect = displayWrap.getBoundingClientRect();
+          const sc = fitScale * zoom;
+          cursorX = Math.max(0, Math.min(dw - 1, (t.clientX - rect.left) / sc));
+          cursorY = Math.max(0, Math.min(dh - 1, (t.clientY - rect.top) / sc));
+          sendMouseState();
+        }
+      } else if (tState.count === 2 && touches.length === 2) {
+        const [t1, t2] = touches;
+        const dist = touchDist(t1, t2);
+        const midX = (t1.clientX + t2.clientX) / 2;
+        const midY = (t1.clientY + t2.clientY) / 2;
+        const dmx = midX - tState.lastMidX;
+        const dmy = midY - tState.lastMidY;
+        tState.moved += Math.hypot(dmx, dmy);
+        tState.lastMidX = midX;
+        tState.lastMidY = midY;
+
+        const ratio = dist / (tState.startDist || 1);
+        if (Math.abs(ratio - 1) > 0.12 || tState.pinched) {
+          tState.pinched = true;
+          const prevZoom = zoom;
+          zoom = Math.max(1, Math.min(3.5, tState.startZoom * ratio));
+          if (zoom > 1.01) {
+            const factor = zoom / prevZoom;
+            panX = midX - (midX - panX) * factor + dmx;
+            panY = midY - (midY - panY) * factor + dmy;
+          }
+          applyTransform();
+        } else if (inputMode === "touchpad") {
+          // Two-finger vertical scroll
+          tState.scrollAcc += dmy;
+          if (Math.abs(tState.scrollAcc) >= 22) {
+            const up = tState.scrollAcc > 0;
+            sendMouseState(up, !up);
+            sendMouseState(false, false);
+            tState.scrollAcc = 0;
+          }
+        } else if (zoom > 1.01) {
+          panX += dmx;
+          panY += dmy;
+          applyTransform();
+        }
+      }
+    }, { passive: false });
+
+    stage.addEventListener("touchend", (e) => {
+      if (!tState || connState !== "connected") return;
+      const elapsed = Date.now() - tState.startTime;
+
+      if (tState.count === 1) {
+        if (dragLock) {
+          dragLock = false;
+          mouseButtons.left = false;
+          sendMouseState();
+        } else if (inputMode === "direct") {
+          mouseButtons.left = false;
+          sendMouseState();
+        } else if (tState.moved < 10 && elapsed < 260) {
+          // Single tap -> Left click
+          lastTapTime = Date.now();
+          mouseButtons.left = true;
+          sendMouseState();
+          setTimeout(() => {
+            mouseButtons.left = false;
+            sendMouseState();
+          }, 45);
+        }
+      } else if (tState.count === 2 && e.touches.length === 0) {
+        if (!tState.pinched && tState.moved < 14 && elapsed < 280) {
+          // Two-finger tap -> Right click
+          mouseButtons.right = true;
+          sendMouseState();
+          setTimeout(() => {
+            mouseButtons.right = false;
+            sendMouseState();
+          }, 55);
+        }
+      }
+
+      if (e.touches.length === 0) tState = null;
+    });
+
+    // ========================================================
+    // Draggable Floating Pill (FAB)
+    // ========================================================
+    let fabDrag = null;
+    fab.addEventListener("pointerdown", (e) => {
+      fab.setPointerCapture(e.pointerId);
+      const rect = fab.getBoundingClientRect();
+      fabDrag = {
+        startX: e.clientX, startY: e.clientY,
+        origX: rect.left, origY: rect.top,
+        moved: 0,
+      };
+    });
+    fab.addEventListener("pointermove", (e) => {
+      if (!fabDrag) return;
+      const dx = e.clientX - fabDrag.startX;
+      const dy = e.clientY - fabDrag.startY;
+      fabDrag.moved = Math.hypot(dx, dy);
+      if (fabDrag.moved > 6) {
+        const nx = Math.max(8, Math.min(window.innerWidth - 56, fabDrag.origX + dx));
+        const ny = Math.max(8, Math.min(window.innerHeight - 56, fabDrag.origY + dy));
+        fab.style.left = `${nx}px`;
+        fab.style.top = `${ny}px`;
+        fab.style.right = "auto";
+      }
+    });
+    fab.addEventListener("pointerup", () => {
+      if (!fabDrag) return;
+      const wasTap = fabDrag.moved <= 6;
+      fabDrag = null;
+      if (wasTap) toggleSheet();
+    });
+
+    function toggleSheet(force) {
+      const open = force !== undefined ? force : !ctrlSheet.classList.contains("open");
+      ctrlSheet.classList.toggle("open", open);
+      ctrlBackdrop.classList.toggle("open", open);
+    }
+    ctrlBackdrop.addEventListener("click", () => toggleSheet(false));
+    document.getElementById("btn-close-sheet").addEventListener("click", () => toggleSheet(false));
+
+    // Control actions
+    document.getElementById("mode-touchpad").addEventListener("click", () => {
+      inputMode = "touchpad";
+      savePrefs();
+      syncControlUI();
+      showToast("已切换：🖱️ 触控板模式");
+    });
+    document.getElementById("mode-direct").addEventListener("click", () => {
+      inputMode = "direct";
+      savePrefs();
+      syncControlUI();
+      showToast("已切换：👆 直接触屏模式");
+    });
+    document.getElementById("q-high").addEventListener("click", () => {
+      qualityEl.value = "high";
+      savePrefs();
+      syncControlUI();
+      toggleSheet(false);
+      connectNow();
+    });
+    document.getElementById("q-smooth").addEventListener("click", () => {
+      qualityEl.value = "smooth";
+      savePrefs();
+      syncControlUI();
+      toggleSheet(false);
+      connectNow();
+    });
+    document.getElementById("btn-zoom-in").addEventListener("click", () => {
+      zoom = Math.min(3.5, +(zoom + 0.5).toFixed(1));
+      applyTransform();
+      keepCursorInView();
+      showToast(`缩放 ${Math.round(zoom * 100)}%`);
+    });
+    document.getElementById("btn-zoom-reset").addEventListener("click", () => {
+      zoom = 1;
+      applyTransform();
+      showToast("已恢复 1:1 全屏适配");
+    });
+    document.getElementById("btn-fit").addEventListener("click", () => {
+      toggleSheet(false);
+      if (!client || connState !== "connected") return;
+      const { w, h } = getTargetResolution();
+      client.sendSize(w, h);
+      zoom = 1;
+      setTimeout(applyTransform, 300);
+      showToast(`已适配分辨率 ${w}×${h}`);
+    });
+    document.getElementById("btn-fs").addEventListener("click", () => {
+      toggleSheet(false);
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+      else document.exitFullscreen?.();
+    });
+
+    // Keyboard & Text sender
+    document.getElementById("btn-kb").addEventListener("click", () => {
+      toggleSheet(false);
+      mobileKb.focus();
+    });
+    document.getElementById("btn-send-text").addEventListener("click", () => {
+      toggleSheet(false);
+      textModal.classList.remove("hidden");
+      setTimeout(() => textSendBox.focus(), 80);
+    });
+    document.getElementById("btn-close-text").addEventListener("click", () => textModal.classList.add("hidden"));
+    document.getElementById("btn-do-send-paste").addEventListener("click", () => {
+      const txt = textSendBox.value;
+      if (!txt) return;
+      sendClipboardText(txt, true);
+      textSendBox.value = "";
+      textModal.classList.add("hidden");
+    });
+    document.getElementById("btn-do-send-only").addEventListener("click", () => {
+      const txt = textSendBox.value;
+      if (!txt) return;
+      sendClipboardText(txt, false);
+      textSendBox.value = "";
+      textModal.classList.add("hidden");
+    });
+    document.getElementById("btn-copy-remote").addEventListener("click", async () => {
+      if (!remoteClipText) {
+        showToast("电脑剪贴板暂无同步内容");
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(remoteClipText);
+        showToast("已复制到本机剪贴板");
+      } catch {
+        prompt("请手动复制电脑剪贴板内容：", remoteClipText);
+      }
+    });
+
+    // Shortcut combos
+    const COMBOS = {
+      "ctrl+c": [0xffe3, 0x0063],
+      "ctrl+v": [0xffe3, 0x0076],
+      "ctrl+z": [0xffe3, 0x007a],
+      "alt+tab": [0xffe9, 0xff09],
+      "super": [0xffeb],
+      "esc": [0xff1b],
+      "tab": [0xff09],
+      "cad": [0xffe3, 0xffe9, 0xffff],
+      "left": [0xff51],
+      "up": [0xff52],
+      "right": [0xff53],
+      "down": [0xff54],
+    };
+    document.querySelectorAll("[data-combo]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const seq = COMBOS[btn.dataset.combo];
+        if (seq) sendKeyCombo(seq);
+      });
+    });
+
+    // Power & Connection actions
+    document.getElementById("btn-lock-pc").addEventListener("click", async () => {
+      toggleSheet(false);
+      try {
+        await fetch("/api/pc/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: "power", params: { action: "lock" } }),
+        });
+        showToast("🔒 已发送锁屏指令");
+      } catch {
+        showToast("锁屏指令发送失败");
+      }
+    });
+    document.getElementById("btn-settings").addEventListener("click", () => {
+      toggleSheet(false);
+      connectModal.classList.remove("hidden");
+    });
+    document.getElementById("btn-close-connect").addEventListener("click", () => {
+      connectModal.classList.add("hidden");
+    });
+    document.getElementById("btn-reconnect").addEventListener("click", () => {
+      toggleSheet(false);
+      connectNow();
+    });
+    document.getElementById("btn-disc").addEventListener("click", () => {
+      toggleSheet(false);
+      disconnect(true);
+    });
+    btnConnect.addEventListener("click", () => connectNow());
+    passEl.addEventListener("keydown", (e) => { if (e.key === "Enter") connectNow(); });
+
+    // Mobile hidden keyboard bridge
     mobileKb.addEventListener("input", () => {
-      if (!client) return;
+      if (!client || connState !== "connected") return;
       const val = mobileKb.value;
-      for (const ch of val) {
-        const code = ch.codePointAt(0);
-        const keysym = code >= 0x20 && code <= 0x7e ? code : (0x01000000 | code);
-        client.sendKeyEvent(1, keysym);
-        client.sendKeyEvent(0, keysym);
+      // If ASCII -> key events; if CJK/non-ASCII -> clipboard + Ctrl+V!
+      if (/^[\x20-\x7e]+$/.test(val)) {
+        for (const ch of val) {
+          const code = ch.codePointAt(0);
+          client.sendKeyEvent(1, code);
+          client.sendKeyEvent(0, code);
+        }
+      } else if (val) {
+        sendClipboardText(val, true);
       }
       mobileKb.value = "";
     });
     mobileKb.addEventListener("keydown", (e) => {
-      if (!client) return;
-      if (e.key === "Backspace") {
-        e.preventDefault();
-        sendKeyCombo([0xff08]);
-      } else if (e.key === "Enter") {
-        e.preventDefault();
-        sendKeyCombo([0xff0d]);
-      } else if (e.key === "Tab") {
-        e.preventDefault();
-        sendKeyCombo([0xff09]);
+      if (!client || connState !== "connected") return;
+      if (e.key === "Backspace") { e.preventDefault(); sendKeyCombo([0xff08]); }
+      else if (e.key === "Enter") { e.preventDefault(); sendKeyCombo([0xff0d]); }
+      else if (e.key === "Tab") { e.preventDefault(); sendKeyCombo([0xff09]); }
+    });
+
+    // Resize & Auto-reconnect on app foreground return
+    window.addEventListener("resize", () => {
+      applyTransform();
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (!client || connState !== "connected") return;
+        const { w, h } = getTargetResolution();
+        client.sendSize(w, h);
+      }, 500);
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && !manualDisconnect && connState !== "connected" && connState !== "connecting") {
+        if (userEl.value.trim() && passEl.value) {
+          showToast("检测到切回页面，正在自动重连...");
+          connectNow(true);
+        }
       }
     });
 
-    btnConnect.addEventListener("click", startConnect);
-    passEl.addEventListener("keydown", (e) => { if (e.key === "Enter") startConnect(); });
-    document.getElementById("btn-kb").addEventListener("click", () => {
-      mobileKb.focus();
-    });
-    document.getElementById("btn-super").addEventListener("click", () => sendKeyCombo([0xffeb]));
-    document.getElementById("btn-esc").addEventListener("click", () => sendKeyCombo([0xff1b]));
-    document.getElementById("btn-cad").addEventListener("click", () => sendKeyCombo([0xffe3, 0xffe9, 0xffff]));
-    document.getElementById("btn-fit").addEventListener("click", () => {
-      if (!client) return;
-      const w = Math.max(800, Math.min(2560, Math.round(window.innerWidth)));
-      const h = Math.max(600, Math.min(1600, Math.round(window.innerHeight)));
-      client.sendSize(w, h);
-      setTimeout(fitDisplay, 300);
-    });
-    document.getElementById("btn-fs").addEventListener("click", () => {
-      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
-      else document.exitFullscreen?.();
-    });
-    document.getElementById("btn-disc").addEventListener("click", () => disconnect(true));
-
-    window.addEventListener("resize", () => {
-      fitDisplay();
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => {
-        if (!client) return;
-        const w = Math.max(800, Math.min(2560, Math.round(window.innerWidth)));
-        const h = Math.max(600, Math.min(1600, Math.round(window.innerHeight)));
-        client.sendSize(w, h);
-      }, 450);
-    });
+    // Boot: Auto-connect immediately if credentials exist!
+    const saved = loadPrefs();
+    if (saved && saved.username && saved.password) {
+      connectNow(true);
+    } else {
+      connectModal.classList.remove("hidden");
+    }
   </script>
 </body>
 </html>

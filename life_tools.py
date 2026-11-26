@@ -1004,6 +1004,7 @@ def mint_pc_rdp_token(base_dir: str, params: dict = None) -> dict:
         "height": int(params.get("height") or 800),
         "dpi": int(params.get("dpi") or 96),
         "security": str(params.get("security") or "any"),
+        "quality": str(params.get("quality") or "high"),
     }
     url = f"http://{host}:{rdp_port}/mint"
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")

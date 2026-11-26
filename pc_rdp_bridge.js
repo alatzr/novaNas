@@ -95,6 +95,8 @@ const server = http.createServer(async (req, res) => {
       const width = Math.max(640, Math.min(3840, parseInt(body.width || "1280", 10) || 1280));
       const height = Math.max(480, Math.min(2160, parseInt(body.height || "800", 10) || 800));
       const dpi = Math.max(72, Math.min(300, parseInt(body.dpi || "96", 10) || 96));
+      const quality = String(body.quality || "high").toLowerCase();
+      const isSmooth = quality === "smooth";
 
       const settings = {
         hostname: "127.0.0.1",
@@ -105,9 +107,10 @@ const server = http.createServer(async (req, res) => {
         height: String(height),
         dpi: String(dpi),
         "resize-method": "display-update",
-        "enable-wallpaper": "true",
+        "color-depth": isSmooth ? "16" : "24",
+        "enable-wallpaper": isSmooth ? "false" : "true",
         "enable-font-smoothing": "true",
-        "enable-desktop-composition": "true",
+        "enable-desktop-composition": isSmooth ? "false" : "true",
       };
       if (username) settings.username = username;
       if (password) settings.password = password;
