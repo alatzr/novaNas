@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/icon.svg?v=20261125d" />
   <link rel="apple-touch-icon" href="/icon.svg?v=20261125d" />
   <title>NovaNAS</title>
-  <link rel="stylesheet" href="/style.css?v=20261127pc1" />
+  <link rel="stylesheet" href="/style.css?v=20261127px1" />
 </head>
 <body>
   <div class="ambient-glow"></div>
@@ -1559,22 +1559,71 @@
             <!-- 分组 2：网络与安全 -->
             <div class="ios-group-label">网络与安全</div>
             <div class="ios-group">
-              <details class="ios-details">
+              <details class="ios-details" id="settings-proxy-details">
                 <summary class="ios-row">
                   <div class="ios-row-icon grad-blue">
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M2 12h20M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
                   </div>
                   <div class="ios-row-body">
-                    <div class="ios-row-title">全局网络代理</div>
-                    <div class="ios-row-sub">供漫画源 / 外网下载共用</div>
+                    <div class="ios-row-title">内置代理中心 <span id="px-summary-badge" class="pill-state">检测中...</span></div>
+                    <div id="px-summary-sub" class="ios-row-sub">Mihomo 7×24 常驻 · 局域网与 NAS 共用代理</div>
                   </div>
                   <span class="ios-chev">›</span>
                 </summary>
-                <div class="ios-details-body">
-                  <form id="proxy-form" class="note-input-row">
-                    <input id="global-proxy-input" class="field-input note-field" type="text" placeholder="例如 http://192.168.1.4:7897（留空直连）" />
-                    <button type="submit" class="btn btn-sm btn-primary">保存</button>
-                  </form>
+                <div class="ios-details-body px-panel">
+                  <!-- 状态与局域网共享地址 -->
+                  <div class="px-top-card">
+                    <div class="px-addr-block">
+                      <span class="px-addr-lbl">局域网代理地址（HTTP / SOCKS5）</span>
+                      <button type="button" id="btn-px-copy-lan" class="px-addr-chip" title="点击复制局域网代理地址">
+                        <span id="px-lan-addr">192.168.1.17:7890</span>
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                      </button>
+                    </div>
+                    <div class="px-svc-acts">
+                      <button type="button" id="btn-px-toggle" class="btn btn-xs btn-primary">启动</button>
+                      <button type="button" id="btn-px-restart" class="btn btn-xs btn-soft">重启</button>
+                    </div>
+                  </div>
+
+                  <!-- 模式与 NAS 自身代理开关 -->
+                  <div class="px-bar-row">
+                    <div class="segmented-tabs px-mode-tabs" id="px-mode-tabs">
+                      <button type="button" class="seg-btn active" data-pxmode="rule">规则</button>
+                      <button type="button" class="seg-btn" data-pxmode="global">全局</button>
+                      <button type="button" class="seg-btn" data-pxmode="direct">直连</button>
+                    </div>
+                    <button type="button" id="btn-px-nas-toggle" class="px-nas-pill">NAS 流量: 检测中</button>
+                  </div>
+
+                  <!-- 节点选择与一键测速 -->
+                  <div class="px-nodes-box">
+                    <div class="px-nodes-head">
+                      <select id="px-group-select" class="select-pill px-group-sel"></select>
+                      <button type="button" id="btn-px-test" class="btn btn-xs btn-soft">⚡ 测速</button>
+                    </div>
+                    <div id="px-node-grid" class="px-node-grid">
+                      <div class="muted-text" style="grid-column:1/-1;text-align:center;padding:14px 0;">正在读取节点...</div>
+                    </div>
+                  </div>
+
+                  <!-- 订阅管理 -->
+                  <div class="px-sub-box">
+                    <div id="px-sub-info" class="px-sub-info">当前订阅：--</div>
+                    <form id="px-sub-form" class="note-input-row">
+                      <input id="px-sub-url" class="field-input note-field" type="url" placeholder="留空更新现有订阅，或粘贴新 Clash 订阅链接..." />
+                      <button type="submit" id="btn-px-sub-update" class="btn btn-sm btn-primary">更新订阅</button>
+                    </form>
+                  </div>
+
+                  <!-- 高级：手动自定义外部代理 -->
+                  <details class="px-adv-details">
+                    <summary>高级：手动指定外部代理地址</summary>
+                    <form id="proxy-form" class="note-input-row" style="margin-top:8px;">
+                      <input id="global-proxy-input" class="field-input note-field" type="text" placeholder="例如 http://127.0.0.1:7890（留空直连）" />
+                      <button type="submit" class="btn btn-sm btn-soft">保存</button>
+                    </form>
+                  </details>
                 </div>
               </details>
 
@@ -1654,6 +1703,7 @@
                       <option value="openlist">OpenList</option>
                       <option value="qbittorrent">qBittorrent</option>
                       <option value="minidlna">MiniDLNA</option>
+                      <option value="mihomo">Mihomo 代理</option>
                     </select>
                     <button id="btn-refresh-log" class="btn btn-xs btn-soft">刷新日志</button>
                   </div>
@@ -2088,6 +2138,6 @@
 
   <div id="toast" class="toast hidden"></div>
   <script src="/hls.min.js"></script>
-  <script src="/app.js?v=20261127pc1"></script>
+  <script src="/app.js?v=20261127px1"></script>
 </body>
 </html>

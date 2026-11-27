@@ -23,6 +23,7 @@ bills_data.json
 vault_data.json
 known_devices.json
 pc_agent_config.json
+mihomo_meta.json
 cf_tunnel_token
 ytdlp_cookies.txt
 ncm_cookie.txt

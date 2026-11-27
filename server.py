@@ -580,6 +580,7 @@ def read_service_log(name: str, lines: int = 100) -> str:
         "openlist": os.path.join(HOME_DIR, "openlist.log"),
         "qbittorrent": os.path.join(HOME_DIR, "qbittorrent.log"),
         "minidlna": os.path.join(HOME_DIR, "minidlna.log"),
+        "mihomo": os.path.join(HOME_DIR, "mihomo.log"),
     }
     log_path = allowed.get(name)
     if not log_path or not os.path.isfile(log_path):
@@ -4182,6 +4183,12 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 self._send_json({"proxy": cfg.get("proxy", "")})
                 return
 
+            if path == "/api/proxy/status":
+                import proxy_manager
+                cfg = load_pica_config()
+                self._send_json(proxy_manager.get_status(BASE_DIR, nas_proxy=cfg.get("proxy", "")))
+                return
+
             if path == "/api/media":
                 self._send_json(scan_media())
                 return
@@ -5374,6 +5381,76 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 _jm_client_cache["client"] = None
                 _jm_client_cache["proxy"] = None
             self._send_json({"ok": True, "proxy": proxy})
+            return
+
+        if path == "/api/proxy/service":
+            import proxy_manager
+            body = self._read_json()
+            try:
+                cfg = load_pica_config()
+                res = proxy_manager.control_service(BASE_DIR, str(body.get("action") or ""), nas_proxy=cfg.get("proxy", ""))
+                self._send_json({"ok": True, **res})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/proxy/mode":
+            import proxy_manager
+            body = self._read_json()
+            try:
+                self._send_json(proxy_manager.set_mode(BASE_DIR, str(body.get("mode") or "")))
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/proxy/select":
+            import proxy_manager
+            body = self._read_json()
+            try:
+                self._send_json(proxy_manager.select_node(BASE_DIR, str(body.get("group") or ""), str(body.get("node") or "")))
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/proxy/test":
+            import proxy_manager
+            body = self._read_json()
+            try:
+                self._send_json(proxy_manager.test_group_delay(BASE_DIR, str(body.get("group") or "")))
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/proxy/sub":
+            import proxy_manager
+            body = self._read_json()
+            try:
+                cfg = load_pica_config()
+                res = proxy_manager.update_subscription(
+                    BASE_DIR,
+                    url=str(body.get("url") or ""),
+                    name=str(body.get("name") or ""),
+                    nas_proxy=cfg.get("proxy", ""),
+                )
+                self._send_json({"ok": True, **res})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/proxy/use_builtin":
+            import proxy_manager
+            body = self._read_json()
+            enable = bool(body.get("enable", True))
+            meta = proxy_manager.load_meta(BASE_DIR)
+            port = int(meta.get("mixed_port") or 7890)
+            proxy_val = f"http://127.0.0.1:{port}" if enable else ""
+            cfg = load_pica_config()
+            cfg["proxy"] = proxy_val
+            save_pica_config(cfg)
+            with _jm_lock:
+                _jm_client_cache["client"] = None
+                _jm_client_cache["proxy"] = None
+            self._send_json({"ok": True, "proxy": proxy_val, "nas_using_builtin": enable})
             return
 
         if path == "/api/iptv/config":
