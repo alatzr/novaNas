@@ -3454,19 +3454,23 @@ class NovaNASHandler(BaseHTTPRequestHandler):
         qs = parse_qs(parsed.query)
 
         if path == "/api/auth/status":
+            via_cf = bool(self.headers.get("CF-Connecting-IP"))
+            via_proxy = bool(self.headers.get("X-Real-IP"))
             self._send_json(
                 {
                     "authenticated": self._is_authenticated(),
                     "default_password_changed": CONFIG.get("default_password_changed", False),
                     "lan_url": f"http://{get_lan_ip()}:{PORT}",
                     "wan_url": CONFIG.get("wan_url", "https://gdynas.top"),
-                    "via_wan": bool(self.headers.get("CF-Connecting-IP")),
+                    "fast_wan_url": CONFIG.get("fast_wan_url", ""),
+                    "via_wan": bool(via_cf or via_proxy),
+                    "via_fast_wan": bool(via_proxy and not via_cf),
                 }
             )
             return
 
-        # Protect LAN-only unauthenticated TV/TVBox/IPTV endpoints when accessed via Cloudflare Tunnel
-        if self.headers.get("CF-Connecting-IP") and not self._is_authenticated():
+        # Protect LAN-only unauthenticated TV/TVBox/IPTV endpoints when accessed via WAN tunnel/proxy
+        if (self.headers.get("CF-Connecting-IP") or self.headers.get("X-Real-IP")) and not self._is_authenticated():
             if path in ("/tv", "/tv/", "/tvbox", "/tvbox/", "/api/tv/home", "/api/iptv/playlist.m3u", "/api/iptv/stream") or path.startswith("/api/tvbox/"):
                 self._send_json({"error": "Unauthorized"}, 401)
                 return

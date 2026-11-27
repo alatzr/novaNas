@@ -2,24 +2,28 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
   <title>我的电脑 · 远程桌面 - NovaNAS</title>
   <style>
     :root {
       --bg: #07080b;
       --glass: rgba(16, 18, 24, 0.86);
-      --glass-strong: rgba(20, 22, 29, 0.94);
-      --border: rgba(255, 255, 255, 0.1);
+      --glass-strong: rgba(20, 22, 29, 0.95);
+      --border: rgba(255, 255, 255, 0.11);
       --gold: #d4b483;
-      --gold-dim: rgba(212, 180, 131, 0.18);
+      --gold-dim: rgba(212, 180, 131, 0.2);
       --text: #f3f1ec;
       --muted: #9a968e;
       --ok: #34d399;
       --warn: #fbbf24;
       --err: #f87171;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
     }
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
-    input, textarea, select { user-select: text; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+    input, textarea, select { user-select: text; -webkit-user-select: text; }
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%;
       background: var(--bg); color: var(--text);
@@ -28,8 +32,8 @@
     }
 
     #stage {
-      position: fixed; inset: 0;
-      background: radial-gradient(circle at 50% 35%, #13161e 0%, #06070a 78%);
+      position: fixed; inset: 0; z-index: 1;
+      background: radial-gradient(circle at 50% 28%, #13161e 0%, #06070a 78%);
       overflow: hidden; touch-action: none;
     }
     #stage.hide-local-cursor,
@@ -40,46 +44,309 @@
       position: absolute; left: 0; top: 0;
       transform-origin: 0 0;
       will-change: transform;
-      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.78);
+      box-shadow: 0 20px 68px rgba(0, 0, 0, 0.78);
     }
+
+    /* Crisp, compact mobile touchpad virtual cursor */
     #v-cursor {
       position: absolute; left: 0; top: 0; z-index: 25;
-      width: 22px; height: 22px; pointer-events: none;
-      transform-origin: 2px 2px;
+      width: 15px; height: 15px; pointer-events: none;
+      transform-origin: 0 0;
       display: none;
-      filter: drop-shadow(0 2px 4px rgba(0,0,0,0.75));
+      filter: drop-shadow(0 1px 2.5px rgba(0, 0, 0, 0.85));
     }
+    #v-cursor.dragging path {
+      fill: #d4b483;
+    }
+
+    /* Touch visual feedback (ripple + long-press ring) */
+    .touch-ripple {
+      position: fixed; z-index: 30; pointer-events: none;
+      width: 28px; height: 28px; margin-left: -14px; margin-top: -14px;
+      border-radius: 50%;
+      border: 2px solid var(--gold);
+      background: rgba(212, 180, 131, 0.22);
+      transform: scale(0.45); opacity: 0.95;
+      animation: rippleOut 0.34s ease-out forwards;
+    }
+    .touch-ripple.right {
+      border-color: #60a5fa;
+      background: rgba(96, 165, 250, 0.24);
+    }
+    @keyframes rippleOut {
+      to { transform: scale(1.75); opacity: 0; }
+    }
+    #lp-ring {
+      position: fixed; z-index: 31; pointer-events: none;
+      width: 44px; height: 44px; margin-left: -22px; margin-top: -22px;
+      border-radius: 50%;
+      border: 2.5px solid var(--gold);
+      background: rgba(212, 180, 131, 0.14);
+      display: none;
+      animation: lpGrow 0.44s linear forwards;
+    }
+    @keyframes lpGrow {
+      from { transform: scale(0.35); opacity: 0.35; }
+      to { transform: scale(1.15); opacity: 0.95; }
+    }
+
+    /* Drag lock indicator badge */
+    #drag-badge {
+      position: fixed; top: calc(var(--safe-top) + 12px); right: 14px; z-index: 60;
+      padding: 4px 10px; border-radius: 999px;
+      background: var(--gold-dim); border: 1px solid rgba(212, 180, 131, 0.5);
+      color: var(--gold); font-size: 11px; font-weight: 600;
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      display: none; pointer-events: none;
+    }
+    #drag-badge.show { display: inline-flex; align-items: center; gap: 5px; }
 
     /* Toast */
     #toast {
-      position: fixed; top: 16px; left: 50%; transform: translateX(-50%) translateY(-10px);
+      position: fixed; top: calc(var(--safe-top) + 14px); left: 50%;
+      transform: translateX(-50%) translateY(-10px);
       z-index: 80; padding: 8px 16px; border-radius: 999px;
       background: var(--glass-strong); border: 1px solid var(--border);
       backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
-      font-size: 13px; color: var(--text); pointer-events: none;
+      font-size: 12.5px; color: var(--text); pointer-events: none;
       opacity: 0; transition: opacity 0.2s, transform 0.2s;
-      max-width: calc(100vw - 32px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      max-width: calc(100vw - 28px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
     }
     #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-    /* Draggable Floating Pill (RustDesk style) */
+    /* ============================================================
+       Portrait Ergonomic Trackpad Zone (Mobile Portrait + Touchpad)
+       ============================================================ */
+    #trackpad-zone {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 35;
+      display: none; flex-direction: column; gap: 8px;
+      padding: 10px 10px calc(var(--safe-bottom) + 64px);
+      background: linear-gradient(180deg, rgba(13, 15, 21, 0.98) 0%, #07080b 100%);
+      border-top: 1px solid rgba(212, 180, 131, 0.22);
+      box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.65);
+      touch-action: none;
+    }
+    #trackpad-zone.active { display: flex; }
+    .tp-main {
+      flex: 1; min-height: 0;
+      display: flex; gap: 8px;
+    }
+    #tp-surface {
+      flex: 1; position: relative; border-radius: 20px;
+      background: linear-gradient(160deg, rgba(255,255,255,0.045), rgba(255,255,255,0.018));
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.05);
+      touch-action: none; overflow: hidden;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+    }
+    .tp-watermark {
+      pointer-events: none; text-align: center; opacity: 0.42;
+      font-size: 12px; color: var(--muted); line-height: 1.65;
+      padding: 0 14px;
+    }
+    .tp-watermark strong { color: var(--gold); font-weight: 500; }
+    #tp-scroll-rail {
+      width: 44px; border-radius: 18px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+      padding: 12px 0; color: var(--muted); font-size: 11px;
+      touch-action: none;
+    }
+    #tp-scroll-rail .rail-ticks {
+      flex: 1; width: 4px; margin: 8px 0; border-radius: 4px;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(212, 180, 131, 0.32) 0px,
+        rgba(212, 180, 131, 0.32) 3px,
+        transparent 3px,
+        transparent 11px
+      );
+    }
+    #tp-scroll-rail.scrolling {
+      border-color: rgba(212, 180, 131, 0.5);
+      background: rgba(212, 180, 131, 0.1);
+      color: var(--gold);
+    }
+    #tp-shortcuts {
+      height: 40px; flex-shrink: 0;
+      width: 100%; max-width: 100%; min-width: 0;
+      display: flex; flex-wrap: nowrap; align-items: center; gap: 6px;
+      overflow-x: auto; overflow-y: hidden;
+      scrollbar-width: none; -webkit-overflow-scrolling: touch;
+      touch-action: none;
+      padding: 0 14px 0 0;
+      -webkit-mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+      mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+    }
+    #tp-shortcuts::-webkit-scrollbar { display: none; }
+    .tp-sc-btn {
+      appearance: none; flex-shrink: 0; height: 36px;
+      padding: 0 12px; border-radius: 11px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      color: var(--text); font-size: 12.5px; font-weight: 500;
+      display: inline-flex; align-items: center; justify-content: center;
+      white-space: nowrap; touch-action: none;
+      transition: background 0.1s, border-color 0.1s, transform 0.08s;
+    }
+    .tp-sc-btn.gold {
+      background: rgba(212, 180, 131, 0.14);
+      border-color: rgba(212, 180, 131, 0.4);
+      color: var(--gold); font-weight: 600;
+    }
+    .tp-sc-btn:active {
+      background: var(--gold-dim);
+      border-color: rgba(212, 180, 131, 0.65);
+      color: var(--gold);
+      transform: scale(0.96);
+    }
+
+    /* ============================================================
+       Mobile Bottom Quick Dock (1-tap access without giant drawer)
+       ============================================================ */
+    #mobile-dock {
+      position: fixed;
+      left: 50%; bottom: calc(var(--safe-bottom) + 10px);
+      transform: translateX(-50%);
+      z-index: 48;
+      display: none; align-items: center; gap: 4px;
+      padding: 6px 8px; border-radius: 999px;
+      background: var(--glass-strong);
+      border: 1px solid rgba(212, 180, 131, 0.28);
+      backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.68);
+      max-width: calc(100vw - 16px);
+    }
+    #mobile-dock.show { display: flex; }
+    .dock-btn {
+      appearance: none; border: none; background: transparent;
+      color: var(--text); font-size: 12px; font-weight: 500;
+      padding: 7px 10px; border-radius: 999px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+      white-space: nowrap; cursor: pointer; transition: 0.14s;
+    }
+    .dock-btn:active { background: rgba(255, 255, 255, 0.12); transform: scale(0.95); }
+    .dock-btn.accent {
+      background: var(--gold-dim); color: var(--gold);
+      border: 1px solid rgba(212, 180, 131, 0.42);
+    }
+    .dock-btn.icon-only { padding: 7px 9px; color: var(--muted); }
+    .dock-sep { width: 1px; height: 18px; background: rgba(255, 255, 255, 0.1); margin: 0 2px; }
+    .dock-dot {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex-shrink: 0;
+    }
+    .dock-dot.ok { background: var(--ok); box-shadow: 0 0 7px rgba(52, 211, 153, 0.85); }
+    .dock-dot.warn { background: var(--warn); }
+    .dock-dot.err { background: var(--err); }
+
+    /* ============================================================
+       Pinned Mobile Inline Keyboard & Chinese IME Dock
+       ============================================================ */
+    #ime-dock {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 52;
+      background: rgba(14, 16, 22, 0.97);
+      border-top: 1px solid rgba(212, 180, 131, 0.3);
+      backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+      box-shadow: 0 -10px 32px rgba(0, 0, 0, 0.65);
+      padding: 6px 8px calc(6px + var(--safe-bottom));
+      display: none; flex-direction: column; gap: 6px;
+    }
+    #ime-dock.open { display: flex; }
+    .ime-top-bar {
+      width: 100%; max-width: 100%; min-width: 0;
+      display: flex; align-items: center; gap: 6px;
+      overflow: hidden;
+    }
+    .ime-keys-row {
+      flex: 1; min-width: 0; width: 0;
+      display: flex; flex-wrap: nowrap; align-items: center; gap: 5px;
+      overflow-x: auto; overflow-y: hidden;
+      scrollbar-width: none; -webkit-overflow-scrolling: touch;
+      touch-action: none;
+      padding: 1px 14px 1px 0;
+      -webkit-mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+      mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+    }
+    .ime-keys-row::-webkit-scrollbar { display: none; }
+    .ik-btn {
+      appearance: none; flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.065);
+      color: var(--text); font-size: 12px; font-weight: 500;
+      padding: 6px 10px; border-radius: 9px;
+      cursor: pointer; white-space: nowrap;
+    }
+    .ik-btn:active { background: rgba(255, 255, 255, 0.18); }
+    .ik-btn.latched {
+      background: var(--gold-dim); color: var(--gold);
+      border-color: rgba(212, 180, 131, 0.65); font-weight: 600;
+    }
+    .ik-btn.close-kb {
+      flex-shrink: 0;
+      background: rgba(212, 180, 131, 0.16);
+      color: var(--gold);
+      border-color: rgba(212, 180, 131, 0.5);
+      font-weight: 600;
+      padding: 6px 11px;
+    }
+    .ime-input-row {
+      display: flex; align-items: center; gap: 6px;
+    }
+    #ime-mode-chip {
+      appearance: none; flex-shrink: 0;
+      border: 1px solid rgba(212, 180, 131, 0.35);
+      background: rgba(212, 180, 131, 0.12);
+      color: var(--gold); font-size: 11.5px; font-weight: 600;
+      padding: 0 9px; height: 38px; border-radius: 10px;
+      cursor: pointer; white-space: nowrap;
+    }
+    #ime-input {
+      flex: 1; min-width: 0; height: 38px;
+      padding: 0 11px; border-radius: 10px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: var(--text); font-size: 15px; outline: none;
+      font-family: inherit;
+    }
+    #ime-input:focus { border-color: rgba(212, 180, 131, 0.65); }
+    #ime-input::placeholder { color: rgba(154, 150, 142, 0.72); font-size: 13px; }
+    .ime-send-btn {
+      appearance: none; flex-shrink: 0; height: 38px;
+      padding: 0 13px; border-radius: 10px; border: none;
+      background: linear-gradient(135deg, #e5c898, #c49f68);
+      color: #16130e; font-size: 13px; font-weight: 700;
+      cursor: pointer; white-space: nowrap;
+    }
+    .ime-send-btn:active { filter: brightness(0.92); transform: scale(0.97); }
+    .ime-send-enter {
+      appearance: none; flex-shrink: 0; height: 38px;
+      padding: 0 10px; border-radius: 10px;
+      border: 1px solid rgba(212, 180, 131, 0.45);
+      background: rgba(212, 180, 131, 0.14);
+      color: var(--gold); font-size: 12.5px; font-weight: 600;
+      cursor: pointer; white-space: nowrap;
+    }
+
+    /* Draggable Floating Pill (Desktop default + Mobile collapsed state) */
     #fab {
       position: fixed; right: 14px; top: 44%; z-index: 50;
       width: 48px; height: 48px; border-radius: 50%;
-      background: var(--glass); border: 1px solid rgba(212,180,131,0.35);
+      background: var(--glass); border: 1px solid rgba(212, 180, 131, 0.35);
       backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.62);
       display: flex; align-items: center; justify-content: center;
       cursor: grab; touch-action: none; transition: box-shadow 0.2s, transform 0.15s;
     }
+    #fab.hidden { display: none; }
     #fab:active { cursor: grabbing; transform: scale(0.95); }
     #fab .fab-dot {
       position: absolute; top: 7px; right: 7px;
       width: 9px; height: 9px; border-radius: 50%;
       background: var(--muted); border: 1.5px solid #12141a;
     }
-    #fab .fab-dot.ok { background: var(--ok); box-shadow: 0 0 8px rgba(52,211,153,0.8); }
+    #fab .fab-dot.ok { background: var(--ok); box-shadow: 0 0 8px rgba(52, 211, 153, 0.8); }
     #fab .fab-dot.warn { background: var(--warn); }
     #fab .fab-dot.err { background: var(--err); }
     #fab svg { width: 21px; height: 21px; color: var(--gold); }
@@ -87,18 +354,18 @@
     /* Control Drawer */
     #ctrl-backdrop {
       position: fixed; inset: 0; z-index: 55;
-      background: rgba(5, 6, 9, 0.45); backdrop-filter: blur(6px);
+      background: rgba(5, 6, 9, 0.48); backdrop-filter: blur(6px);
       display: none;
     }
     #ctrl-backdrop.open { display: block; }
     #ctrl-sheet {
-      position: fixed; right: 14px; bottom: 14px; z-index: 56;
-      width: min(360px, calc(100vw - 28px)); max-height: calc(100vh - 28px);
+      position: fixed; right: 14px; bottom: calc(var(--safe-bottom) + 14px); z-index: 56;
+      width: min(370px, calc(100vw - 24px)); max-height: calc(100vh - 28px);
       overflow-y: auto; padding: 16px; border-radius: 22px;
       background: var(--glass-strong); border: 1px solid var(--border);
       backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
-      box-shadow: 0 24px 64px rgba(0,0,0,0.72);
-      display: none; flex-direction: column; gap: 14px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+      display: none; flex-direction: column; gap: 13px;
     }
     #ctrl-sheet.open { display: flex; }
     .sheet-head {
@@ -107,37 +374,35 @@
     .sheet-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
     .badge-mini {
       font-size: 11px; padding: 2px 8px; border-radius: 999px;
-      background: rgba(255,255,255,0.06); color: var(--muted);
+      background: rgba(255, 255, 255, 0.06); color: var(--muted);
     }
-    .badge-mini.ok { background: rgba(52,211,153,0.16); color: var(--ok); }
+    .badge-mini.ok { background: rgba(52, 211, 153, 0.16); color: var(--ok); }
     .sheet-sec-lbl {
       font-size: 11px; color: var(--muted); margin-bottom: 6px; letter-spacing: 0.04em;
     }
-    .btn-grid {
-      display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px;
-    }
+    .btn-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
     .btn-grid.two { grid-template-columns: repeat(2, 1fr); }
     .btn-grid.four { grid-template-columns: repeat(4, 1fr); }
     .c-btn {
       appearance: none; border: 1px solid var(--border);
-      background: rgba(255,255,255,0.05); color: var(--text);
+      background: rgba(255, 255, 255, 0.05); color: var(--text);
       font-size: 12px; padding: 9px 6px; border-radius: 12px;
       cursor: pointer; transition: 0.14s; text-align: center;
       display: flex; align-items: center; justify-content: center; gap: 4px;
     }
-    .c-btn:hover { background: rgba(255,255,255,0.11); }
+    .c-btn:hover { background: rgba(255, 255, 255, 0.11); }
     .c-btn.active {
       background: var(--gold-dim); color: var(--gold);
-      border-color: rgba(212,180,131,0.45); font-weight: 600;
+      border-color: rgba(212, 180, 131, 0.45); font-weight: 600;
     }
-    .c-btn.danger { color: #fca5a5; border-color: rgba(248,113,113,0.28); }
+    .c-btn.danger { color: #fca5a5; border-color: rgba(248, 113, 113, 0.28); }
     .hint-bar {
       font-size: 11px; color: var(--muted); line-height: 1.5;
-      padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.03);
-      border: 1px solid rgba(255,255,255,0.05);
+      padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.05);
     }
 
-    /* Text Sender Modal */
+    /* Modals */
     .modal-bg {
       position: fixed; inset: 0; z-index: 70;
       display: flex; align-items: center; justify-content: center; padding: 16px;
@@ -154,16 +419,16 @@
       margin: 0 0 6px; font-size: 18px; font-weight: 600;
       display: flex; align-items: center; justify-content: space-between;
     }
-    .card p { margin: 0 0 16px; font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+    .card p { margin: 0 0 14px; font-size: 12.5px; color: var(--muted); line-height: 1.55; }
     .field { margin-bottom: 12px; }
     .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
     .field input, .field select, .field textarea {
       width: 100%; padding: 10px 12px; border-radius: 12px;
-      background: rgba(255,255,255,0.05); border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border);
       color: var(--text); font-size: 14px; outline: none; font-family: inherit;
     }
     .field input:focus, .field select:focus, .field textarea:focus {
-      border-color: rgba(212,180,131,0.55);
+      border-color: rgba(212, 180, 131, 0.55);
     }
     .row-check {
       display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted);
@@ -178,7 +443,7 @@
     .primary-btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .sub-btn {
       width: 100%; margin-top: 8px; padding: 10px; border-radius: 12px;
-      background: rgba(255,255,255,0.06); border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border);
       color: var(--text); font-size: 13px; cursor: pointer;
     }
     .err-msg {
@@ -187,26 +452,106 @@
     }
     details.adv {
       margin: 8px 0 12px; padding: 10px 12px; border-radius: 12px;
-      background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);
+      background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.06);
     }
     details.adv summary { font-size: 12px; color: var(--gold); cursor: pointer; }
-    #mobile-kb-input {
-      position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0;
-    }
   </style>
 </head>
 <body>
   <div id="toast"></div>
+  <div id="drag-badge">🔒 拖拽锁定中</div>
+  <div id="lp-ring"></div>
 
   <div id="stage">
     <div id="display-wrap">
-      <svg id="v-cursor" viewBox="0 0 24 24" fill="none">
-        <path d="M4 2L19 13.2L11.8 14.3L8.2 21L4 2Z" fill="#f3f1ec" stroke="#0b0c10" stroke-width="2" stroke-linejoin="round"/>
+      <!-- Crisp compact mobile touchpad cursor (only shown on touch devices in Touchpad mode) -->
+      <svg id="v-cursor" viewBox="0 0 18 18" fill="none">
+        <path d="M1 1L13.5 9.8L7.8 10.7L5.2 16.2L1 1Z" fill="#f3f1ec" stroke="#0b0c10" stroke-width="1.6" stroke-linejoin="round"/>
       </svg>
     </div>
   </div>
 
-  <!-- Draggable Floating Pill -->
+  <!-- Portrait Ergonomic Trackpad Zone (fixed bottom 2/5 in portrait Touchpad mode) -->
+  <div id="trackpad-zone">
+    <div class="tp-main">
+      <div id="tp-surface">
+        <div class="tp-watermark">
+          <div><strong>触控板</strong> · 滑动移光标 · 轻点左键 · 双击</div>
+          <div>长按右键 · 双指滚轮 · 点两下按住拖=拖拽</div>
+        </div>
+      </div>
+      <div id="tp-scroll-rail" title="上下滑动滚轮">
+        <span>▲</span>
+        <div class="rail-ticks"></div>
+        <span>▼</span>
+      </div>
+    </div>
+    <div id="tp-shortcuts" aria-label="常用快捷键">
+      <button class="tp-sc-btn gold" type="button" data-key="win">Win</button>
+      <button class="tp-sc-btn" type="button" data-key="esc">Esc</button>
+      <button class="tp-sc-btn" type="button" data-combo="alt+tab">Alt+Tab</button>
+      <button class="tp-sc-btn" type="button" data-combo="ctrl+c">复制</button>
+      <button class="tp-sc-btn" type="button" data-combo="ctrl+v">粘贴</button>
+      <button class="tp-sc-btn" type="button" data-combo="ctrl+z">撤销</button>
+      <button class="tp-sc-btn" type="button" data-key="enter">↵ 回车</button>
+      <button class="tp-sc-btn" type="button" data-key="bs">⌫ 退格</button>
+      <button class="tp-sc-btn" type="button" data-combo="ctrl+a">全选</button>
+      <button class="tp-sc-btn" type="button" data-combo="ctrl+w">关标签</button>
+      <button class="tp-sc-btn" type="button" data-combo="ctrl+shift+v">终端粘贴</button>
+      <button class="tp-sc-btn" type="button" data-key="f5">刷新</button>
+      <button class="tp-sc-btn" type="button" data-key="tab">Tab</button>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Quick Dock -->
+  <div id="mobile-dock">
+    <button class="dock-btn accent" id="dock-kb" title="打开中文键盘与快捷输入栏">⌨️ 输入</button>
+    <button class="dock-btn" id="dock-mode" title="切换触控板/直接触屏">🖱️ 触控板</button>
+    <button class="dock-btn" id="dock-zoom" title="放大 / 复位画面">🔍 1x</button>
+    <div class="dock-sep"></div>
+    <button class="dock-btn" id="dock-more" title="更多远程控制">
+      <span class="dock-dot" id="dock-dot"></span>
+      <span>更多</span>
+    </button>
+    <button class="dock-btn icon-only" id="dock-min" title="收起为悬浮球">▾</button>
+  </div>
+
+  <!-- Pinned Mobile Inline Keyboard & Chinese IME Dock -->
+  <div id="ime-dock">
+    <div class="ime-top-bar">
+      <div class="ime-keys-row" id="ime-keys-row">
+        <button class="ik-btn" data-mod="ctrl">Ctrl</button>
+        <button class="ik-btn" data-mod="alt">Alt</button>
+        <button class="ik-btn" data-mod="shift">Shift</button>
+        <button class="ik-btn" data-key="win">Win</button>
+        <button class="ik-btn" data-mod="super">Win+</button>
+        <button class="ik-btn" data-key="esc">Esc</button>
+        <button class="ik-btn" data-key="tab">Tab</button>
+        <button class="ik-btn" data-key="bs">⌫</button>
+        <button class="ik-btn" data-key="enter">↵</button>
+        <button class="ik-btn" data-key="left">←</button>
+        <button class="ik-btn" data-key="up">↑</button>
+        <button class="ik-btn" data-key="down">↓</button>
+        <button class="ik-btn" data-key="right">→</button>
+        <button class="ik-btn" data-combo="ctrl+c">复制</button>
+        <button class="ik-btn" data-combo="ctrl+v">粘贴</button>
+        <button class="ik-btn" data-combo="ctrl+shift+v">终端粘贴</button>
+        <button class="ik-btn" data-combo="ctrl+a">全选</button>
+        <button class="ik-btn" data-combo="ctrl+z">撤销</button>
+        <button class="ik-btn" data-key="del">Del</button>
+        <button class="ik-btn" data-key="f5">F5</button>
+      </div>
+      <button class="ik-btn close-kb" id="btn-close-ime" type="button">⌄ 触控</button>
+    </div>
+    <form class="ime-input-row" id="ime-form" action="javascript:void(0)">
+      <button id="ime-mode-chip" type="button" title="点击切换发送方式">粘贴</button>
+      <input id="ime-input" type="text" enterkeyhint="send" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入中文/英文，点发送直达电脑..." />
+      <button class="ime-send-btn" id="ime-send" type="button">发送</button>
+      <button class="ime-send-enter" id="ime-send-enter" type="button" title="发送并按回车">+↵</button>
+    </form>
+  </div>
+
+  <!-- Draggable Floating Pill (Desktop default + Mobile collapsed pill) -->
   <div id="fab" title="点击打开远程控制菜单（可拖动位置）">
     <span class="fab-dot" id="fab-dot"></span>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -215,7 +560,7 @@
     </svg>
   </div>
 
-  <!-- Control Drawer -->
+  <!-- Streamlined Control Drawer -->
   <div id="ctrl-backdrop"></div>
   <div id="ctrl-sheet">
     <div class="sheet-head">
@@ -227,54 +572,30 @@
     </div>
 
     <div>
-      <div class="sheet-sec-lbl">操控模式（参考 RustDesk）</div>
-      <div class="btn-grid two">
-        <button class="c-btn" id="mode-touchpad">🖱️ 触控板模式</button>
-        <button class="c-btn" id="mode-direct">👆 直接触屏</button>
-      </div>
-      <div class="hint-bar" style="margin-top:7px;" id="mode-hint">
-        单指滑=移光标 · 单指点=左键 · 双指点=右键 · 双指滑=滚轮 · 双指捏合=缩放
-      </div>
-    </div>
-
-    <div>
-      <div class="sheet-sec-lbl">画质与画面</div>
-      <div class="btn-grid four">
-        <button class="c-btn" id="q-high">✨ 高清</button>
-        <button class="c-btn" id="q-smooth">⚡ 流畅</button>
-        <button class="c-btn" id="btn-zoom-in">🔍 放大</button>
-        <button class="c-btn" id="btn-zoom-reset">1:1</button>
-      </div>
-      <div class="btn-grid two" style="margin-top:7px;">
-        <button class="c-btn" id="btn-fit">🔄 适配窗口分辨率</button>
-        <button class="c-btn" id="btn-fs">⛶ 全屏显示</button>
-      </div>
-    </div>
-
-    <div>
-      <div class="sheet-sec-lbl">输入与双向剪贴板</div>
+      <div class="sheet-sec-lbl">画质压缩</div>
       <div class="btn-grid">
-        <button class="c-btn active" id="btn-kb">⌨️ 键盘</button>
-        <button class="c-btn active" id="btn-send-text">💬 发中文</button>
-        <button class="c-btn" id="btn-copy-remote">📋 复制电脑</button>
+        <button class="c-btn" id="q-high">✨ 高清原画</button>
+        <button class="c-btn" id="q-smooth">⚡ 流畅 720p</button>
+        <button class="c-btn" id="q-lite">🚀 极速 480p</button>
+      </div>
+    </div>
+
+    <div id="mobile-tuning-sec">
+      <div class="sheet-sec-lbl">触控手感与底板</div>
+      <div class="btn-grid four">
+        <button class="c-btn" data-sens="fine">精细</button>
+        <button class="c-btn" data-sens="normal">标准</button>
+        <button class="c-btn" data-sens="fast">快速</button>
+        <button class="c-btn" id="btn-toggle-tp">底板:开</button>
       </div>
     </div>
 
     <div>
-      <div class="sheet-sec-lbl">快捷组合键</div>
-      <div class="btn-grid four">
-        <button class="c-btn" data-combo="ctrl+c">Ctrl+C</button>
-        <button class="c-btn" data-combo="ctrl+v">Ctrl+V</button>
-        <button class="c-btn" data-combo="ctrl+z">Ctrl+Z</button>
-        <button class="c-btn" data-combo="alt+tab">Alt+Tab</button>
-        <button class="c-btn" data-combo="super">⊞ Super</button>
-        <button class="c-btn" data-combo="esc">Esc</button>
-        <button class="c-btn" data-combo="tab">Tab</button>
-        <button class="c-btn" data-combo="cad">CAD</button>
-        <button class="c-btn" data-combo="left">←</button>
-        <button class="c-btn" data-combo="up">↑</button>
-        <button class="c-btn" data-combo="down">↓</button>
-        <button class="c-btn" data-combo="right">→</button>
+      <div class="sheet-sec-lbl">剪贴板与显示</div>
+      <div class="btn-grid">
+        <button class="c-btn" id="btn-send-text">💬 长文本</button>
+        <button class="c-btn" id="btn-copy-remote">📋 复制电脑</button>
+        <button class="c-btn" id="btn-fs">⛶ 全屏</button>
       </div>
     </div>
 
@@ -289,18 +610,19 @@
     </div>
   </div>
 
-  <!-- Chinese Text Direct-Send Modal -->
+  <!-- Multi-line Chinese Text Sender Modal -->
   <div class="modal-bg hidden" id="text-modal">
     <div class="card">
       <h2>
-        <span>💬 发送文本到电脑</span>
+        <span>💬 发送长文本到电脑</span>
         <button class="c-btn" id="btn-close-text" style="padding:4px 10px;">关闭</button>
       </h2>
-      <p>支持中文、网址和长文本。点击发送后会写入电脑剪贴板，并自动执行 Ctrl+V 粘贴到当前光标处。</p>
+      <p>支持中文、多行内容、网址与代码。会双通道写入电脑剪贴板（RDP + Wayland）并自动粘贴到当前光标处。</p>
       <div class="field">
-        <textarea id="text-send-box" rows="3" placeholder="在这里输入要发送的中文或文本..."></textarea>
+        <textarea id="text-send-box" rows="4" placeholder="在这里输入或粘贴要发送到电脑的中文/长文本..."></textarea>
       </div>
       <button class="primary-btn" id="btn-do-send-paste">写入剪贴板并粘贴 (Ctrl+V)</button>
+      <button class="sub-btn" id="btn-do-send-term">终端粘贴 (Ctrl+Shift+V)</button>
       <button class="sub-btn" id="btn-do-send-only">仅写入电脑剪贴板</button>
     </div>
   </div>
@@ -325,8 +647,9 @@
       <div class="field">
         <label>画质模式</label>
         <select id="rdp-quality">
-          <option value="high">✨ 高清画质（24位色 · Wi-Fi / 宽带推荐）</option>
-          <option value="smooth">⚡ 流畅省流（16位色 · 外网 4G/5G 推荐）</option>
+          <option value="high">✨ 高清原画（2K WebP · 局域网 Wi-Fi 推荐）</option>
+          <option value="smooth">⚡ 流畅压缩（720p WebP · 外网日常推荐）</option>
+          <option value="lite">🚀 极速省流（480p 超低码率 · 弱网/4G 零卡顿）</option>
         </select>
       </div>
       <div class="field">
@@ -360,8 +683,6 @@
     </div>
   </div>
 
-  <input id="mobile-kb-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
-
   <script type="module">
     import Guacamole from "/guac.min.js";
 
@@ -374,6 +695,23 @@
     const displayWrap = document.getElementById("display-wrap");
     const vCursor = document.getElementById("v-cursor");
     const toastEl = document.getElementById("toast");
+    const dragBadge = document.getElementById("drag-badge");
+    const lpRing = document.getElementById("lp-ring");
+
+    const trackpadZone = document.getElementById("trackpad-zone");
+    const tpSurface = document.getElementById("tp-surface");
+    const tpScrollRail = document.getElementById("tp-scroll-rail");
+    const tpShortcuts = document.getElementById("tp-shortcuts");
+
+    const mobileDock = document.getElementById("mobile-dock");
+    const dockDot = document.getElementById("dock-dot");
+    const dockModeBtn = document.getElementById("dock-mode");
+    const dockZoomBtn = document.getElementById("dock-zoom");
+
+    const imeDock = document.getElementById("ime-dock");
+    const imeInput = document.getElementById("ime-input");
+    const imeModeChip = document.getElementById("ime-mode-chip");
+
     const fab = document.getElementById("fab");
     const fabDot = document.getElementById("fab-dot");
     const ctrlBackdrop = document.getElementById("ctrl-backdrop");
@@ -382,7 +720,6 @@
     const connectModal = document.getElementById("connect-modal");
     const textModal = document.getElementById("text-modal");
     const textSendBox = document.getElementById("text-send-box");
-    const mobileKb = document.getElementById("mobile-kb-input");
 
     const modeEl = document.getElementById("rdp-mode");
     const qualityEl = document.getElementById("rdp-quality");
@@ -394,84 +731,157 @@
     const btnConnect = document.getElementById("btn-connect");
     const errMsg = document.getElementById("err-msg");
 
+    if (!isTouchDevice) {
+      const tuningSec = document.getElementById("mobile-tuning-sec");
+      if (tuningSec) tuningSec.style.display = "none";
+    }
+
     // Runtime state
     let client = null;
     let activeDisp = null;
     let activeDispEl = null;
     let connState = "idle"; // idle | connecting | connected | error
-
-    // Singleton Desktop Keyboard + Official InputSink (handles focus & IME cleanly)
-    const inputSink = new Guacamole.InputSink();
-    const sinkEl = inputSink.getElement();
-    document.body.appendChild(sinkEl);
-
-    function focusDesktopKeyboard(force = false) {
-      if ((!force && isTouchDevice) || connState !== "connected" || isUiOverlayOpen()) return;
-      try { inputSink.focus(); } catch {}
-    }
-
-    // Route non-ASCII IME text (e.g. Chinese) smoothly via clipboard + Ctrl+V
-    sinkEl.addEventListener("compositionend", (e) => {
-      if (!client || connState !== "connected" || isUiOverlayOpen()) return;
-      if (e.data && /[^\x00-\x7f]/.test(e.data)) {
-        e.stopImmediatePropagation();
-        sinkEl.value = "";
-        sendClipboardText(e.data, true);
-      }
-    }, true);
-
-    const keyboard = new Guacamole.Keyboard(document);
-    keyboard.listenTo(sinkEl);
-    keyboard.onkeydown = (keysym) => {
-      if (!client || connState !== "connected" || isUiOverlayOpen()) return true;
-      if (document.activeElement === mobileKb) return true;
-      client.sendKeyEvent(1, keysym);
-      return false;
-    };
-    keyboard.onkeyup = (keysym) => {
-      if (!client || connState !== "connected" || isUiOverlayOpen()) return;
-      if (document.activeElement === mobileKb) return;
-      client.sendKeyEvent(0, keysym);
-    };
-    window.addEventListener("blur", () => {
-      try { keyboard.reset(); } catch {}
-    });
     let manualDisconnect = false;
     let activePort = 3390;
     let fallbackQueue = [];
     let resizeTimer = null;
     let toastTimer = null;
     let remoteClipText = "";
+    let lastSentClipText = "";
+    let lastSentClipTs = 0;
 
-    // Viewport & Touchpad state
+    // Preferences & Viewport / Touchpad state
     let inputMode = isTouchDevice ? "touchpad" : "direct";
+    let sensitivity = "normal"; // fine | normal | fast
+    let showPortraitTrackpad = true;
+    let textSendMode = "paste"; // paste | term | unicode
+    let dockCollapsed = !isTouchDevice;
+    let imeDockOpen = false;
+    let imeComposing = false;
+    const latchedMods = { ctrl: false, alt: false, shift: false, super: false };
+
     let dw = 1280, dh = 800;
     let fitScale = 1, zoom = 1, panX = 0, panY = 0;
     let cursorX = 640, cursorY = 400;
     let mouseButtons = { left: false, middle: false, right: false };
+    let lastOrientationW = window.innerWidth;
 
-    function showToast(msg, ms = 2400) {
+    const SENS_MAP = { fine: 0.68, normal: 1.0, fast: 1.45 };
+    const TEXT_MODE_LABELS = { paste: "粘贴", term: "终端", unicode: "直打" };
+    const TEXT_MODE_ORDER = ["paste", "term", "unicode"];
+    const MOD_KEYSYMS = { ctrl: 0xffe3, alt: 0xffe9, shift: 0xffe1, super: 0xffeb };
+
+    // Singleton Desktop Keyboard + Official InputSink (Desktop Web only)
+    const inputSink = new Guacamole.InputSink();
+    const sinkEl = inputSink.getElement();
+    document.body.appendChild(sinkEl);
+
+    function focusDesktopKeyboard(force = false) {
+      if ((!force && isTouchDevice) || imeDockOpen || connState !== "connected" || isUiOverlayOpen()) return;
+      try { inputSink.focus(); } catch {}
+    }
+
+    sinkEl.addEventListener("compositionend", (e) => {
+      if (!client || connState !== "connected" || isUiOverlayOpen() || imeDockOpen) return;
+      if (e.data && /[^\x00-\x7f]/.test(e.data)) {
+        e.stopImmediatePropagation();
+        sinkEl.value = "";
+        deliverText(e.data, { mode: "paste", pressEnter: false });
+      }
+    }, true);
+
+    const keyboard = new Guacamole.Keyboard(document);
+    keyboard.listenTo(sinkEl);
+    keyboard.onkeydown = (keysym) => {
+      if (!client || connState !== "connected" || isUiOverlayOpen() || imeDockOpen) return true;
+      if (document.activeElement === imeInput) return true;
+      client.sendKeyEvent(1, keysym);
+      return false;
+    };
+    keyboard.onkeyup = (keysym) => {
+      if (!client || connState !== "connected" || isUiOverlayOpen() || imeDockOpen) return;
+      if (document.activeElement === imeInput) return;
+      client.sendKeyEvent(0, keysym);
+    };
+    window.addEventListener("blur", () => {
+      try { keyboard.reset(); } catch {}
+    });
+
+    function showToast(msg, ms = 2200) {
       toastEl.textContent = msg;
       toastEl.classList.add("show");
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => toastEl.classList.remove("show"), ms);
     }
 
+    function haptic(ms = 14) {
+      try { if (navigator.vibrate) navigator.vibrate(ms); } catch {}
+    }
+
+    function spawnRipple(clientX, clientY, isRight = false) {
+      const el = document.createElement("div");
+      el.className = "touch-ripple" + (isRight ? " right" : "");
+      el.style.left = `${clientX}px`;
+      el.style.top = `${clientY}px`;
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 360);
+    }
+
+    function remoteToClient(rx, ry) {
+      const totalScale = fitScale * zoom;
+      return {
+        x: panX + rx * totalScale,
+        y: panY + ry * totalScale,
+      };
+    }
+
+    function isPortrait() {
+      const vv = window.visualViewport;
+      const vw = vv ? vv.width : window.innerWidth;
+      const vh = vv ? vv.height : window.innerHeight;
+      return vh > vw * 1.15;
+    }
+
+    function isUiOverlayOpen() {
+      return ctrlSheet.classList.contains("open") ||
+        !connectModal.classList.contains("hidden") ||
+        !textModal.classList.contains("hidden");
+    }
+
+    function isPortraitTrackpadVisible() {
+      return isTouchDevice &&
+        connState === "connected" &&
+        inputMode === "touchpad" &&
+        showPortraitTrackpad &&
+        isPortrait() &&
+        !imeDockOpen &&
+        !isUiOverlayOpen();
+    }
+
     function setStatus(state, text) {
       connState = state;
-      fabDot.className = "fab-dot" + (state === "connected" ? " ok" : state === "connecting" ? " warn" : state === "error" ? " err" : "");
+      const dotCls = state === "connected" ? " ok" : state === "connecting" ? " warn" : state === "error" ? " err" : "";
+      fabDot.className = "fab-dot" + dotCls;
+      dockDot.className = "dock-dot" + dotCls;
       sheetStatus.textContent = text;
       sheetStatus.className = "badge-mini" + (state === "connected" ? " ok" : "");
-      updateLocalCursorVisibility();
+      syncControlUI();
+      applyTransform();
     }
 
     function updateLocalCursorVisibility() {
-      const hide = (connState === "connected") && !isUiOverlayOpen();
-      stage.classList.toggle("hide-local-cursor", hide);
-      if (hide) focusDesktopKeyboard();
+      const hideDesktop = !isTouchDevice && (connState === "connected") && !isUiOverlayOpen();
+      stage.classList.toggle("hide-local-cursor", hideDesktop);
+      // On touch devices in Touchpad mode, display crisp high-contrast virtual cursor so it's easy to see on small screens
+      const showMobileCursor = isTouchDevice && (connState === "connected") && (inputMode === "touchpad");
+      vCursor.style.display = showMobileCursor ? "block" : "none";
+      if (hideDesktop) focusDesktopKeyboard();
     }
 
-    const modalObs = new MutationObserver(() => updateLocalCursorVisibility());
+    const modalObs = new MutationObserver(() => {
+      syncControlUI();
+      applyTransform();
+    });
     modalObs.observe(connectModal, { attributes: true, attributeFilter: ["class"] });
     modalObs.observe(textModal, { attributes: true, attributeFilter: ["class"] });
 
@@ -502,6 +912,9 @@
         if (prefs.usernameLogin) userLoginEl.value = prefs.usernameLogin;
         if (prefs.passwordLogin) passLoginEl.value = prefs.passwordLogin;
         if (prefs.inputMode) inputMode = prefs.inputMode;
+        if (prefs.sensitivity && SENS_MAP[prefs.sensitivity]) sensitivity = prefs.sensitivity;
+        if (typeof prefs.showPortraitTrackpad === "boolean") showPortraitTrackpad = prefs.showPortraitTrackpad;
+        if (prefs.textSendMode && TEXT_MODE_LABELS[prefs.textSendMode]) textSendMode = prefs.textSendMode;
       }
       syncControlUI();
       return prefs;
@@ -520,28 +933,78 @@
         usernameLogin: userLoginEl.value.trim(),
         passwordLogin: passLoginEl.value,
         inputMode,
+        sensitivity,
+        showPortraitTrackpad,
+        textSendMode,
       };
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch {}
     }
 
     function syncControlUI() {
-      document.getElementById("mode-touchpad").classList.toggle("active", inputMode === "touchpad");
-      document.getElementById("mode-direct").classList.toggle("active", inputMode === "direct");
-      document.getElementById("mode-hint").textContent =
-        inputMode === "touchpad"
-          ? "单指滑=移光标 · 单指点=左键 · 双击拖=拖拽 · 双指点=右键 · 双指滑=滚轮 · 捏合=缩放"
-          : "单指直接点击对应位置 · 双指轻点=右键 · 双指捏合=缩放画面";
       document.getElementById("q-high").classList.toggle("active", qualityEl.value === "high");
       document.getElementById("q-smooth").classList.toggle("active", qualityEl.value === "smooth");
-      // Remote RDP already renders the real system cursor; keep custom SVG hidden to avoid double cursors
-      vCursor.style.display = "none";
+      document.getElementById("q-lite").classList.toggle("active", qualityEl.value === "lite");
+
+      document.querySelectorAll("[data-sens]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.sens === sensitivity);
+      });
+      const tpBtn = document.getElementById("btn-toggle-tp");
+      if (tpBtn) {
+        tpBtn.textContent = showPortraitTrackpad ? "底板:开" : "底板:关";
+        tpBtn.classList.toggle("active", showPortraitTrackpad);
+      }
+
+      dockModeBtn.textContent = inputMode === "touchpad" ? "🖱️ 触控板" : "👆 触屏";
+      dockZoomBtn.textContent = zoom > 1.05 ? `🔍 ${zoom.toFixed(1)}x` : "🔍 1x";
+      imeModeChip.textContent = TEXT_MODE_LABELS[textSendMode] || "粘贴";
+
+      // Mobile dock vs FAB visibility
+      const showMobileDock = isTouchDevice && !dockCollapsed && !imeDockOpen && !isUiOverlayOpen();
+      mobileDock.classList.toggle("show", showMobileDock);
+      fab.classList.toggle("hidden", isTouchDevice && !dockCollapsed && !imeDockOpen ? true : imeDockOpen);
+
+      // Portrait trackpad overlay
+      trackpadZone.classList.toggle("active", isPortraitTrackpadVisible());
+
       updateLocalCursorVisibility();
     }
 
+    function updateImeDockPosition() {
+      if (!imeDockOpen) return;
+      const vv = window.visualViewport;
+      if (vv) {
+        const bottomGap = Math.max(0, window.innerHeight - (vv.offsetTop + vv.height));
+        imeDock.style.bottom = `${bottomGap}px`;
+      } else {
+        imeDock.style.bottom = "0px";
+      }
+    }
+
     function applyTransform() {
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      fitScale = Math.min(vw / dw, vh / dh);
+      const vv = window.visualViewport;
+      const vw = vv ? vv.width : window.innerWidth;
+      const vh = vv ? vv.height : window.innerHeight;
+      const vvTop = vv ? vv.offsetTop : 0;
+
+      updateImeDockPosition();
+      const imeH = imeDockOpen ? (imeDock.offsetHeight || 96) : 0;
+      const tpActive = isPortraitTrackpadVisible();
+      trackpadZone.classList.toggle("active", tpActive);
+
+      // Fixed bottom 2/5 (40%) trackpad in portrait mode — persists even when zoomed in!
+      const tpReserve = tpActive ? Math.round(vh * 0.40) : 0;
+      const availH = Math.max(120, vh - imeH - tpReserve);
+
+      // Clip stage cleanly above the fixed 2/5 portrait trackpad
+      stage.style.bottom = tpActive ? `${tpReserve}px` : "0px";
+      if (tpActive) {
+        trackpadZone.style.top = `${Math.round(vvTop + vh - tpReserve)}px`;
+        trackpadZone.style.bottom = "0px";
+        const dockPad = dockCollapsed ? 10 : ((mobileDock.offsetHeight || 46) + 18);
+        trackpadZone.style.paddingBottom = `calc(var(--safe-bottom) + ${dockPad}px)`;
+      }
+
+      fitScale = Math.min(vw / dw, availH / dh);
       const totalScale = fitScale * zoom;
       const renderedW = dw * totalScale;
       const renderedH = dh * totalScale;
@@ -549,12 +1012,16 @@
       if (zoom <= 1.01) {
         zoom = 1;
         panX = (vw - renderedW) / 2;
-        panY = (vh - renderedH) / 2;
+        if (imeDockOpen) {
+          panY = vvTop + Math.max(6, (availH - renderedH) / 2);
+        } else {
+          panY = vvTop + (availH - renderedH) / 2;
+        }
       } else {
         const minX = Math.min(0, vw - renderedW);
         const maxX = renderedW < vw ? (vw - renderedW) / 2 : 0;
-        const minY = Math.min(0, vh - renderedH);
-        const maxY = renderedH < vh ? (vh - renderedH) / 2 : 0;
+        const minY = Math.min(vvTop, vvTop + availH - renderedH);
+        const maxY = renderedH < availH ? vvTop + (availH - renderedH) / 2 : vvTop;
         panX = Math.max(minX, Math.min(maxX, panX));
         panY = Math.max(minY, Math.min(maxY, panY));
       }
@@ -563,21 +1030,30 @@
       displayWrap.style.height = `${dh}px`;
       displayWrap.style.transform = `translate(${panX}px, ${panY}px) scale(${totalScale})`;
 
-      // Keep virtual cursor crisp and fixed visual size
-      const inv = 1 / totalScale;
+      // Keep mobile virtual cursor crisp & fixed visual size regardless of zoom
+      const inv = 1 / Math.max(0.05, totalScale);
       vCursor.style.transform = `translate(${cursorX}px, ${cursorY}px) scale(${inv})`;
+      dockZoomBtn.textContent = zoom > 1.05 ? `🔍 ${zoom.toFixed(1)}x` : "🔍 1x";
     }
 
     function keepCursorInView() {
-      if (zoom <= 1.01) return;
+      if (zoom <= 1.01 && !imeDockOpen) return;
+      const vv = window.visualViewport;
+      const vw = vv ? vv.width : window.innerWidth;
+      const vh = vv ? vv.height : window.innerHeight;
+      const vvTop = vv ? vv.offsetTop : 0;
+      const imeH = imeDockOpen ? (imeDock.offsetHeight || 96) : 0;
+      const tpReserve = isPortraitTrackpadVisible() ? Math.round(vh * 0.40) : 0;
+      const availBottom = vvTop + Math.max(120, vh - imeH - tpReserve);
+
       const totalScale = fitScale * zoom;
       const sx = panX + cursorX * totalScale;
       const sy = panY + cursorY * totalScale;
-      const pad = 42;
+      const pad = 38;
       if (sx < pad) panX += (pad - sx);
-      if (sx > window.innerWidth - pad) panX -= (sx - (window.innerWidth - pad));
-      if (sy < pad) panY += (pad - sy);
-      if (sy > window.innerHeight - pad) panY -= (sy - (window.innerHeight - pad));
+      if (sx > vw - pad) panX -= (sx - (vw - pad));
+      if (sy < vvTop + pad) panY += (vvTop + pad - sy);
+      if (sy > availBottom - pad) panY -= (sy - (availBottom - pad));
       applyTransform();
     }
 
@@ -595,30 +1071,121 @@
       client.sendMouseState(st);
     }
 
+    // Staggered key combo delivery (prevents 0ms keydown/keyup drops over RDP/Wayland)
     function sendKeyCombo(keys) {
-      if (!client || connState !== "connected") return;
-      for (const k of keys) client.sendKeyEvent(1, k);
-      for (let i = keys.length - 1; i >= 0; i--) client.sendKeyEvent(0, keys[i]);
+      if (!client || connState !== "connected" || !keys || !keys.length) return;
+      if (keys.length === 1) {
+        const k = keys[0];
+        client.sendKeyEvent(1, k);
+        setTimeout(() => { if (client && connState === "connected") client.sendKeyEvent(0, k); }, 35);
+        return;
+      }
+      keys.forEach((k, idx) => {
+        setTimeout(() => {
+          if (client && connState === "connected") client.sendKeyEvent(1, k);
+        }, idx * 20);
+      });
+      const releaseStart = keys.length * 20 + 38;
+      for (let i = keys.length - 1; i >= 0; i--) {
+        const step = (keys.length - 1 - i);
+        const k = keys[i];
+        setTimeout(() => {
+          if (client && connState === "connected") client.sendKeyEvent(0, k);
+        }, releaseStart + step * 20);
+      }
     }
 
-    function sendClipboardText(text, autoPaste = false) {
+    // Direct Unicode Keysym Typing (ASCII + X11 0x01000000 | codePoint)
+    function sendUnicodeText(text, pressEnter = false) {
+      if (!client || connState !== "connected") return;
+      const chars = Array.from(text);
+      let t = 0;
+      for (const ch of chars) {
+        const cp = ch.codePointAt(0);
+        let ks = null;
+        if (ch === "\n") ks = 0xff0d;
+        else if (ch === "\t") ks = 0xff09;
+        else if (cp >= 0x20 && cp <= 0x7e) ks = cp;
+        else if (cp >= 0xa0) ks = 0x01000000 | cp;
+        if (ks !== null) {
+          const sym = ks;
+          setTimeout(() => {
+            if (!client || connState !== "connected") return;
+            client.sendKeyEvent(1, sym);
+            client.sendKeyEvent(0, sym);
+          }, t);
+          t += 16;
+        }
+      }
+      if (pressEnter) {
+        setTimeout(() => sendKeyCombo([0xff0d]), t + 35);
+      }
+    }
+
+    // Dual-channel reliable clipboard sync (RDP CLIPRDR + parallel Wayland wl-copy backup)
+    async function sendClipboardText(text, pasteMode = "none", pressEnter = false) {
       if (!client || connState !== "connected") {
         showToast("尚未连接到电脑");
         return;
       }
+      lastSentClipText = text;
+      lastSentClipTs = Date.now();
+
+      // 1) Fast direct RDP CLIPRDR stream
+      let rdpOk = false;
       try {
         const stream = client.createClipboardStream("text/plain");
         const writer = new Guacamole.StringWriter(stream);
         writer.sendText(text);
         writer.sendEnd();
-        if (autoPaste) {
-          setTimeout(() => sendKeyCombo([0xffe3, 0x0076]), 90);
-          showToast("已发送并粘贴到电脑");
-        } else {
-          showToast("已写入电脑剪贴板");
-        }
-      } catch (e) {
-        showToast("剪贴板发送失败: " + e.message);
+        rdpOk = true;
+      } catch {}
+
+      // 2) Parallel Wayland wl-copy backup via NovaNAS PC Agent (guarantees Wayland clipboard sync)
+      const wlPromise = fetch("/api/pc/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "clipboard", params: { text } }),
+      }).then((r) => r.ok).catch(() => false);
+
+      if (pasteMode === "none") {
+        const ok = await Promise.race([wlPromise, new Promise((r) => setTimeout(() => r(rdpOk), 300))]);
+        showToast(ok || rdpOk ? "📋 已写入电脑剪贴板" : "剪贴板写入失败");
+        return;
+      }
+
+      // Wait briefly so clipboard settles on Fedora before firing staggered paste combo
+      await Promise.race([
+        wlPromise.then(() => new Promise((r) => setTimeout(r, 70))),
+        new Promise((r) => setTimeout(r, 230)),
+      ]);
+
+      if (pasteMode === "term") {
+        sendKeyCombo([0xffe3, 0xffe1, 0x0056]); // Ctrl+Shift+V
+      } else {
+        sendKeyCombo([0xffe3, 0x0076]); // Ctrl+V
+      }
+
+      if (pressEnter) {
+        setTimeout(() => sendKeyCombo([0xff0d]), 180);
+      }
+    }
+
+    function deliverText(text, { mode = textSendMode, pressEnter = false } = {}) {
+      if (!text) return;
+      if (!client || connState !== "connected") {
+        showToast("尚未连接到电脑");
+        return;
+      }
+      if (mode === "unicode") {
+        sendUnicodeText(text, pressEnter);
+        showToast(pressEnter ? "⌨️ 已直打并回车" : "⌨️ 已直打输入");
+      } else if (mode === "term") {
+        sendClipboardText(text, "term", pressEnter);
+        showToast(pressEnter ? "💻 已终端粘贴并回车" : "💻 已终端粘贴");
+      } else {
+        sendClipboardText(text, "paste", pressEnter);
+        showToast(pressEnter ? "💬 已发送并回车" : "💬 已发送到电脑");
       }
     }
 
@@ -630,7 +1197,6 @@
       try { keyboard.reset(); } catch {}
       activeDisp = null;
       activeDispEl = null;
-      // Remove only guacamole canvas children, preserve vCursor
       for (const ch of Array.from(displayWrap.children)) {
         if (ch !== vCursor) ch.remove();
       }
@@ -640,6 +1206,7 @@
     function disconnect(openModal = false) {
       manualDisconnect = true;
       fallbackQueue = [];
+      closeImeDock();
       cleanupClient();
       setStatus("idle", "未连接");
       if (openModal) connectModal.classList.remove("hidden");
@@ -648,10 +1215,11 @@
     function getTargetResolution() {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      // On portrait phones, give a comfortable desktop workspace so UI isn't crushed
-      const minW = vw < 600 ? 1024 : 960;
-      const w = Math.max(minW, Math.min(2560, Math.round(vw * (vw < 600 ? 2.4 : 1))));
-      const h = Math.max(640, Math.min(1600, Math.round(w * (vh / vw))));
+      const isSmooth = (qualityEl.value === "smooth");
+      const maxW = isSmooth ? 1280 : 1920;
+      const maxH = isSmooth ? 800 : 1200;
+      const w = Math.max(960, Math.min(maxW, Math.round(vw * (vw < 600 ? 2.1 : 1))));
+      const h = Math.max(600, Math.min(maxH, Math.round(w * (vh / vw))));
       return { w, h };
     }
 
@@ -703,7 +1271,7 @@
           }
         };
 
-        // Bidirectional clipboard (PC -> Browser)
+        // Bidirectional clipboard (PC -> Browser), suppressing self-echo toasts
         client.onclipboard = (stream, mimetype) => {
           if (!mimetype || !mimetype.startsWith("text/")) return;
           const reader = new Guacamole.StringReader(stream);
@@ -711,10 +1279,14 @@
           reader.ontext = (chunk) => { buf += chunk; };
           reader.onend = () => {
             remoteClipText = buf;
-            if (buf && navigator.clipboard && navigator.clipboard.writeText) {
-              navigator.clipboard.writeText(buf).catch(() => {});
+            if (!buf) return;
+            const isSelfEcho = (buf === lastSentClipText) && (Date.now() - lastSentClipTs < 4000);
+            if (!isSelfEcho) {
+              if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(buf).catch(() => {});
+              }
+              showToast("📋 已收到电脑剪贴板内容");
             }
-            if (buf) showToast("📋 已收到电脑剪贴板内容");
           };
         };
 
@@ -731,7 +1303,8 @@
             syncControlUI();
             applyTransform();
             focusDesktopKeyboard();
-            showToast(`✅ 已连接 (${port === 3390 ? "桌面共享" : "远程登录"} · ${quality === "smooth" ? "流畅" : "高清"})`);
+            const qLbl = quality === "lite" ? "极速 480p" : quality === "smooth" ? "流畅 720p" : "高清原画";
+            showToast(`✅ 已连接 (${port === 3390 ? "桌面共享" : "远程登录"} · ${qLbl})`);
           } else if (st === 5) {
             if (!reachedConnected && fallbackQueue.length > 0 && !manualDisconnect) {
               const nextPort = fallbackQueue.shift();
@@ -758,15 +1331,8 @@
           connectModal.classList.remove("hidden");
         };
 
-        client.onerror = (st) => {
-          handleConnError((st && st.message) || `连接错误 (${st && st.code})`);
-        };
-        tunnel.onerror = (st) => {
-          handleConnError((st && st.message) || "WebSocket 通道中断");
-        };
-
-        // Desktop mouse events are handled natively on #stage via getBoundingClientRect()
-        // Desktop keyboard is handled by the singleton Guacamole.Keyboard + InputSink above.
+        client.onerror = (st) => handleConnError((st && st.message) || `连接错误 (${st && st.code})`);
+        tunnel.onerror = (st) => handleConnError((st && st.message) || "WebSocket 通道中断");
 
         client.connect(`token=${encodeURIComponent(data.token)}`);
       } catch (e) {
@@ -802,7 +1368,7 @@
     }
 
     // ========================================================
-    // Exact Coordinate Mapping (getBoundingClientRect -> 1:1 Remote Pixels)
+    // Exact Coordinate Mapping & Throttled Mouse Sender
     // ========================================================
     function clientToRemote(clientX, clientY) {
       const targetEl = activeDispEl || displayWrap;
@@ -815,14 +1381,26 @@
       return { x, y };
     }
 
-    function isUiOverlayOpen() {
-      return ctrlSheet.classList.contains("open") ||
-        !connectModal.classList.contains("hidden") ||
-        !textModal.classList.contains("hidden");
+    let lastMouseSendTs = 0;
+    let pendingMouseTimer = null;
+    function sendMouseStateThrottled() {
+      const now = performance.now();
+      const gap = now - lastMouseSendTs;
+      if (gap >= 24) {
+        lastMouseSendTs = now;
+        if (pendingMouseTimer) { clearTimeout(pendingMouseTimer); pendingMouseTimer = null; }
+        sendMouseState();
+      } else if (!pendingMouseTimer) {
+        pendingMouseTimer = setTimeout(() => {
+          pendingMouseTimer = null;
+          lastMouseSendTs = performance.now();
+          sendMouseState();
+        }, 24 - gap);
+      }
     }
 
-    // Native Desktop Mouse (PointerEvent mouse) — zero CSS-transform offset
-    function handleMousePointer(e) {
+    // Desktop Mouse (PointerEvent mouse)
+    function handleMousePointer(e, immediate = false) {
       if (e.pointerType !== "mouse" || connState !== "connected" || isUiOverlayOpen()) return;
       const pt = clientToRemote(e.clientX, e.clientY);
       cursorX = pt.x;
@@ -830,19 +1408,25 @@
       mouseButtons.left = !!(e.buttons & 1);
       mouseButtons.right = !!(e.buttons & 2);
       mouseButtons.middle = !!(e.buttons & 4);
-      sendMouseState();
+      if (immediate) {
+        lastMouseSendTs = performance.now();
+        if (pendingMouseTimer) { clearTimeout(pendingMouseTimer); pendingMouseTimer = null; }
+        sendMouseState();
+      } else {
+        sendMouseStateThrottled();
+      }
     }
-    stage.addEventListener("pointermove", handleMousePointer);
+    stage.addEventListener("pointermove", (e) => handleMousePointer(e, false));
     stage.addEventListener("pointerdown", (e) => {
       if (e.pointerType !== "mouse" || connState !== "connected" || isUiOverlayOpen()) return;
       e.preventDefault();
       focusDesktopKeyboard(true);
-      handleMousePointer(e);
+      handleMousePointer(e, true);
     });
     stage.addEventListener("pointerup", (e) => {
       if (e.pointerType !== "mouse" || connState !== "connected" || isUiOverlayOpen()) return;
       e.preventDefault();
-      handleMousePointer(e);
+      handleMousePointer(e, true);
     });
     stage.addEventListener("contextmenu", (e) => {
       if (connState === "connected" && !isUiOverlayOpen()) e.preventDefault();
@@ -859,168 +1443,693 @@
     }, { passive: false });
 
     // ========================================================
-    // RustDesk-style Touchpad + Direct Touch + Pinch-to-Zoom
+    // Precision Cursor Mover (Velocity-Curved Acceleration)
     // ========================================================
-    let tState = null;
-    let lastTapTime = 0;
-    let dragLock = false;
+    function moveCursorByDelta(dx, dy) {
+      const mag = Math.hypot(dx, dy);
+      const sens = SENS_MAP[sensitivity] || 1.0;
+      // Precision curve: slow movement is fine-grained, fast flick travels across the 2K screen smoothly
+      let accel = 1.0;
+      if (mag < 2.8) accel = 0.52;
+      else if (mag < 8) accel = 0.92;
+      else if (mag < 16) accel = 1.45;
+      else accel = 2.15;
 
-    function touchDist(t1, t2) {
-      return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      const baseScale = Math.max(0.18, fitScale * zoom);
+      const factor = (1.18 * sens * accel) / baseScale;
+      cursorX = Math.max(0, Math.min(dw - 1, cursorX + dx * factor));
+      cursorY = Math.max(0, Math.min(dh - 1, cursorY + dy * factor));
+      applyTransform();
+      keepCursorInView();
+      sendMouseStateThrottled();
     }
 
-    stage.addEventListener("touchstart", (e) => {
-      if (connState !== "connected") return;
-      if (!isUiOverlayOpen()) {
-        e.preventDefault();
-      } else {
-        return;
-      }
+    function clickLeft(visualPt = null) {
+      if (!client || connState !== "connected") return;
+      mouseButtons.left = true;
+      sendMouseState();
+      const pt = visualPt || remoteToClient(cursorX, cursorY);
+      spawnRipple(pt.x, pt.y, false);
+      setTimeout(() => {
+        mouseButtons.left = false;
+        sendMouseState();
+      }, 42);
+    }
 
-      const touches = e.touches;
-      const now = Date.now();
-      if (touches.length === 1) {
-        const t = touches[0];
-        const isDoubleTap = (now - lastTapTime) < 280;
-        tState = {
-          count: 1,
-          startX: t.clientX, startY: t.clientY,
-          lastX: t.clientX, lastY: t.clientY,
-          moved: 0, startTime: now,
-          isDoubleTap,
-        };
-        if (inputMode === "touchpad" && isDoubleTap) {
-          dragLock = true;
-          mouseButtons.left = true;
-          sendMouseState();
-        } else if (inputMode === "direct") {
-          const pt = clientToRemote(t.clientX, t.clientY);
-          cursorX = pt.x;
-          cursorY = pt.y;
-          mouseButtons.left = true;
-          sendMouseState();
-        }
-      } else if (touches.length === 2) {
-        if (dragLock) {
-          dragLock = false;
-          mouseButtons.left = false;
-          sendMouseState();
-        }
-        const [t1, t2] = touches;
-        tState = {
-          count: 2,
-          startTime: now,
-          startDist: touchDist(t1, t2),
-          startZoom: zoom,
-          lastMidX: (t1.clientX + t2.clientX) / 2,
-          lastMidY: (t1.clientY + t2.clientY) / 2,
-          scrollAcc: 0,
-          pinched: false,
-          moved: 0,
-        };
-      }
-    }, { passive: false });
+    function clickRight(visualPt = null) {
+      if (!client || connState !== "connected") return;
+      haptic(18);
+      mouseButtons.right = true;
+      sendMouseState();
+      const pt = visualPt || remoteToClient(cursorX, cursorY);
+      spawnRipple(pt.x, pt.y, true);
+      setTimeout(() => {
+        mouseButtons.right = false;
+        sendMouseState();
+      }, 55);
+    }
 
-    stage.addEventListener("touchmove", (e) => {
-      if (!tState || connState !== "connected") return;
-      e.preventDefault();
-      const touches = e.touches;
-
-      if (tState.count === 1 && touches.length === 1) {
-        const t = touches[0];
-        const dx = t.clientX - tState.lastX;
-        const dy = t.clientY - tState.lastY;
-        tState.moved += Math.hypot(dx, dy);
-        tState.lastX = t.clientX;
-        tState.lastY = t.clientY;
-
-        if (inputMode === "touchpad") {
-          const speed = 1.45 / (fitScale * zoom);
-          cursorX = Math.max(0, Math.min(dw - 1, cursorX + dx * speed));
-          cursorY = Math.max(0, Math.min(dh - 1, cursorY + dy * speed));
-          applyTransform();
-          keepCursorInView();
-          sendMouseState();
-        } else {
-          const pt = clientToRemote(t.clientX, t.clientY);
-          cursorX = pt.x;
-          cursorY = pt.y;
-          sendMouseState();
-        }
-      } else if (tState.count === 2 && touches.length === 2) {
-        const [t1, t2] = touches;
-        const dist = touchDist(t1, t2);
-        const midX = (t1.clientX + t2.clientX) / 2;
-        const midY = (t1.clientY + t2.clientY) / 2;
-        const dmx = midX - tState.lastMidX;
-        const dmy = midY - tState.lastMidY;
-        tState.moved += Math.hypot(dmx, dmy);
-        tState.lastMidX = midX;
-        tState.lastMidY = midY;
-
-        const ratio = dist / (tState.startDist || 1);
-        if (Math.abs(ratio - 1) > 0.12 || tState.pinched) {
-          tState.pinched = true;
-          const prevZoom = zoom;
-          zoom = Math.max(1, Math.min(3.5, tState.startZoom * ratio));
-          if (zoom > 1.01) {
-            const factor = zoom / prevZoom;
-            panX = midX - (midX - panX) * factor + dmx;
-            panY = midY - (midY - panY) * factor + dmy;
-          }
-          applyTransform();
-        } else if (inputMode === "touchpad") {
-          // Two-finger vertical scroll
-          tState.scrollAcc += dmy;
-          if (Math.abs(tState.scrollAcc) >= 22) {
-            const up = tState.scrollAcc > 0;
-            sendMouseState(up, !up);
-            sendMouseState(false, false);
-            tState.scrollAcc = 0;
-          }
-        } else if (zoom > 1.01) {
-          panX += dmx;
-          panY += dmy;
-          applyTransform();
-        }
-      }
-    }, { passive: false });
-
-    stage.addEventListener("touchend", (e) => {
-      if (!tState || connState !== "connected") return;
-      const elapsed = Date.now() - tState.startTime;
-
-      if (tState.count === 1) {
-        if (dragLock) {
-          dragLock = false;
-          mouseButtons.left = false;
-          sendMouseState();
-        } else if (inputMode === "direct") {
-          mouseButtons.left = false;
-          sendMouseState();
-        } else if (tState.moved < 10 && elapsed < 260) {
-          // Single tap -> Left click
-          lastTapTime = Date.now();
-          mouseButtons.left = true;
-          sendMouseState();
+    function clickDouble(visualPt = null) {
+      if (!client || connState !== "connected") return;
+      const pt = visualPt || remoteToClient(cursorX, cursorY);
+      spawnRipple(pt.x, pt.y, false);
+      mouseButtons.left = true; sendMouseState();
+      setTimeout(() => {
+        mouseButtons.left = false; sendMouseState();
+        setTimeout(() => {
+          mouseButtons.left = true; sendMouseState();
           setTimeout(() => {
+            mouseButtons.left = false; sendMouseState();
+          }, 38);
+        }, 55);
+      }, 38);
+    }
+
+    // ========================================================
+    // Unified Mobile Touch State Machine (Stage + Trackpad)
+    // ========================================================
+    function attachTouchController(el, { isDedicatedTrackpad = false } = {}) {
+      let st = null;
+      let lastTapTs = 0;
+      let lpTimer = null;
+
+      function cancelLongPress() {
+        if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+        lpRing.style.display = "none";
+      }
+
+      function setDragLockVisual(on) {
+        dragBadge.classList.toggle("show", on);
+        vCursor.classList.toggle("dragging", on);
+      }
+
+      function touchDist(t1, t2) {
+        return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      }
+
+      el.addEventListener("touchstart", (e) => {
+        if (connState !== "connected" || isUiOverlayOpen()) return;
+        e.preventDefault();
+        if (isDedicatedTrackpad) e.stopPropagation();
+
+        // Use targetTouches on dedicated trackpad so holding Left Click button with other thumb works simultaneously!
+        const touches = isDedicatedTrackpad ? e.targetTouches : e.touches;
+        const now = Date.now();
+        const mode = isDedicatedTrackpad ? "touchpad" : inputMode;
+
+        if (touches.length === 1) {
+          const t = touches[0];
+          const isQuickSecondTap = (now - lastTapTs) < 280;
+          st = {
+            count: 1,
+            mode,
+            startX: t.clientX, startY: t.clientY,
+            lastX: t.clientX, lastY: t.clientY,
+            moved: 0, startTime: now,
+            isQuickSecondTap,
+            dragLocked: false,
+            directDragging: false,
+            panningZoomed: false,
+            longPressed: false,
+          };
+
+          // Start long-press right-click timer (440ms)
+          cancelLongPress();
+          const ringPt = mode === "direct" ? { x: t.clientX, y: t.clientY } : remoteToClient(cursorX, cursorY);
+          lpRing.style.left = `${ringPt.x}px`;
+          lpRing.style.top = `${ringPt.y}px`;
+          lpTimer = setTimeout(() => {
+            if (!st || st.count !== 1 || st.moved > 9 || st.dragLocked) return;
+            st.longPressed = true;
+            lpRing.style.display = "none";
+            if (mode === "direct") {
+              const pt = clientToRemote(st.startX, st.startY);
+              cursorX = pt.x; cursorY = pt.y;
+              sendMouseState();
+              clickRight({ x: st.startX, y: st.startY });
+            } else {
+              clickRight();
+            }
+          }, 440);
+          // Show subtle ring only after 140ms hold so normal taps never flash
+          setTimeout(() => {
+            if (lpTimer && st && st.count === 1 && st.moved <= 9) {
+              lpRing.style.display = "block";
+            }
+          }, 140);
+        } else if (touches.length === 2) {
+          cancelLongPress();
+          if (st && (st.dragLocked || st.directDragging)) {
             mouseButtons.left = false;
             sendMouseState();
-          }, 45);
+            setDragLockVisual(false);
+          }
+          const [t1, t2] = touches;
+          st = {
+            count: 2,
+            mode,
+            startTime: now,
+            startDist: touchDist(t1, t2),
+            startZoom: zoom,
+            lastMidX: (t1.clientX + t2.clientX) / 2,
+            lastMidY: (t1.clientY + t2.clientY) / 2,
+            scrollAcc: 0,
+            pinched: false,
+            moved: 0,
+          };
         }
-      } else if (tState.count === 2 && e.touches.length === 0) {
-        if (!tState.pinched && tState.moved < 14 && elapsed < 280) {
-          // Two-finger tap -> Right click
-          mouseButtons.right = true;
-          sendMouseState();
-          setTimeout(() => {
-            mouseButtons.right = false;
+      }, { passive: false });
+
+      el.addEventListener("touchmove", (e) => {
+        if (!st || connState !== "connected") return;
+        e.preventDefault();
+        if (isDedicatedTrackpad) e.stopPropagation();
+
+        const touches = isDedicatedTrackpad ? e.targetTouches : e.touches;
+
+        if (st.count === 1 && touches.length === 1) {
+          const t = touches[0];
+          const dx = t.clientX - st.lastX;
+          const dy = t.clientY - st.lastY;
+          st.moved += Math.hypot(dx, dy);
+          st.lastX = t.clientX;
+          st.lastY = t.clientY;
+
+          if (st.moved > 9) cancelLongPress();
+          if (st.longPressed) return;
+
+          if (st.mode === "touchpad") {
+            // Engage Drag-Lock ONLY when user tapped once and then started dragging within 280ms
+            if (st.isQuickSecondTap && !st.dragLocked && st.moved > 8) {
+              st.dragLocked = true;
+              mouseButtons.left = true;
+              sendMouseState();
+              setDragLockVisual(true);
+              haptic(12);
+            }
+            moveCursorByDelta(dx, dy);
+          } else {
+            // Direct touch mode: if zoomed in, 1-finger drag pans viewport smoothly; at 1x, drags mouse
+            if (zoom > 1.05) {
+              if (!st.panningZoomed && st.moved > 7) st.panningZoomed = true;
+              if (st.panningZoomed) {
+                panX += dx;
+                panY += dy;
+                applyTransform();
+              }
+            } else if (st.moved > 8) {
+              if (!st.directDragging) {
+                st.directDragging = true;
+                const startPt = clientToRemote(st.startX, st.startY);
+                cursorX = startPt.x; cursorY = startPt.y;
+                mouseButtons.left = true;
+                sendMouseState();
+              }
+              const pt = clientToRemote(t.clientX, t.clientY);
+              cursorX = pt.x; cursorY = pt.y;
+              sendMouseStateThrottled();
+            }
+          }
+        } else if (st.count === 2 && touches.length === 2) {
+          const [t1, t2] = touches;
+          const dist = touchDist(t1, t2);
+          const midX = (t1.clientX + t2.clientX) / 2;
+          const midY = (t1.clientY + t2.clientY) / 2;
+          const dmx = midX - st.lastMidX;
+          const dmy = midY - st.lastMidY;
+          st.moved += Math.hypot(dmx, dmy);
+          st.lastMidX = midX;
+          st.lastMidY = midY;
+
+          const ratio = dist / (st.startDist || 1);
+          const allowPinch = !isDedicatedTrackpad;
+          if (allowPinch && (Math.abs(ratio - 1) > 0.13 || st.pinched)) {
+            st.pinched = true;
+            const prevZoom = zoom;
+            zoom = Math.max(1, Math.min(4.0, st.startZoom * ratio));
+            if (zoom > 1.01) {
+              const factor = zoom / prevZoom;
+              panX = midX - (midX - panX) * factor + dmx;
+              panY = midY - (midY - panY) * factor + dmy;
+            }
+            applyTransform();
+          } else {
+            // Two-finger smooth scroll (natural scroll: swipe up -> scroll down)
+            st.scrollAcc += dmy;
+            if (Math.abs(st.scrollAcc) >= 18) {
+              const up = st.scrollAcc > 0;
+              sendMouseState(up, !up);
+              sendMouseState(false, false);
+              st.scrollAcc = 0;
+            }
+          }
+        }
+      }, { passive: false });
+
+      function endTouch(e) {
+        cancelLongPress();
+        if (!st || connState !== "connected") return;
+        const touches = isDedicatedTrackpad ? e.targetTouches : e.touches;
+        const elapsed = Date.now() - st.startTime;
+
+        if (st.count === 1) {
+          if (st.dragLocked) {
+            mouseButtons.left = false;
             sendMouseState();
-          }, 55);
+            setDragLockVisual(false);
+          } else if (st.directDragging) {
+            mouseButtons.left = false;
+            sendMouseState();
+          } else if (!st.longPressed && !st.panningZoomed && st.moved < 11 && elapsed < 290) {
+            if (st.mode === "direct") {
+              const pt = clientToRemote(st.startX, st.startY);
+              cursorX = pt.x; cursorY = pt.y;
+              sendMouseState();
+              clickLeft({ x: st.startX, y: st.startY });
+            } else {
+              lastTapTs = Date.now();
+              clickLeft();
+            }
+          }
+        } else if (st.count === 2 && touches.length === 0) {
+          if (!st.pinched && st.moved < 16 && elapsed < 290) {
+            if (st.mode === "direct") {
+              const pt = clientToRemote(st.lastMidX, st.lastMidY);
+              cursorX = pt.x; cursorY = pt.y;
+              sendMouseState();
+              clickRight({ x: st.lastMidX, y: st.lastMidY });
+            } else {
+              clickRight();
+            }
+          }
         }
+
+        if (touches.length === 0) st = null;
       }
 
-      if (e.touches.length === 0) tState = null;
+      el.addEventListener("touchend", endTouch);
+      el.addEventListener("touchcancel", endTouch);
+    }
+
+    attachTouchController(stage, { isDedicatedTrackpad: false });
+    attachTouchController(tpSurface, { isDedicatedTrackpad: true });
+
+    // Dedicated Scroll Rail on Portrait Trackpad
+    let railLastY = null;
+    let railAcc = 0;
+    tpScrollRail.addEventListener("touchstart", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (connState !== "connected") return;
+      railLastY = e.targetTouches[0].clientY;
+      railAcc = 0;
+      tpScrollRail.classList.add("scrolling");
+    }, { passive: false });
+    tpScrollRail.addEventListener("touchmove", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (railLastY === null || connState !== "connected") return;
+      const y = e.targetTouches[0].clientY;
+      const dy = y - railLastY;
+      railLastY = y;
+      railAcc += dy;
+      if (Math.abs(railAcc) >= 14) {
+        const up = railAcc > 0;
+        sendMouseState(up, !up);
+        sendMouseState(false, false);
+        railAcc = 0;
+      }
+    }, { passive: false });
+    function endRail() {
+      railLastY = null;
+      railAcc = 0;
+      tpScrollRail.classList.remove("scrolling");
+    }
+    tpScrollRail.addEventListener("touchend", endRail);
+    tpScrollRail.addEventListener("touchcancel", endRail);
+
+    // ========================================================
+    // Pinned Mobile Inline Keyboard & Chinese IME Dock
+    // ========================================================
+    let ignoringImeBlur = false;
+    let imeOpenedAt = 0;
+    let imeKbShrunk = false;
+    let baseVvHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+
+    function openImeDock() {
+      toggleSheet(false);
+      baseVvHeight = Math.max(baseVvHeight, window.visualViewport ? window.visualViewport.height : window.innerHeight);
+      imeDockOpen = true;
+      imeOpenedAt = Date.now();
+      imeKbShrunk = false;
+      imeDock.classList.add("open");
+      syncControlUI();
+      applyTransform();
+      setTimeout(() => {
+        try { imeInput.focus(); } catch {}
+        setTimeout(() => { applyTransform(); keepCursorInView(); }, 220);
+      }, 30);
+    }
+
+    function closeImeDock() {
+      if (!imeDockOpen) return;
+      imeDockOpen = false;
+      imeKbShrunk = false;
+      imeDock.classList.remove("open");
+      try { imeInput.blur(); } catch {}
+      clearLatchedMods();
+      syncControlUI();
+      applyTransform();
+    }
+
+    function clearLatchedMods() {
+      Object.keys(latchedMods).forEach((m) => { latchedMods[m] = false; });
+      document.querySelectorAll("[data-mod]").forEach((b) => b.classList.remove("latched"));
+    }
+
+    function getActiveModKeysyms() {
+      const list = [];
+      for (const m of ["ctrl", "alt", "shift", "super"]) {
+        if (latchedMods[m]) list.push(MOD_KEYSYMS[m]);
+      }
+      return list;
+    }
+
+    function submitImeInput(pressEnter = false) {
+      const val = imeInput.value;
+      if (!val) {
+        if (pressEnter) sendKeyCombo([...getActiveModKeysyms(), 0xff0d]);
+        clearLatchedMods();
+        return;
+      }
+      const mods = getActiveModKeysyms();
+      // If user latched Ctrl/Alt/Super and typed a single ASCII key (e.g. Ctrl + s), send as real shortcut!
+      if (mods.length > 0 && val.length === 1 && /^[\x20-\x7e]$/.test(val)) {
+        const ks = val.toLowerCase().codePointAt(0);
+        sendKeyCombo([...mods, ks]);
+        showToast(`⌨️ 已发送快捷键`);
+        clearLatchedMods();
+        imeInput.value = "";
+        return;
+      }
+      const wasComposing = imeComposing;
+      clearLatchedMods();
+      imeInput.value = "";
+      if (wasComposing) {
+        imeComposing = false;
+        ignoringImeBlur = true;
+        try {
+          imeInput.blur();
+          setTimeout(() => {
+            try { imeInput.focus(); } catch {}
+            setTimeout(() => { ignoringImeBlur = false; }, 120);
+          }, 35);
+        } catch {
+          ignoringImeBlur = false;
+        }
+      }
+      deliverText(val, { mode: textSendMode, pressEnter });
+    }
+
+    document.getElementById("ime-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (imeComposing) return;
+      submitImeInput(false);
+    });
+
+    // Track Chinese IME composition cleanly — NEVER clear or steal characters mid-pinyin!
+    imeInput.addEventListener("compositionstart", () => { imeComposing = true; });
+    imeInput.addEventListener("compositionend", () => { imeComposing = false; });
+
+    imeInput.addEventListener("keydown", (e) => {
+      if (imeComposing || e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (imeInput.value) {
+          submitImeInput(false);
+        } else {
+          sendKeyCombo([...getActiveModKeysyms(), 0xff0d]);
+          clearLatchedMods();
+        }
+      } else if (e.key === "Backspace" && !imeInput.value) {
+        e.preventDefault();
+        sendKeyCombo([...getActiveModKeysyms(), 0xff08]);
+        clearLatchedMods();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        sendKeyCombo([0xff1b]);
+      } else if (e.key === "Tab") {
+        e.preventDefault();
+        sendKeyCombo([...getActiveModKeysyms(), 0xff09]);
+        clearLatchedMods();
+      }
+    });
+
+    // Catch Android IME Backspace when input is empty (where keydown often fires keyCode 229)
+    imeInput.addEventListener("beforeinput", (e) => {
+      if (imeComposing) return;
+      if (e.inputType === "deleteContentBackward" && !imeInput.value) {
+        e.preventDefault();
+        sendKeyCombo([0xff08]);
+      }
+    });
+
+    // Prevent toolbar buttons from stealing focus & dismissing mobile keyboard,
+    // while still allowing horizontal scroll inside #ime-keys-row!
+    function bindNoBlurTap(el, fn, scrollable = false) {
+      let sx = 0, sy = 0, moved = false, touched = false;
+      el.addEventListener("touchstart", (e) => {
+        touched = true;
+        moved = false;
+        const t = e.touches[0];
+        if (t) { sx = t.clientX; sy = t.clientY; }
+        if (!scrollable) {
+          e.preventDefault();
+          fn(e);
+        }
+      }, { passive: scrollable });
+      if (scrollable) {
+        el.addEventListener("touchmove", (e) => {
+          const t = e.touches[0];
+          if (t && Math.hypot(t.clientX - sx, t.clientY - sy) > 10) moved = true;
+        }, { passive: true });
+        el.addEventListener("touchend", (e) => {
+          if (!moved) {
+            e.preventDefault();
+            fn(e);
+          }
+        }, { passive: false });
+      }
+      el.addEventListener("mousedown", (e) => {
+        if (touched) { touched = false; return; }
+        e.preventDefault();
+        fn(e);
+      });
+    }
+
+    // Auto-return to touch/trackpad mode when user dismisses system keyboard
+    imeInput.addEventListener("blur", () => {
+      if (!imeDockOpen || ignoringImeBlur) return;
+      if (Date.now() - imeOpenedAt < 350) return;
+      setTimeout(() => {
+        if (imeDockOpen && !ignoringImeBlur && document.activeElement !== imeInput) {
+          closeImeDock();
+        }
+      }, 150);
+    });
+
+    bindNoBlurTap(document.getElementById("ime-send"), () => submitImeInput(false));
+    bindNoBlurTap(document.getElementById("ime-send-enter"), () => submitImeInput(true));
+    bindNoBlurTap(imeModeChip, () => {
+      const idx = (TEXT_MODE_ORDER.indexOf(textSendMode) + 1) % TEXT_MODE_ORDER.length;
+      textSendMode = TEXT_MODE_ORDER[idx];
+      savePrefs();
+      syncControlUI();
+      const desc = textSendMode === "paste"
+        ? "粘贴模式 (Ctrl+V · 通用中文推荐)"
+        : textSendMode === "term"
+          ? "终端模式 (Ctrl+Shift+V · 终端专用)"
+          : "Unicode 直打模式 (不占剪贴板)";
+      showToast("发送方式：" + desc);
+    });
+    const btnCloseIme = document.getElementById("btn-close-ime");
+    btnCloseIme.addEventListener("touchend", (e) => { e.preventDefault(); closeImeDock(); }, { passive: false });
+    btnCloseIme.addEventListener("click", closeImeDock);
+
+    // Quick-key bar inside IME dock (sticky modifiers + instant keys)
+    const SINGLE_KEYS = {
+      win: 0xffeb, esc: 0xff1b, tab: 0xff09, bs: 0xff08, enter: 0xff0d,
+      del: 0xffff, f5: 0xffc2,
+      left: 0xff51, up: 0xff52, right: 0xff53, down: 0xff54,
+    };
+    const COMBOS = {
+      "ctrl+c": [0xffe3, 0x0063],
+      "ctrl+v": [0xffe3, 0x0076],
+      "ctrl+shift+v": [0xffe3, 0xffe1, 0x0056],
+      "ctrl+a": [0xffe3, 0x0061],
+      "ctrl+z": [0xffe3, 0x007a],
+      "ctrl+w": [0xffe3, 0x0077],
+      "alt+tab": [0xffe9, 0xff09],
+      "super": [0xffeb],
+      "esc": [0xff1b],
+      "tab": [0xff09],
+      "cad": [0xffe3, 0xffe9, 0xffff],
+      "left": [0xff51],
+      "up": [0xff52],
+      "right": [0xff53],
+      "down": [0xff54],
+    };
+
+    function triggerShortcutBtn(btn) {
+      if (!btn) return;
+      if (btn.dataset.mod) {
+        const mod = btn.dataset.mod;
+        latchedMods[mod] = !latchedMods[mod];
+        btn.classList.toggle("latched", latchedMods[mod]);
+        haptic(8);
+        return;
+      }
+      if (btn.dataset.key) {
+        const ks = SINGLE_KEYS[btn.dataset.key];
+        if (!ks) return;
+        const mods = getActiveModKeysyms();
+        sendKeyCombo([...mods, ks]);
+        clearLatchedMods();
+        haptic(8);
+        return;
+      }
+      if (btn.dataset.combo) {
+        const seq = COMBOS[btn.dataset.combo];
+        if (seq) sendKeyCombo(seq);
+        clearLatchedMods();
+        haptic(8);
+      }
+    }
+
+    // Reusable 1:1 horizontal swipe-scroll + momentum bar (works on 100% of mobile browsers!)
+    function attachHorizontalSwipeBar(rowEl, btnSelector) {
+      if (!rowEl) return;
+      let drag = null;
+      let inertiaRaf = null;
+      function stopInertia() {
+        if (inertiaRaf) { cancelAnimationFrame(inertiaRaf); inertiaRaf = null; }
+      }
+      function startInertia(vel) {
+        stopInertia();
+        let v = vel;
+        const step = () => {
+          if (Math.abs(v) < 0.4) { inertiaRaf = null; return; }
+          rowEl.scrollLeft -= v;
+          v *= 0.90;
+          inertiaRaf = requestAnimationFrame(step);
+        };
+        inertiaRaf = requestAnimationFrame(step);
+      }
+
+      rowEl.addEventListener("touchstart", (e) => {
+        if (e.touches.length !== 1) return;
+        e.preventDefault();
+        e.stopPropagation();
+        stopInertia();
+        const t = e.touches[0];
+        drag = {
+          startX: t.clientX,
+          lastX: t.clientX,
+          lastTs: performance.now(),
+          vel: 0,
+          startScroll: rowEl.scrollLeft,
+          maxMove: 0,
+          btn: e.target.closest(btnSelector),
+        };
+      }, { passive: false });
+
+      rowEl.addEventListener("touchmove", (e) => {
+        if (!drag || e.touches.length !== 1) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const t = e.touches[0];
+        const dx = t.clientX - drag.startX;
+        const stepDx = t.clientX - drag.lastX;
+        const now = performance.now();
+        const dt = Math.max(4, now - drag.lastTs);
+        drag.vel = (stepDx / dt) * 16;
+        drag.lastX = t.clientX;
+        drag.lastTs = now;
+        drag.maxMove = Math.max(drag.maxMove, Math.abs(dx));
+        rowEl.scrollLeft = drag.startScroll - dx;
+      }, { passive: false });
+
+      function endRowTouch(e) {
+        if (!drag) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const d = drag;
+        drag = null;
+        if (d.maxMove <= 8 && d.btn) {
+          triggerShortcutBtn(d.btn);
+        } else if (Math.abs(d.vel) > 1.2) {
+          startInertia(d.vel);
+        }
+      }
+      rowEl.addEventListener("touchend", endRowTouch, { passive: false });
+      rowEl.addEventListener("touchcancel", () => { drag = null; });
+
+      // Desktop mouse drag & wheel support
+      let mDrag = null;
+      rowEl.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        stopInertia();
+        mDrag = {
+          startX: e.clientX,
+          startScroll: rowEl.scrollLeft,
+          maxMove: 0,
+          btn: e.target.closest(btnSelector),
+        };
+      });
+      window.addEventListener("mousemove", (e) => {
+        if (!mDrag) return;
+        const dx = e.clientX - mDrag.startX;
+        mDrag.maxMove = Math.max(mDrag.maxMove, Math.abs(dx));
+        rowEl.scrollLeft = mDrag.startScroll - dx;
+      });
+      window.addEventListener("mouseup", () => {
+        if (!mDrag) return;
+        const d = mDrag;
+        mDrag = null;
+        if (d.maxMove <= 6 && d.btn) triggerShortcutBtn(d.btn);
+      });
+      rowEl.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        rowEl.scrollLeft += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY);
+      }, { passive: false });
+    }
+
+    attachHorizontalSwipeBar(document.getElementById("ime-keys-row"), ".ik-btn");
+    attachHorizontalSwipeBar(tpShortcuts, ".tp-sc-btn");
+
+    // ========================================================
+    // Mobile Bottom Quick Dock Actions
+    // ========================================================
+    document.getElementById("dock-kb").addEventListener("click", openImeDock);
+    dockModeBtn.addEventListener("click", () => {
+      inputMode = inputMode === "touchpad" ? "direct" : "touchpad";
+      savePrefs();
+      syncControlUI();
+      applyTransform();
+      showToast(inputMode === "touchpad" ? "🖱️ 已切至触控板模式" : "👆 已切至直接触屏模式");
+    });
+    dockZoomBtn.addEventListener("click", () => {
+      if (zoom < 1.3) zoom = 1.8;
+      else if (zoom < 2.3) zoom = 2.6;
+      else zoom = 1;
+      applyTransform();
+      keepCursorInView();
+      showToast(zoom === 1 ? "已恢复 1:1 全屏适配" : `已缩放至 ${zoom.toFixed(1)}x`);
+    });
+    document.getElementById("dock-more").addEventListener("click", () => toggleSheet(true));
+    document.getElementById("dock-min").addEventListener("click", () => {
+      dockCollapsed = true;
+      syncControlUI();
+      applyTransform();
+      showToast("工具栏已收起为悬浮球，点击可展开", 1800);
     });
 
     // ========================================================
@@ -1053,31 +2162,43 @@
       if (!fabDrag) return;
       const wasTap = fabDrag.moved <= 6;
       fabDrag = null;
-      if (wasTap) toggleSheet();
+      if (wasTap) {
+        if (isTouchDevice && dockCollapsed) {
+          dockCollapsed = false;
+          syncControlUI();
+          applyTransform();
+        } else {
+          toggleSheet();
+        }
+      }
     });
 
     function toggleSheet(force) {
       const open = force !== undefined ? force : !ctrlSheet.classList.contains("open");
       ctrlSheet.classList.toggle("open", open);
       ctrlBackdrop.classList.toggle("open", open);
-      updateLocalCursorVisibility();
+      syncControlUI();
     }
     ctrlBackdrop.addEventListener("click", () => toggleSheet(false));
     document.getElementById("btn-close-sheet").addEventListener("click", () => toggleSheet(false));
 
-    // Control actions
-    document.getElementById("mode-touchpad").addEventListener("click", () => {
-      inputMode = "touchpad";
+    // Drawer control actions (streamlined — no redundant dock/shortcut duplicates)
+    document.querySelectorAll("[data-sens]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        sensitivity = btn.dataset.sens;
+        savePrefs();
+        syncControlUI();
+        showToast("触控板灵敏度：" + btn.textContent);
+      });
+    });
+    document.getElementById("btn-toggle-tp")?.addEventListener("click", () => {
+      showPortraitTrackpad = !showPortraitTrackpad;
       savePrefs();
       syncControlUI();
-      showToast("已切换：🖱️ 触控板模式");
+      applyTransform();
+      showToast(showPortraitTrackpad ? "已开启竖屏底部触控板" : "已隐藏竖屏底部触控板");
     });
-    document.getElementById("mode-direct").addEventListener("click", () => {
-      inputMode = "direct";
-      savePrefs();
-      syncControlUI();
-      showToast("已切换：👆 直接触屏模式");
-    });
+
     document.getElementById("q-high").addEventListener("click", () => {
       qualityEl.value = "high";
       savePrefs();
@@ -1092,25 +2213,12 @@
       toggleSheet(false);
       connectNow();
     });
-    document.getElementById("btn-zoom-in").addEventListener("click", () => {
-      zoom = Math.min(3.5, +(zoom + 0.5).toFixed(1));
-      applyTransform();
-      keepCursorInView();
-      showToast(`缩放 ${Math.round(zoom * 100)}%`);
-    });
-    document.getElementById("btn-zoom-reset").addEventListener("click", () => {
-      zoom = 1;
-      applyTransform();
-      showToast("已恢复 1:1 全屏适配");
-    });
-    document.getElementById("btn-fit").addEventListener("click", () => {
+    document.getElementById("q-lite").addEventListener("click", () => {
+      qualityEl.value = "lite";
+      savePrefs();
+      syncControlUI();
       toggleSheet(false);
-      if (!client || connState !== "connected") return;
-      const { w, h } = getTargetResolution();
-      client.sendSize(w, h);
-      zoom = 1;
-      setTimeout(applyTransform, 300);
-      showToast(`已适配分辨率 ${w}×${h}`);
+      connectNow();
     });
     document.getElementById("btn-fs").addEventListener("click", () => {
       toggleSheet(false);
@@ -1118,13 +2226,10 @@
       else document.exitFullscreen?.();
     });
 
-    // Keyboard & Text sender
-    document.getElementById("btn-kb").addEventListener("click", () => {
-      toggleSheet(false);
-      mobileKb.focus();
-    });
+    // Long Text modal
     document.getElementById("btn-send-text").addEventListener("click", () => {
       toggleSheet(false);
+      closeImeDock();
       textModal.classList.remove("hidden");
       setTimeout(() => textSendBox.focus(), 80);
     });
@@ -1132,16 +2237,23 @@
     document.getElementById("btn-do-send-paste").addEventListener("click", () => {
       const txt = textSendBox.value;
       if (!txt) return;
-      sendClipboardText(txt, true);
       textSendBox.value = "";
       textModal.classList.add("hidden");
+      deliverText(txt, { mode: "paste", pressEnter: false });
+    });
+    document.getElementById("btn-do-send-term").addEventListener("click", () => {
+      const txt = textSendBox.value;
+      if (!txt) return;
+      textSendBox.value = "";
+      textModal.classList.add("hidden");
+      deliverText(txt, { mode: "term", pressEnter: false });
     });
     document.getElementById("btn-do-send-only").addEventListener("click", () => {
       const txt = textSendBox.value;
       if (!txt) return;
-      sendClipboardText(txt, false);
       textSendBox.value = "";
       textModal.classList.add("hidden");
+      sendClipboardText(txt, "none", false);
     });
     document.getElementById("btn-copy-remote").addEventListener("click", async () => {
       if (!remoteClipText) {
@@ -1156,22 +2268,8 @@
       }
     });
 
-    // Shortcut combos
-    const COMBOS = {
-      "ctrl+c": [0xffe3, 0x0063],
-      "ctrl+v": [0xffe3, 0x0076],
-      "ctrl+z": [0xffe3, 0x007a],
-      "alt+tab": [0xffe9, 0xff09],
-      "super": [0xffeb],
-      "esc": [0xff1b],
-      "tab": [0xff09],
-      "cad": [0xffe3, 0xffe9, 0xffff],
-      "left": [0xff51],
-      "up": [0xff52],
-      "right": [0xff53],
-      "down": [0xff54],
-    };
-    document.querySelectorAll("[data-combo]").forEach((btn) => {
+    // Drawer shortcut combos
+    document.querySelectorAll("#ctrl-sheet [data-combo]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const seq = COMBOS[btn.dataset.combo];
         if (seq) sendKeyCombo(seq);
@@ -1210,32 +2308,42 @@
     btnConnect.addEventListener("click", () => connectNow());
     passEl.addEventListener("keydown", (e) => { if (e.key === "Enter") connectNow(); });
 
-    // Mobile hidden keyboard bridge
-    mobileKb.addEventListener("input", () => {
-      if (!client || connState !== "connected") return;
-      const val = mobileKb.value;
-      // If ASCII -> key events; if CJK/non-ASCII -> clipboard + Ctrl+V!
-      if (/^[\x20-\x7e]+$/.test(val)) {
-        for (const ch of val) {
-          const code = ch.codePointAt(0);
-          client.sendKeyEvent(1, code);
-          client.sendKeyEvent(0, code);
+    // Viewport & Orientation handling (NEVER call client.sendSize on mobile soft keyboard popup!)
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", () => {
+        const curH = window.visualViewport.height;
+        if (!imeDockOpen) {
+          baseVvHeight = Math.max(baseVvHeight, curH);
+        } else {
+          if (curH < baseVvHeight - 120) {
+            imeKbShrunk = true;
+          } else if (imeKbShrunk && curH >= baseVvHeight - 60 && !ignoringImeBlur) {
+            // System soft keyboard was dismissed -> automatically return to touch/trackpad mode!
+            closeImeDock();
+            return;
+          }
         }
-      } else if (val) {
-        sendClipboardText(val, true);
-      }
-      mobileKb.value = "";
-    });
-    mobileKb.addEventListener("keydown", (e) => {
-      if (!client || connState !== "connected") return;
-      if (e.key === "Backspace") { e.preventDefault(); sendKeyCombo([0xff08]); }
-      else if (e.key === "Enter") { e.preventDefault(); sendKeyCombo([0xff0d]); }
-      else if (e.key === "Tab") { e.preventDefault(); sendKeyCombo([0xff09]); }
-    });
+        applyTransform();
+        if (imeDockOpen) keepCursorInView();
+      });
+      window.visualViewport.addEventListener("scroll", () => {
+        updateImeDockPosition();
+      });
+    }
 
-    // Resize & Auto-reconnect on app foreground return
     window.addEventListener("resize", () => {
       applyTransform();
+      // On touch devices, ignore keyboard-induced height changes; only auto-sync resolution on desktop resize
+      if (isTouchDevice) {
+        if (Math.abs(window.innerWidth - lastOrientationW) > 120) {
+          lastOrientationW = window.innerWidth;
+          baseVvHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+          imeKbShrunk = false;
+          syncControlUI();
+          applyTransform();
+        }
+        return;
+      }
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
         if (!client || connState !== "connected") return;
@@ -1243,6 +2351,7 @@
         client.sendSize(w, h);
       }, 500);
     });
+
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && !manualDisconnect && connState !== "connected" && connState !== "connecting") {
         if (userEl.value.trim() && passEl.value) {
