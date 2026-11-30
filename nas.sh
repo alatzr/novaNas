@@ -27,6 +27,10 @@ start_novanas() {
     nohup node "$HOME/ncm-api/start.js" >"$HOME/ncm-api/ncm.log" 2>&1 </dev/null &
     echo "[OK] NetEase Music API started on port 3000"
   fi
+  if [ -f "$HOME/drama-api/start.js" ] && ! pgrep -f "drama-api/[s]tart.js" >/dev/null 2>&1; then
+    nohup node "$HOME/drama-api/start.js" >"$HOME/drama-api/drama.log" 2>&1 </dev/null &
+    echo "[OK] Short Drama API started on port 3001"
+  fi
 }
 
 stop_novanas() {
@@ -139,6 +143,32 @@ stop_cloudflared() {
   fi
 }
 
+
+start_mihomo() {
+  if [ ! -x "$HOME/mihomo/mihomo" ] || [ ! -f "$HOME/mihomo/config.yaml" ]; then
+    echo "[INFO] Mihomo binary or config not found"
+    return
+  fi
+  if ! pgrep -x mihomo >/dev/null 2>&1; then
+    nohup "$HOME/mihomo/mihomo" -d "$HOME/mihomo" >"$HOME/mihomo.log" 2>&1 </dev/null &
+    echo "[OK] Mihomo proxy started on port 7890"
+  else
+    echo "[INFO] Mihomo proxy already running on port 7890"
+  fi
+}
+
+stop_mihomo() {
+  if pkill -x mihomo 2>/dev/null; then
+    for _ in 1 2 3 4 5 6; do
+      pgrep -x mihomo >/dev/null 2>&1 || break
+      sleep 0.4
+    done
+    echo "[OK] Mihomo proxy stopped"
+  else
+    echo "[INFO] Mihomo proxy not running"
+  fi
+}
+
 start_all() {
   command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock 2>/dev/null || true
   start_sshd
@@ -147,9 +177,11 @@ start_all() {
   start_qbittorrent
   start_minidlna ""
   start_cloudflared
+  start_mihomo
 }
 
 stop_all() {
+  stop_mihomo
   stop_cloudflared
   stop_minidlna
   stop_qbittorrent
@@ -165,6 +197,7 @@ status_all() {
   pgrep -af "/usr/bin/[q]bittorrent-nox" || echo "qbittorrent: stopped"
   pgrep -af "/usr/sbin/[m]inidlnad" || echo "minidlna: stopped"
   pgrep -a cloudflared || echo "cloudflared: stopped"
+  pgrep -a mihomo || echo "mihomo: stopped"
   pgrep -a sshd || echo "sshd: stopped"
 }
 
@@ -197,6 +230,13 @@ case "$1" in
           stop) stop_minidlna ;;
           restart) stop_minidlna; sleep 1; start_minidlna "" ;;
           rescan) stop_minidlna; sleep 1; start_minidlna "-R" ;;
+        esac
+        ;;
+      mihomo)
+        case "$ACT" in
+          start) start_mihomo ;;
+          stop) stop_mihomo ;;
+          restart) stop_mihomo; sleep 0.6; start_mihomo ;;
         esac
         ;;
       cloudflared)

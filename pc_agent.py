@@ -15,13 +15,17 @@ import secrets
 import shutil
 import socket
 import subprocess
+import threading
 import time
+import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = os.environ.get("PC_AGENT_HOST", "0.0.0.0")
 PORT = int(os.environ.get("PC_AGENT_PORT", "9876"))
 STATE_DIR = os.path.expanduser("~/.local/share/novanas-agent")
 TOKEN_FILE = os.path.join(STATE_DIR, "token")
+NAS_URL_FILE = os.path.join(STATE_DIR, "nas_url")
 
 
 def ensure_token() -> str:
@@ -255,15 +259,21 @@ class AgentHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "剪贴板内容不能为空"}, 400)
                 return
             try:
+                raw = txt.encode("utf-8")
                 if shutil.which("wl-copy"):
-                    proc = subprocess.Popen(["wl-copy"], stdin=subprocess.PIPE)
-                    proc.communicate(txt.encode("utf-8"), timeout=5)
+                    # Write both CLIPBOARD and PRIMARY in parallel so Shift+Insert works in both terminals & GUI apps
+                    p1 = subprocess.Popen(["wl-copy"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    p2 = subprocess.Popen(["wl-copy", "--primary"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    p1.communicate(raw, timeout=5)
+                    p2.communicate(raw, timeout=5)
                 elif shutil.which("xclip"):
-                    proc = subprocess.Popen(["xclip", "-selection", "clipboard"], stdin=subprocess.PIPE)
-                    proc.communicate(txt.encode("utf-8"), timeout=5)
+                    p1 = subprocess.Popen(["xclip", "-selection", "clipboard"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    p2 = subprocess.Popen(["xclip", "-selection", "primary"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    p1.communicate(raw, timeout=5)
+                    p2.communicate(raw, timeout=5)
                 else:
                     raise RuntimeError("未找到 wl-copy 或 xclip")
-                self._send_json({"ok": True, "message": "已写入电脑剪贴板"})
+                self._send_json({"ok": True, "message": "已写入电脑剪贴板与主选区"})
             except Exception as e:
                 self._send_json({"error": str(e)}, 500)
             return
@@ -297,7 +307,99 @@ class AgentHandler(BaseHTTPRequestHandler):
         self._send_json({"error": "Not Found"}, 404)
 
 
+def _read_nas_urls() -> list[str]:
+    raw = os.environ.get("PC_AGENT_NAS_URL", "").strip()
+    if not raw and os.path.isfile(NAS_URL_FILE):
+        try:
+            raw = open(NAS_URL_FILE, "r", encoding="utf-8").read().strip()
+        except OSError:
+            raw = ""
+    urls = [u.strip().rstrip("/") for u in re.split(r"[\s,;]+", raw) if u.strip()]
+    return urls
+
+
+def _detect_local_ip_for(nas_url: str) -> str:
+    try:
+        parsed = urllib.parse.urlparse(nas_url)
+        h = parsed.hostname
+        if not h:
+            return ""
+        p = parsed.port or (443 if parsed.scheme == "https" else 80)
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect((h, p))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return ""
+
+
+def _post_nas_checkin(nas_url: str, local_ip: str, mac: str) -> bool:
+    url = f"{nas_url}/api/pc/checkin"
+    payload = json.dumps({"ip": local_ip, "mac": mac, "port": PORT}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={"X-Agent-Token": AGENT_TOKEN, "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=4) as r:
+        data = json.loads(r.read().decode("utf-8", "ignore"))
+        return bool(data.get("ok"))
+
+
+def _nas_checkin_loop():
+    """Push PC's current LAN IP to phone NAS on startup, IP change, wake-from-suspend, and periodically."""
+    last_ip = ""
+    last_ok_mono = 0.0
+    last_wall = time.time()
+    last_mono = time.monotonic()
+    startup_retries = 0
+
+    while True:
+        now_wall = time.time()
+        now_mono = time.monotonic()
+        # Detect system suspend/resume via wall-clock vs monotonic-clock jump
+        woke_from_suspend = (now_wall - last_wall) - (now_mono - last_mono) > 15.0
+        last_wall, last_mono = now_wall, now_mono
+
+        urls = _read_nas_urls()
+        if not urls:
+            time.sleep(20)
+            continue
+        cur_ip = _detect_local_ip_for(urls[0])
+        need_push = (
+            last_ok_mono == 0.0
+            or woke_from_suspend
+            or (cur_ip and cur_ip != last_ip)
+            or (now_mono - last_ok_mono >= 300.0)
+        )
+
+        ok = False
+        if need_push:
+            mac = read_primary_mac()
+            for u in urls:
+                ip_for_u = _detect_local_ip_for(u) or cur_ip
+                try:
+                    if _post_nas_checkin(u, ip_for_u, mac):
+                        last_ip = ip_for_u
+                        last_ok_mono = time.monotonic()
+                        startup_retries = 0
+                        ok = True
+                        break
+                except Exception:
+                    pass
+
+        if need_push and not ok and last_ok_mono == 0.0 and startup_retries < 4:
+            startup_retries += 1
+            time.sleep(5)
+        else:
+            time.sleep(20)
+
+
 def main():
+    t = threading.Thread(target=_nas_checkin_loop, daemon=True)
+    t.start()
     srv = ThreadingHTTPServer((HOST, PORT), AgentHandler)
     print(f"[NovaNAS PC Agent] Listening on http://{HOST}:{PORT}", flush=True)
     srv.serve_forever()

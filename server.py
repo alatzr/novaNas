@@ -22,6 +22,8 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlencode, urljoin, urlparse
 
+import archive_tools
+
 HOST = os.environ.get("NOVANAS_HOST", "0.0.0.0")
 PORT = int(os.environ.get("NOVANAS_PORT", "8888"))
 _DEFAULT_ROOT = "/sdcard/NAS" if os.path.isdir("/sdcard") else os.path.expanduser("~/NovaNAS_Data")
@@ -156,17 +158,107 @@ def verify_media_token(rel_path: str, token: str) -> bool:
     return hmac.compare_digest(token, make_media_token(rel_path, exp_ts))
 
 
-def safe_nas_path(rel_path: str) -> str:
+def detect_external_sd():
+    """Auto-detect mounted Android external SD card under /storage/<UUID>."""
+    try:
+        nas_dev = os.stat(NAS_ROOT).st_dev
+    except OSError:
+        nas_dev = None
+    storage_base = "/storage"
+    if not os.path.isdir(storage_base):
+        return None
+    try:
+        names = sorted(os.listdir(storage_base))
+    except OSError:
+        return None
+    for name in names:
+        if name in ("emulated", "self") or name.startswith("."):
+            continue
+        mp = os.path.join(storage_base, name)
+        if not os.path.isdir(mp):
+            continue
+        try:
+            st_dir = os.stat(mp)
+            if nas_dev is not None and st_dir.st_dev == nas_dev:
+                continue
+            stv = os.statvfs(mp)
+            total = stv.f_blocks * stv.f_frsize
+            if total <= 0:
+                continue
+            free = stv.f_bavail * stv.f_frsize
+            used = max(0, total - free)
+            pct = round((used / total) * 100.0, 1)
+        except OSError:
+            continue
+
+        # Prefer Termux writable external app dir if initialized via termux-setup-storage
+        candidates = [
+            os.path.expanduser("~/storage/external-1"),
+            os.path.join(mp, "Android", "data", "com.termux", "files"),
+            mp,
+        ]
+        root_path = mp
+        writable = False
+        for cand in candidates:
+            if not cand or not os.path.isdir(cand):
+                continue
+            real_c = os.path.realpath(cand)
+            if not (real_c == os.path.realpath(mp) or real_c.startswith(os.path.realpath(mp) + os.sep)):
+                continue
+            if os.access(real_c, os.W_OK | os.X_OK):
+                root_path = real_c
+                writable = True
+                break
+        if not writable:
+            root_path = os.path.realpath(mp)
+        return {
+            "mounted": True,
+            "name": name,
+            "mount_path": mp,
+            "root_path": root_path,
+            "writable": writable,
+            "total": total,
+            "used": used,
+            "free": free,
+            "percent": pct,
+        }
+    return None
+
+
+def safe_nas_path(rel_path: str, *, allow_root: bool = True) -> str:
     rel = unquote(rel_path or "/").replace("\\", "/")
     norm = posixpath.normpath("/" + rel).lstrip("/")
+    if norm == "SDCard" or norm.startswith("SDCard/"):
+        sd = detect_external_sd()
+        if not sd:
+            raise ValueError("未检测到外置 SD 卡")
+        sd_root = os.path.realpath(sd["root_path"])
+        sub = norm[len("SDCard"):].lstrip("/")
+        full = os.path.realpath(os.path.join(sd_root, sub)) if sub else sd_root
+        if full != sd_root and not full.startswith(sd_root + os.sep):
+            raise ValueError("Invalid SDCard path")
+        if not allow_root and full == sd_root:
+            raise ValueError("根目录受保护")
+        return full
     full = os.path.realpath(os.path.join(NAS_ROOT, norm))
+    if not allow_root and full == os.path.realpath(NAS_ROOT):
+        raise ValueError("根目录受保护")
     if full != NAS_ROOT and not full.startswith(NAS_ROOT + os.sep):
         raise ValueError("Invalid path")
     return full
 
 
 def to_rel_path(full_path: str) -> str:
-    rel = os.path.relpath(full_path, NAS_ROOT)
+    real_p = os.path.realpath(full_path)
+    sd = detect_external_sd()
+    if sd:
+        sd_root = os.path.realpath(sd["root_path"])
+        if real_p == sd_root:
+            return "/SDCard"
+        if real_p.startswith(sd_root + os.sep):
+            sub = os.path.relpath(real_p, sd_root).replace(os.sep, "/")
+            return "/SDCard/" + sub
+    rel = os.path.relpath(real_p, NAS_ROOT)
     if rel == ".":
         return "/"
     return "/" + rel.replace(os.sep, "/")
@@ -189,6 +281,9 @@ def unique_dest_path(dest_dir: str, name: str) -> str:
 
 def list_all_dirs():
     dirs_out = ["/"]
+    sd = detect_external_sd()
+    if sd:
+        dirs_out.append("/SDCard")
     for root, dirs, _ in os.walk(NAS_ROOT):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         for d in dirs:
@@ -275,15 +370,31 @@ def read_memory():
 
 
 def read_disk():
+    internal = {"total": 0, "used": 0, "free": 0, "percent": 0.0}
     try:
         st = os.statvfs(NAS_ROOT)
         total = st.f_blocks * st.f_frsize
         free = st.f_bavail * st.f_frsize
         used = max(0, total - free)
         pct = round((used / total) * 100.0, 1) if total else 0.0
-        return {"total": total, "used": used, "free": free, "percent": pct}
+        internal = {"total": total, "used": used, "free": free, "percent": pct}
     except Exception:
-        return {"total": 0, "used": 0, "free": 0, "percent": 0.0}
+        pass
+    sd = detect_external_sd()
+    if sd:
+        comb_total = internal["total"] + sd["total"]
+        comb_free = internal["free"] + sd["free"]
+        comb_used = internal["used"] + sd["used"]
+        comb_pct = round((comb_used / comb_total) * 100.0, 1) if comb_total else 0.0
+        return {
+            "total": comb_total,
+            "used": comb_used,
+            "free": comb_free,
+            "percent": comb_pct,
+            "internal": internal,
+            "external": sd,
+        }
+    return {**internal, "internal": internal, "external": None}
 
 
 def read_net_speed():
@@ -417,45 +528,50 @@ def search_nas_files(query: str, limit: int = 100):
         return []
     results = []
     exp_ts = int(time.time()) + 86400
-    for root, dirs, files in os.walk(NAS_ROOT):
-        dirs[:] = [d for d in dirs if not d.startswith(".")]
-        for d in dirs:
-            if q in d.lower():
-                full = os.path.join(root, d)
+    roots = [NAS_ROOT]
+    sd = detect_external_sd()
+    if sd and os.path.isdir(sd["root_path"]):
+        roots.append(sd["root_path"])
+    for base_root in roots:
+        for root, dirs, files in os.walk(base_root):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for d in dirs:
+                if q in d.lower():
+                    full = os.path.join(root, d)
+                    try:
+                        st = os.stat(full)
+                    except OSError:
+                        continue
+                    results.append({
+                        "name": d,
+                        "path": to_rel_path(full),
+                        "is_dir": True,
+                        "category": "dir",
+                        "size": 0,
+                        "mtime": int(st.st_mtime),
+                    })
+                    if len(results) >= limit:
+                        return results
+            for fn in files:
+                if fn.startswith(".") or q not in fn.lower():
+                    continue
+                full = os.path.join(root, fn)
                 try:
                     st = os.stat(full)
                 except OSError:
                     continue
+                rel = to_rel_path(full)
                 results.append({
-                    "name": d,
-                    "path": to_rel_path(full),
-                    "is_dir": True,
-                    "category": "dir",
-                    "size": 0,
+                    "name": fn,
+                    "path": rel,
+                    "is_dir": False,
+                    "category": file_category(fn, False),
+                    "size": st.st_size,
                     "mtime": int(st.st_mtime),
+                    "token": make_media_token(rel, exp_ts),
                 })
                 if len(results) >= limit:
                     return results
-        for fn in files:
-            if fn.startswith(".") or q not in fn.lower():
-                continue
-            full = os.path.join(root, fn)
-            try:
-                st = os.stat(full)
-            except OSError:
-                continue
-            rel = to_rel_path(full)
-            results.append({
-                "name": fn,
-                "path": rel,
-                "is_dir": False,
-                "category": file_category(fn, False),
-                "size": st.st_size,
-                "mtime": int(st.st_mtime),
-                "token": make_media_token(rel, exp_ts),
-            })
-            if len(results) >= limit:
-                return results
     return results
 
 
@@ -771,6 +887,41 @@ def scan_media():
                     "ext": ext.lstrip("."),
                     "token": make_media_token(rel, exp_ts),
                 })
+
+    # 3. Also scan videos & photos on external SD card (excluding Comics/Games folders)
+    sd = detect_external_sd()
+    if sd and os.path.isdir(sd["root_path"]):
+        sd_root = os.path.realpath(sd["root_path"])
+        skip_sd_dirs = {"comics", "games", "android"}
+        for root, dirs, files in os.walk(sd_root):
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d.lower() not in skip_sd_dirs]
+            sub_rel = os.path.relpath(root, sd_root)
+            folder = "SDCard" if sub_rel == "." else "SDCard/" + sub_rel.replace(os.sep, "/")
+            for fn in files:
+                if fn.startswith("."):
+                    continue
+                ext = os.path.splitext(fn)[1].lower()
+                if ext not in VIDEO_EXTS and ext not in IMAGE_EXTS:
+                    continue
+                full = os.path.join(root, fn)
+                try:
+                    st = os.stat(full)
+                except OSError:
+                    continue
+                rel = to_rel_path(full)
+                entry_obj = {
+                    "name": fn,
+                    "path": rel,
+                    "folder": folder,
+                    "size": st.st_size,
+                    "mtime": int(st.st_mtime),
+                    "ext": ext.lstrip("."),
+                    "token": make_media_token(rel, exp_ts),
+                }
+                if ext in VIDEO_EXTS:
+                    videos.append(entry_obj)
+                else:
+                    photos.append(entry_obj)
 
     videos.sort(key=lambda x: x["mtime"], reverse=True)
     photos.sort(key=lambda x: x["mtime"], reverse=True)
@@ -2804,7 +2955,7 @@ def _execute_ai_tool(name: str, args: dict) -> str:
         if name == "get_nas_status":
             info = {
                 "ip": get_lan_ip(),
-                "wan_url": CONFIG.get("wan_url", "https://gdynas.top"),
+                "wan_url": CONFIG.get("wan_url", ""),
                 "cpu_percent": read_cpu_percent(),
                 "memory": read_memory(),
                 "disk": read_disk(),
@@ -3095,7 +3246,7 @@ def get_nano_agent():
         def _get_nas_status():
             return {
                 "ip": get_lan_ip(),
-                "wan_url": CONFIG.get("wan_url", "https://gdynas.top"),
+                "wan_url": CONFIG.get("wan_url", ""),
                 "cpu_percent": read_cpu_percent(),
                 "memory": read_memory(),
                 "disk": read_disk(),
@@ -3214,6 +3365,8 @@ class NovaNASHandler(BaseHTTPRequestHandler):
         else:
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
         self.end_headers()
+        if self.command == "HEAD":
+            return
         self.wfile.write(data)
 
     def _serve_raw_file(self, rel_path: str, force_download: bool, token: str):
@@ -3231,8 +3384,10 @@ class NovaNASHandler(BaseHTTPRequestHandler):
 
         file_size = os.path.getsize(full)
         ctype, _ = mimetypes.guess_type(full)
-        if not ctype:
-            ext = os.path.splitext(full)[1].lower()
+        ext = os.path.splitext(full)[1].lower()
+        if ext == ".pdf":
+            ctype = "application/pdf"
+        elif not ctype:
             if ext == ".mkv":
                 ctype = "video/x-matroska"
             elif ext == ".mp4":
@@ -3276,12 +3431,245 @@ class NovaNASHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(length))
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+        fname = quote(os.path.basename(full))
         if force_download:
-            fname = quote(os.path.basename(full))
             self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{fname}")
+        elif ext == ".pdf":
+            self.send_header("Content-Disposition", f"inline; filename*=UTF-8''{fname}")
         self.end_headers()
 
-        if length == 0:
+        if self.command == "HEAD" or length == 0:
+            return
+        try:
+            with open(full, "rb") as f:
+                f.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = f.read(min(262144, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    _AI_ARTIFACT_SECRET_FILES = {
+        "config.json", "ai_config.json", "pc_agent_config.json", "mihomo_meta.json",
+        "pica_config.json", "vault_data.json", "ncm_cookie.txt", "ai_mcp.json", ".env",
+    }
+
+    def _resolve_ai_artifact(self, raw_path: str) -> str:
+        p = unquote(str(raw_path or "")).strip()
+        if not p:
+            raise ValueError("路径为空")
+        if p.startswith("file://"):
+            p = p[7:]
+        # Strip accidental line/col anchors like #L10 or :12
+        p = re.sub(r"#L\d+(?:-L?\d+)?$", "", p)
+        p = p.replace("\\", "/")
+
+        candidates = []
+        if p.startswith("~"):
+            candidates.append(os.path.expanduser(p))
+        elif p.startswith("/"):
+            candidates.append(p)
+            # Also try as NAS virtual path (e.g. /Files/a.svg, /Notes/b.md, /SDCard/c.png)
+            try:
+                candidates.append(safe_nas_path(p))
+            except Exception:
+                pass
+        else:
+            candidates.append(os.path.join(BASE_DIR, p))
+            try:
+                candidates.append(safe_nas_path("/" + p))
+            except Exception:
+                pass
+
+        allowed_roots = [os.path.realpath(NAS_ROOT), os.path.realpath(BASE_DIR)]
+        sd = detect_external_sd()
+        if sd and sd.get("root_path"):
+            allowed_roots.append(os.path.realpath(sd["root_path"]))
+        if os.path.isdir("/tmp"):
+            allowed_roots.append(os.path.realpath("/tmp"))
+
+        chosen = ""
+        for cand in candidates:
+            real_c = os.path.realpath(cand)
+            if os.path.isfile(real_c):
+                chosen = real_c
+                break
+        if not chosen:
+            # Return the first valid-root candidate so caller gets clean 404
+            raise FileNotFoundError("文件不存在或已被移动")
+
+        if not any(chosen == r or chosen.startswith(r + os.sep) for r in allowed_roots):
+            raise PermissionError("禁止访问该路径")
+        if os.path.dirname(chosen) == os.path.realpath(BASE_DIR) and os.path.basename(chosen) in self._AI_ARTIFACT_SECRET_FILES:
+            raise PermissionError("禁止预览敏感配置文件")
+        return chosen
+
+    @staticmethod
+    def _classify_artifact_kind(full_path: str) -> str:
+        ext = os.path.splitext(full_path)[1].lower()
+        if ext == ".svg":
+            return "svg"
+        if ext in (".html", ".htm"):
+            return "html"
+        if ext in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".ico", ".avif"):
+            return "image"
+        if ext in (".md", ".markdown"):
+            return "markdown"
+        if ext == ".pdf":
+            return "pdf"
+        if ext in (".mp4", ".webm", ".mov", ".mkv", ".m4v"):
+            return "video"
+        if ext in (".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac"):
+            return "audio"
+        if ext in (
+            ".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".css", ".scss", ".less",
+            ".json", ".jsonl", ".yaml", ".yml", ".toml", ".xml", ".sh", ".bash", ".zsh",
+            ".txt", ".log", ".csv", ".tsv", ".ini", ".conf", ".cfg", ".sql", ".go", ".rs",
+            ".c", ".cpp", ".h", ".hpp", ".java", ".kt", ".vue", ".svelte", ".dockerfile",
+        ):
+            return "code"
+        try:
+            if os.path.getsize(full_path) <= 131072:
+                with open(full_path, "rb") as f:
+                    sample = f.read(4096)
+                if b"\x00" not in sample:
+                    sample.decode("utf-8")
+                    return "code"
+        except Exception:
+            pass
+        return "other"
+
+    def _serve_ai_artifact(self, raw_path: str, mode: str = "meta"):
+        if not self._is_authenticated():
+            self._send_json({"error": "Unauthorized"}, 401)
+            return
+        try:
+            full = self._resolve_ai_artifact(raw_path)
+        except FileNotFoundError as e:
+            if mode == "meta":
+                self._send_json({"ok": False, "exists": False, "error": str(e)}, 404)
+            else:
+                self.send_error(404, str(e))
+            return
+        except (ValueError, PermissionError) as e:
+            if mode == "meta":
+                self._send_json({"ok": False, "error": str(e)}, 403)
+            else:
+                self.send_error(403, str(e))
+            return
+
+        ext = os.path.splitext(full)[1].lower()
+        name = os.path.basename(full)
+        st = os.stat(full)
+        kind = self._classify_artifact_kind(full)
+
+        # Compute NAS virtual path if inside NAS_ROOT or external SDCard
+        nas_rel = ""
+        nas_dir = ""
+        real_nas = os.path.realpath(NAS_ROOT)
+        sd = detect_external_sd()
+        sd_root = os.path.realpath(sd["root_path"]) if (sd and sd.get("root_path")) else ""
+        if full.startswith(real_nas + os.sep) or (sd_root and full.startswith(sd_root + os.sep)):
+            nas_rel = to_rel_path(full)
+            nas_dir = posixpath.dirname(nas_rel) or "/"
+
+        if mode == "meta":
+            display_path = nas_rel or full
+            real_base = os.path.realpath(BASE_DIR)
+            if not nas_rel and full.startswith(real_base + os.sep):
+                display_path = "~/novanas/" + os.path.relpath(full, real_base).replace(os.sep, "/")
+            enc = quote(raw_path, safe="")
+            content = ""
+            truncated = False
+            if kind in ("svg", "html", "markdown", "code"):
+                try:
+                    max_bytes = 262144
+                    with open(full, "rb") as f:
+                        raw_b = f.read(max_bytes + 1)
+                    if len(raw_b) > max_bytes:
+                        raw_b = raw_b[:max_bytes]
+                        truncated = True
+                    content = raw_b.decode("utf-8", errors="replace")
+                except Exception:
+                    content = ""
+            self._send_json({
+                "ok": True,
+                "exists": True,
+                "name": name,
+                "ext": ext,
+                "kind": kind,
+                "size": st.st_size,
+                "mtime": int(st.st_mtime),
+                "display_path": display_path,
+                "nas_rel": nas_rel,
+                "nas_dir": nas_dir,
+                "can_edit": bool(nas_rel and kind in ("svg", "html", "markdown", "code")),
+                "raw_url": f"/api/ai/artifact?path={enc}&mode=raw&t={int(st.st_mtime)}",
+                "download_url": f"/api/ai/artifact?path={enc}&mode=download",
+                "content": content,
+                "truncated": truncated,
+            })
+            return
+
+        # Raw / Download streaming with Range support
+        file_size = st.st_size
+        ctype, _ = mimetypes.guess_type(full)
+        if ext == ".svg":
+            ctype = "image/svg+xml; charset=utf-8"
+        elif ext in (".html", ".htm"):
+            ctype = "text/html; charset=utf-8"
+        elif ext == ".pdf":
+            ctype = "application/pdf"
+        elif kind in ("markdown", "code"):
+            ctype = "text/plain; charset=utf-8"
+        elif not ctype:
+            ctype = "application/octet-stream"
+
+        range_hdr = self.headers.get("Range")
+        start = 0
+        end = file_size - 1
+        status = 200
+        if range_hdr and range_hdr.startswith("bytes="):
+            try:
+                spec = range_hdr.split("=", 1)[1].split(",")[0].strip()
+                s_str, e_str = spec.split("-", 1)
+                if s_str:
+                    start = int(s_str)
+                    end = int(e_str) if e_str else file_size - 1
+                else:
+                    suffix = int(e_str)
+                    start = max(0, file_size - suffix)
+                    end = file_size - 1
+                if start >= file_size or start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{file_size}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                end = min(end, file_size - 1)
+                status = 206
+            except Exception:
+                start, end, status = 0, file_size - 1, 200
+
+        length = max(0, end - start + 1) if file_size > 0 else 0
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Length", str(length))
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+        fname = quote(name)
+        if mode == "download":
+            self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{fname}")
+        else:
+            self.send_header("Content-Disposition", f"inline; filename*=UTF-8''{fname}")
+        self.end_headers()
+        if self.command == "HEAD" or length == 0:
             return
         try:
             with open(full, "rb") as f:
@@ -3403,7 +3791,14 @@ class NovaNASHandler(BaseHTTPRequestHandler):
 
         up = None
         try:
-            up = socket.create_connection((host, port), timeout=8)
+            try:
+                up = socket.create_connection((host, port), timeout=5)
+            except OSError:
+                new_host = life_tools._discover_pc_ip(BASE_DIR, cfg, failed_host=host)
+                if not new_host:
+                    raise
+                host = new_host
+                up = socket.create_connection((host, port), timeout=5)
             up.settimeout(None)
             try:
                 up.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -3449,6 +3844,9 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 except Exception:
                     pass
 
+    def do_HEAD(self):
+        self.do_GET()
+
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
@@ -3462,7 +3860,7 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                     "authenticated": self._is_authenticated(),
                     "default_password_changed": CONFIG.get("default_password_changed", False),
                     "lan_url": f"http://{get_lan_ip()}:{PORT}",
-                    "wan_url": CONFIG.get("wan_url", "https://gdynas.top"),
+                    "wan_url": CONFIG.get("wan_url", ""),
                     "fast_wan_url": CONFIG.get("fast_wan_url", ""),
                     "via_wan": bool(via_cf or via_proxy),
                     "via_fast_wan": bool(via_proxy and not via_cf),
@@ -3802,7 +4200,20 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                         item["token"] = make_media_token(entry_rel, exp_ts)
                     items.append(item)
                 items.sort(key=lambda x: (not x["is_dir"], x["name"].lower()))
-                self._send_json({"path": to_rel_path(full), "items": items})
+                cur_rel = to_rel_path(full)
+                sd_info = detect_external_sd()
+                if cur_rel == "/" and sd_info and not any(x["name"] == "SDCard" for x in items):
+                    items.insert(0, {
+                        "name": "SDCard",
+                        "path": "/SDCard",
+                        "is_dir": True,
+                        "category": "folder",
+                        "size": 0,
+                        "mtime": int(time.time()),
+                        "is_sd": True,
+                        "writable": bool(sd_info.get("writable")),
+                    })
+                self._send_json({"path": cur_rel, "items": items, "external_sd": sd_info})
                 return
 
             if path == "/api/files/dirs":
@@ -3831,15 +4242,270 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                     self._send_json({"error": str(e)}, 400)
                 return
 
+            if path == "/api/anime/home":
+                import anime_hub
+                px = (load_pica_config().get("proxy") or "").strip()
+                src = qs.get("source", ["modu"])[0]
+                page = int(qs.get("page", ["1"])[0] or 1)
+                latest = {"items": [], "page": 1, "pagecount": 1}
+                try:
+                    latest = anime_hub.get_latest_anime(BASE_DIR, source_key=src, page=page, proxy_url=px)
+                except Exception as e:
+                    latest["error"] = str(e)
+                self._send_json({
+                    "sources": anime_hub.list_sources(BASE_DIR),
+                    "userdata": anime_hub.load_userdata(BASE_DIR),
+                    "config": anime_hub.load_anime_config(BASE_DIR),
+                    "latest": latest,
+                })
+                return
+
+            if path == "/api/anime/trending":
+                import anime_hub
+                px = (load_pica_config().get("proxy") or "").strip()
+                try:
+                    self._send_json({"items": anime_hub.get_bgm_trending(limit=24, offset=0, proxy_url=px)})
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
+                return
+
+            if path == "/api/anime/browse":
+                import anime_hub
+                px = (load_pica_config().get("proxy") or "").strip()
+                tag = qs.get("tag", [""])[0]
+                sort = qs.get("sort", ["rank"])[0]
+                page = int(qs.get("page", ["1"])[0] or 1)
+                try:
+                    self._send_json(anime_hub.get_bgm_browse(tag=tag, sort=sort, page=page, proxy_url=px))
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
+                return
+
+            if path == "/api/anime/subject":
+                import anime_hub
+                px = (load_pica_config().get("proxy") or "").strip()
+                sid = int(qs.get("id", ["0"])[0] or 0)
+                try:
+                    self._send_json(anime_hub.get_bgm_subject(sid, proxy_url=px))
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
+                return
+
+            if path == "/api/anime/shop":
+                import anime_hub
+                px = (load_pica_config().get("proxy") or "").strip()
+                force = qs.get("refresh", ["0"])[0] == "1"
+                try:
+                    self._send_json({"rules": anime_hub.get_kazumi_shop(BASE_DIR, proxy_url=px, force=force)})
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
+                return
+
+            if path == "/api/anime/resolve":
+                import anime_hub
+                px = (load_pica_config().get("proxy") or "").strip()
+                page_u = qs.get("url", [""])[0]
+                try:
+                    self._send_json(anime_hub.resolve_episode_url(page_u, proxy_url=px))
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
+                return
+
+            if path == "/api/anime/danmaku":
+                import anime_hub
+                px = (load_pica_config().get("proxy") or "").strip()
+                title = qs.get("title", [""])[0]
+                ep = int(qs.get("ep", ["1"])[0] or 1)
+                try:
+                    self._send_json(anime_hub.get_danmaku(BASE_DIR, title, ep_num=ep, proxy_url=px))
+                except Exception as e:
+                    self._send_json({"source": "加载失败", "count": 0, "comments": [], "error": str(e)})
+                return
+
+            if path == "/api/anime/calendar":
+                import anime_hub
+                px = (load_pica_config().get("proxy") or "").strip()
+                try:
+                    self._send_json({"days": anime_hub.get_bgm_calendar(proxy_url=px)})
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
+                return
+
+            if path == "/api/anime/latest":
+                import anime_hub
+                px = (load_pica_config().get("proxy") or "").strip()
+                src = qs.get("source", ["modu"])[0]
+                page = int(qs.get("page", ["1"])[0] or 1)
+                try:
+                    self._send_json(anime_hub.get_latest_anime(BASE_DIR, source_key=src, page=page, proxy_url=px))
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
+                return
+
+            if path == "/api/anime/search":
+                import anime_hub
+                px = (load_pica_config().get("proxy") or "").strip()
+                kw = qs.get("q", [""])[0]
+                src = qs.get("source", ["all"])[0]
+                try:
+                    self._send_json(anime_hub.search_anime(BASE_DIR, kw, source_key=src, proxy_url=px))
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
+                return
+
+            if path == "/api/anime/detail":
+                import anime_hub
+                px = (load_pica_config().get("proxy") or "").strip()
+                src = qs.get("source", [""])[0]
+                vid = qs.get("id", [""])[0]
+                try:
+                    self._send_json(anime_hub.get_anime_detail(BASE_DIR, src, vid, proxy_url=px))
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
+                return
+
+            if path == "/api/anime/img":
+                target_url = qs.get("url", [""])[0]
+                parsed_t = urlparse(target_url)
+                if parsed_t.scheme not in ("http", "https"):
+                    self.send_error(400)
+                    return
+                px = (load_pica_config().get("proxy") or "").strip()
+                ctx = ssl._create_unverified_context()
+                modes = ([px, ""] if px else [""])
+                data = None
+                ctype = "image/jpeg"
+                for mpx in modes:
+                    try:
+                        h = [urllib.request.ProxyHandler({"http": mpx, "https": mpx}) if mpx else urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx)]
+                        req = urllib.request.Request(target_url, headers={"User-Agent": "Mozilla/5.0", "Referer": f"{parsed_t.scheme}://{parsed_t.netloc}/"})
+                        with urllib.request.build_opener(*h).open(req, timeout=8) as r:
+                            ctype = r.headers.get("Content-Type", "image/jpeg")
+                            data = r.read(4 * 1024 * 1024)
+                            break
+                    except Exception:
+                        continue
+                if not data:
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(data)
+                return
+
+            if path == "/api/anime/stream":
+                target_url = qs.get("url", [""])[0]
+                parsed_t = urlparse(target_url)
+                if parsed_t.scheme not in ("http", "https"):
+                    self.send_error(400)
+                    return
+                px = (load_pica_config().get("proxy") or "").strip()
+                ctx = ssl._create_unverified_context()
+                # Prefer direct for fast media streaming; fallback to Mihomo proxy if blocked
+                modes = (["", px] if px else [""])
+                resp = None
+                range_hdr = self.headers.get("Range")
+                for mpx in modes:
+                    try:
+                        h = [urllib.request.ProxyHandler({"http": mpx, "https": mpx}) if mpx else urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx)]
+                        hdrs = {
+                            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
+                            "Accept": "*/*",
+                            "Referer": f"{parsed_t.scheme}://{parsed_t.netloc}/",
+                        }
+                        if range_hdr:
+                            hdrs["Range"] = range_hdr
+                        req = urllib.request.Request(target_url, headers=hdrs)
+                        resp = urllib.request.build_opener(*h).open(req, timeout=14)
+                        break
+                    except Exception:
+                        resp = None
+                        continue
+                if resp is None:
+                    self.send_error(502, "Anime stream fetch failed")
+                    return
+                try:
+                    final_url = resp.geturl() or target_url
+                    ctype = resp.headers.get("Content-Type", "application/octet-stream")
+                    is_m3u8 = (".m3u8" in final_url.lower()) or ("mpegurl" in ctype.lower())
+                    if is_m3u8:
+                        raw_text = resp.read(2 * 1024 * 1024).decode("utf-8", errors="ignore")
+                        out_lines = []
+                        for line in raw_text.splitlines():
+                            s = line.strip()
+                            if not s:
+                                out_lines.append("")
+                            elif s.startswith("#"):
+                                def _rep(m):
+                                    abs_u = urljoin(final_url, m.group(1))
+                                    return f'URI="/api/anime/stream?url={quote(abs_u, safe="")}"'
+                                out_lines.append(re.sub(r'URI="([^"]+)"', _rep, s))
+                            else:
+                                abs_u = urljoin(final_url, s)
+                                out_lines.append(f"/api/anime/stream?url={quote(abs_u, safe='')}")
+                        body_bytes = ("\n".join(out_lines) + "\n").encode("utf-8")
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8")
+                        self.send_header("Content-Length", str(len(body_bytes)))
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        if self.command != "HEAD":
+                            self.wfile.write(body_bytes)
+                    else:
+                        status_code = getattr(resp, "status", 200) or 200
+                        self.send_response(status_code)
+                        self.send_header("Content-Type", ctype)
+                        self.send_header("Accept-Ranges", "bytes")
+                        clen = resp.headers.get("Content-Length")
+                        if clen:
+                            self.send_header("Content-Length", clen)
+                        crange = resp.headers.get("Content-Range")
+                        if crange:
+                            self.send_header("Content-Range", crange)
+                        self.send_header("Cache-Control", "public, max-age=3600")
+                        self.end_headers()
+                        if self.command != "HEAD":
+                            while True:
+                                chunk = resp.read(131072)
+                                if not chunk:
+                                    break
+                                self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                finally:
+                    try:
+                        resp.close()
+                    except Exception:
+                        pass
+                return
+
             if path == "/api/games/list":
                 import fun_features
-                self._send_json({"games": fun_features.scan_games(NAS_ROOT)})
+                force = qs.get("refresh", ["0"])[0] == "1"
+                meta = fun_features.load_games_meta(NAS_ROOT)
+                self._send_json({
+                    "games": fun_features.scan_games(NAS_ROOT, force_refresh=force),
+                    "settings": meta.get("settings", {}),
+                    "ejs_cache": fun_features.get_ejs_cache_stats(NAS_ROOT),
+                    "cores": fun_features.CORE_LABELS,
+                })
+                return
+
+            if path == "/api/games/saves":
+                import fun_features
+                gid = qs.get("id", [""])[0]
+                self._send_json({"saves": fun_features.list_game_saves(NAS_ROOT, gid)})
                 return
 
             if path == "/api/games/save":
                 import fun_features
                 gid = qs.get("id", [""])[0]
-                sp = fun_features.get_game_save_path(NAS_ROOT, gid)
+                slot = qs.get("slot", ["1"])[0]
+                sp = fun_features.get_game_save_path(NAS_ROOT, gid, slot, for_read=True)
                 if not os.path.isfile(sp):
                     self.send_error(404)
                     return
@@ -3851,6 +4517,52 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(raw)
+                return
+
+            if path == "/api/games/save_thumb":
+                import fun_features
+                gid = qs.get("id", [""])[0]
+                slot = qs.get("slot", ["1"])[0]
+                tp = fun_features.get_game_save_thumb_path(NAS_ROOT, gid, slot)
+                if not os.path.isfile(tp):
+                    self.send_error(404)
+                    return
+                with open(tp, "rb") as f:
+                    raw = f.read()
+                ctype = "image/webp" if (raw[:4] == b"RIFF" and raw[8:12] == b"WEBP") else ("image/png" if raw[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg")
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "public, max-age=60")
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+
+            if path.startswith("/api/games/ejs/"):
+                import fun_features
+                rel_asset = unquote(path[len("/api/games/ejs/"):])
+                try:
+                    proxy_url = (load_pica_config().get("proxy") or "").strip()
+                    fp, ctype, hit = fun_features.fetch_ejs_asset(NAS_ROOT, rel_asset, proxy_url=proxy_url)
+                    fsize = os.path.getsize(fp)
+                    self.send_response(200)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Length", str(fsize))
+                    self.send_header("Cache-Control", "public, max-age=2592000")
+                    self.send_header("X-EJS-Cache", "HIT" if hit else "MISS")
+                    self.end_headers()
+                    if self.command == "HEAD":
+                        return
+                    with open(fp, "rb") as f:
+                        while True:
+                            chunk = f.read(131072)
+                            if not chunk:
+                                break
+                            self.wfile.write(chunk)
+                except ValueError as e:
+                    self._send_json({"error": str(e)}, 400)
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
                 return
 
             if path == "/api/wol/devices":
@@ -3899,6 +4611,69 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(csv_txt)))
                 self.end_headers()
                 self.wfile.write(csv_txt)
+                return
+
+            if path == "/api/fitness/dashboard":
+                import fitness_manager
+                d = qs.get("date", [""])[0]
+                res = fitness_manager.get_dashboard(BASE_DIR, d)
+                # Report whether fitness cron reminders are currently enabled
+                crons = get_nano_agent().list_crons()
+                res["reminders"] = {
+                    "daily_check": any(c.get("name") == "健身饮食晚间提醒" and c.get("enabled") for c in crons),
+                    "weekly_review": any(c.get("name") == "健身与饮食每周复盘" and c.get("enabled") for c in crons),
+                }
+                self._send_json(res)
+                return
+
+            if path == "/api/fitness/export":
+                import fitness_manager
+                csv_txt = fitness_manager.export_csv(BASE_DIR).encode("utf-8")
+                fname = f"novanas_fitness_{fitness_manager.today_str()}.csv"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", f"attachment; filename=\"{fname}\"")
+                self.send_header("Content-Length", str(len(csv_txt)))
+                self.end_headers()
+                self.wfile.write(csv_txt)
+                return
+
+            if path == "/api/imgstudio/caps":
+                import image_studio
+                self._send_json(image_studio.get_capabilities())
+                return
+
+            if path == "/api/imgstudio/file":
+                import image_studio
+                iid = qs.get("id", [""])[0]
+                thumb = qs.get("thumb", ["0"])[0] in ("1", "true", "yes")
+                download = qs.get("download", ["0"])[0] in ("1", "true", "yes")
+                try:
+                    fpath, mime, fname = image_studio.resolve_file_for_serving(BASE_DIR, iid, thumb=thumb)
+                    fsize = os.path.getsize(fpath)
+                    self.send_response(200)
+                    self.send_header("Content-Type", mime)
+                    self.send_header("Content-Length", str(fsize))
+                    self.send_header("Cache-Control", "private, max-age=3600")
+                    if download:
+                        safe_ascii = re.sub(r"[^\x20-\x7e]", "_", fname).replace('"', "_") or "image"
+                        self.send_header(
+                            "Content-Disposition",
+                            f"attachment; filename=\"{safe_ascii}\"; filename*=UTF-8''{quote(fname)}",
+                        )
+                    self.end_headers()
+                    with open(fpath, "rb") as f:
+                        while True:
+                            chunk = f.read(256 * 1024)
+                            if not chunk:
+                                break
+                            self.wfile.write(chunk)
+                except FileNotFoundError as e:
+                    self._send_json({"error": str(e)}, 404)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 400)
                 return
 
             if path == "/api/hot":
@@ -4043,7 +4818,11 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 wp_dir = os.path.join(STATIC_DIR, "wallpapers")
                 os.makedirs(wp_dir, exist_ok=True)
                 wp_cfg_path = os.path.join(BASE_DIR, "wallpaper_config.json")
-                wp_cfg = load_json_file(wp_cfg_path, {"mode": "random", "fixed": ""})
+                wp_cfg = load_json_file(wp_cfg_path, {"mode": "random", "fixed": "", "interval": 30})
+                try:
+                    interval_sec = max(5, min(86400, int(wp_cfg.get("interval", 30) or 30)))
+                except (TypeError, ValueError):
+                    interval_sec = 30
                 lst = []
                 list_file = os.path.join(wp_dir, "list.json")
                 if os.path.isfile(list_file):
@@ -4064,6 +4843,7 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                     "list": lst,
                     "mode": wp_cfg.get("mode", "random"),
                     "fixed": wp_cfg.get("fixed", ""),
+                    "interval": interval_sec,
                 })
                 return
 
@@ -4103,6 +4883,273 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                         pass
                 return
 
+            if path == "/api/drama/status":
+                import drama_client
+                self._send_json(drama_client.get_status())
+                return
+
+            if path == "/api/drama/browse":
+                import drama_client
+                try:
+                    self._send_json(drama_client.browse(
+                        source=qs.get("source", ["hongguo"])[0],
+                        category=qs.get("category", ["hot-drama"])[0],
+                        genre=qs.get("genre", [""])[0],
+                        page=int(qs.get("page", ["1"])[0] or "1"),
+                        refresh=qs.get("refresh", ["0"])[0] == "1",
+                    ))
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
+                return
+
+            if path == "/api/drama/search":
+                import drama_client
+                try:
+                    self._send_json(drama_client.search(
+                        keyword=qs.get("q", [""])[0],
+                        source=qs.get("source", ["all"])[0],
+                        page=int(qs.get("page", ["1"])[0] or "1"),
+                    ))
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
+                return
+
+            if path == "/api/drama/series":
+                import drama_client
+                try:
+                    self._send_json(drama_client.get_series(qs.get("id", [""])[0]))
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
+                return
+
+            if path == "/api/drama/playinfo":
+                import drama_client
+                try:
+                    self._send_json(drama_client.get_playinfo(
+                        vid=qs.get("vid", [""])[0],
+                        sid=qs.get("sid", [""])[0],
+                        quality=qs.get("quality", ["auto"])[0],
+                        fresh=qs.get("fresh", ["0"])[0] == "1",
+                    ))
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
+                return
+
+            if path == "/api/drama/prefetch":
+                import drama_client
+                self._send_json(drama_client.prefetch(
+                    vid=qs.get("vid", [""])[0],
+                    sid=qs.get("sid", [""])[0],
+                    quality=qs.get("quality", ["auto"])[0],
+                ))
+                return
+
+            if path == "/api/drama/comments":
+                import drama_client
+                self._send_json(drama_client.get_comments(
+                    vid=qs.get("vid", [""])[0],
+                    sid=qs.get("sid", [""])[0],
+                ))
+                return
+
+            if path == "/api/drama/danmaku":
+                import drama_client
+                self._send_json(drama_client.get_danmaku(
+                    vid=qs.get("vid", [""])[0],
+                    sid=qs.get("sid", [""])[0],
+                ))
+                return
+
+            if path == "/api/drama/library":
+                import drama_client
+                self._send_json(drama_client.get_library(BASE_DIR))
+                return
+
+            if path in ("/api/drama/stream", "/api/drama/compat"):
+                import drama_client
+                vid = qs.get("vid", [""])[0]
+                sid = qs.get("sid", [""])[0]
+                quality = qs.get("quality", ["auto"])[0]
+                try:
+                    params = {"vid": vid, "sid": sid, "quality": quality}
+                    if "part" in qs:
+                        params["part"] = qs["part"][0]
+                    endpoint = path.rsplit("/", 1)[1]
+                    up_url = f"{drama_client.DRAMA_API_BASE}/{endpoint}?{urlencode(params)}"
+                    hdrs = {}
+                    rng = self.headers.get("Range")
+                    if rng:
+                        hdrs["Range"] = rng
+                    req = urllib.request.Request(up_url, headers=hdrs, method="GET")
+                    with urllib.request.urlopen(req, timeout=60) as upstream:
+                        self.send_response(upstream.status)
+                        self.send_header("Content-Type", upstream.headers.get("Content-Type") or "video/mp4")
+                        for hname in ("Content-Length", "Content-Range", "Accept-Ranges", "Cache-Control"):
+                            hv = upstream.headers.get(hname)
+                            if hv:
+                                self.send_header(hname, hv)
+                        if endpoint == "stream" and not upstream.headers.get("Accept-Ranges"):
+                            self.send_header("Accept-Ranges", "bytes")
+                        if upstream.headers.get("Content-Length") is None:
+                            self.send_header("Connection", "close")
+                            self.close_connection = True
+                        self.end_headers()
+                        while True:
+                            chunk = upstream.read(131072)
+                            if not chunk:
+                                break
+                            self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                except urllib.error.HTTPError as e:
+                    raw = e.read().decode("utf-8", "ignore")
+                    try:
+                        self._send_json(json.loads(raw), e.code)
+                    except Exception:
+                        self._send_json({"error": raw[:200] or f"HTTP {e.code}"}, e.code)
+                except Exception as e:
+                    try:
+                        self._send_json({"error": str(e)}, 502)
+                    except Exception:
+                        pass
+                return
+
+            if path == "/api/sources/list":
+                import drama_client
+                try:
+                    self._send_json(drama_client.sources_list(qs.get("extended", ["1"])[0] != "0"))
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
+                return
+
+            if path == "/api/sources/categories":
+                import drama_client
+                try:
+                    self._send_json(drama_client.sources_categories(qs.get("source", [""])[0]))
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
+                return
+
+            if path == "/api/sources/catalog":
+                import drama_client
+                try:
+                    self._send_json(drama_client.sources_catalog(
+                        source=qs.get("source", [""])[0],
+                        category=qs.get("category", [""])[0],
+                        page=int(qs.get("page", ["1"])[0] or "1"),
+                    ))
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
+                return
+
+            if path == "/api/sources/search":
+                import drama_client
+                try:
+                    self._send_json(drama_client.sources_search(
+                        source=qs.get("source", [""])[0],
+                        keyword=qs.get("q", [""])[0],
+                        page=int(qs.get("page", ["1"])[0] or "1"),
+                    ))
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
+                return
+
+            if path == "/api/sources/detail":
+                import drama_client
+                try:
+                    self._send_json(drama_client.sources_detail(
+                        source=qs.get("source", [""])[0],
+                        source_id=qs.get("id", [""])[0],
+                    ))
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 502)
+                return
+
+            if path == "/api/sources/img":
+                import drama_client
+                target = qs.get("url", [""])[0].strip()
+                ref = qs.get("referer", [""])[0].strip()
+                px = (load_pica_config().get("proxy") or "http://127.0.0.1:7890").strip()
+                hdrs = {
+                    "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36",
+                    "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+                }
+                if ref:
+                    hdrs["Referer"] = ref
+                try:
+                    with drama_client.open_upstream_with_fallback(target, hdrs, proxy_url=px, timeout=12) as up:
+                        data = up.read(4 * 1024 * 1024)
+                        ct = up.headers.get("Content-Type") or "image/jpeg"
+                        self.send_response(200)
+                        self.send_header("Content-Type", ct)
+                        self.send_header("Content-Length", str(len(data)))
+                        self.send_header("Cache-Control", "public, max-age=86400")
+                        self.end_headers()
+                        self.wfile.write(data)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                except Exception:
+                    self.send_response(404)
+                    self.end_headers()
+                return
+
+            if path == "/api/sources/stream":
+                import drama_client
+                target = qs.get("url", [""])[0].strip()
+                ref = qs.get("referer", [""])[0].strip()
+                ua = qs.get("ua", [""])[0].strip() or "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36"
+                ck = qs.get("cookie", [""])[0].strip()
+                px = (load_pica_config().get("proxy") or "http://127.0.0.1:7890").strip()
+                hdrs = {"User-Agent": ua, "Accept": "*/*"}
+                if ref:
+                    hdrs["Referer"] = ref
+                if ck:
+                    hdrs["Cookie"] = ck
+                rng = self.headers.get("Range")
+                if rng:
+                    hdrs["Range"] = rng
+                try:
+                    with drama_client.open_upstream_with_fallback(target, hdrs, proxy_url=px, timeout=22) as up:
+                        ct = (up.headers.get("Content-Type") or "").lower()
+                        final_url = up.geturl() or target
+                        is_m3u8 = (
+                            ".m3u8" in final_url.lower()
+                            or "mpegurl" in ct
+                            or "vnd.apple" in ct
+                        )
+                        if is_m3u8:
+                            raw = up.read(2 * 1024 * 1024).decode("utf-8", "ignore")
+                            rewritten = drama_client.rewrite_m3u8_for_sources(raw, final_url, referer=ref, ua=ua, cookie=ck).encode("utf-8")
+                            self.send_response(200)
+                            self.send_header("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8")
+                            self.send_header("Content-Length", str(len(rewritten)))
+                            self.send_header("Cache-Control", "no-store")
+                            self.end_headers()
+                            self.wfile.write(rewritten)
+                        else:
+                            self.send_response(up.status)
+                            self.send_header("Content-Type", up.headers.get("Content-Type") or "application/octet-stream")
+                            for hname in ("Content-Length", "Content-Range", "Accept-Ranges"):
+                                hv = up.headers.get(hname)
+                                if hv:
+                                    self.send_header(hname, hv)
+                            if not up.headers.get("Accept-Ranges"):
+                                self.send_header("Accept-Ranges", "bytes")
+                            self.end_headers()
+                            while True:
+                                chunk = up.read(131072)
+                                if not chunk:
+                                    break
+                                self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                except Exception as e:
+                    try:
+                        self._send_json({"error": str(e)}, 502)
+                    except Exception:
+                        pass
+                return
+
             if path == "/api/ai/config":
                 self._send_json(get_nano_agent().get_public_config())
                 return
@@ -4115,7 +5162,7 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/ai/sessions":
-                sessions = load_json_file(AI_HISTORY_PATH, [])
+                sessions = [s for s in load_json_file(AI_HISTORY_PATH, []) if s.get("id") != "bills_quick_session"]
                 self._send_json({"sessions": sessions})
                 return
 
@@ -4129,6 +5176,57 @@ class NovaNASHandler(BaseHTTPRequestHandler):
 
             if path == "/api/ai/cron":
                 self._send_json({"crons": get_nano_agent().list_crons()})
+                return
+
+            if path == "/api/ai/mcp":
+                self._send_json({"servers": get_nano_agent().list_mcp_servers()})
+                return
+
+            if path == "/api/ai/inbox":
+                ag = get_nano_agent()
+                items = ag.list_inbox()
+                unread = sum(1 for x in items if not x.get("read"))
+                self._send_json({"items": items, "unread": unread, "runs": ag.list_recent_runs()})
+                return
+
+            if path == "/api/ai/artifact":
+                raw_p = qs.get("path", [""])[0]
+                mode = qs.get("mode", ["meta"])[0]
+                self._serve_ai_artifact(raw_p, mode)
+                return
+
+            if path == "/api/ai/run/status":
+                ag = get_nano_agent()
+                rid = qs.get("run_id", [""])[0]
+                sid = qs.get("session_id", [""])[0]
+                run = ag.get_run(rid) if rid else (ag.get_active_run(sid) if sid else None)
+                self._send_json({"active": run.summary() if run else None})
+                return
+
+            if path == "/api/ai/run/stream":
+                ag = get_nano_agent()
+                rid = qs.get("run_id", [""])[0]
+                sid = qs.get("session_id", [""])[0]
+                from_idx = int(qs.get("from", ["0"])[0] or "0")
+                run = ag.get_run(rid) if rid else (ag.get_active_run(sid) if sid else None)
+                if not run:
+                    self._send_json({"error": "未找到运行中的任务"}, 404)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache, no-store")
+                self.send_header("X-Accel-Buffering", "no")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                try:
+                    for ev in ag.stream_run(run, from_index=from_idx):
+                        if ev.get("type") == "ping":
+                            self.wfile.write(b": ping\n\n")
+                        else:
+                            self.wfile.write(f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8"))
+                        self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
                 return
 
             if path == "/api/notes":
@@ -4552,6 +5650,39 @@ class NovaNASHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True}, 200, extra_headers=[("Set-Cookie", cookie)])
             return
 
+        if path == "/api/pc/checkin":
+            # LAN-only machine check-in authenticated by PC Agent's X-Agent-Token
+            if self.headers.get("CF-Connecting-IP") or self.headers.get("X-Real-IP"):
+                self._send_json({"error": "Forbidden"}, 403)
+                return
+            peer_ip = (self.client_address[0] or "").strip()
+            if peer_ip.startswith("::ffff:"):
+                peer_ip = peer_ip[7:]
+            import life_tools
+            try:
+                body = self._read_json()
+            except Exception:
+                body = {}
+            reported_ip = peer_ip if life_tools._is_lan_ipv4(peer_ip) else str(body.get("ip") or "").strip()
+            if not (life_tools._is_lan_ipv4(peer_ip) or peer_ip in ("127.0.0.1", "::1")):
+                self._send_json({"error": "LAN only"}, 403)
+                return
+            tok = (self.headers.get("X-Agent-Token") or "").strip()
+            try:
+                res = life_tools.update_pc_host_from_checkin(
+                    BASE_DIR,
+                    reported_ip,
+                    tok,
+                    mac=str(body.get("mac") or ""),
+                    port=int(body.get("port") or 0),
+                )
+                self._send_json(res)
+            except PermissionError as e:
+                self._send_json({"error": str(e)}, 401)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
         if not self._is_authenticated():
             self._send_json({"error": "Unauthorized"}, 401)
             return
@@ -4625,10 +5756,7 @@ class NovaNASHandler(BaseHTTPRequestHandler):
         if path == "/api/files/delete":
             body = self._read_json()
             try:
-                target = safe_nas_path(str(body.get("path", "")))
-                if target == NAS_ROOT:
-                    self._send_json({"error": "不能删除根目录"}, 400)
-                    return
+                target = safe_nas_path(str(body.get("path", "")), allow_root=False)
                 if os.path.isdir(target):
                     shutil.rmtree(target)
                 elif os.path.exists(target):
@@ -4646,10 +5774,8 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 return
             deleted = 0
             try:
-                for p in paths:
-                    target = safe_nas_path(str(p))
-                    if target == NAS_ROOT:
-                        continue
+                targets = [safe_nas_path(str(p), allow_root=False) for p in paths]
+                for target in targets:
                     if os.path.isdir(target):
                         shutil.rmtree(target)
                         deleted += 1
@@ -4787,23 +5913,300 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                         pass
             return
 
+        # ---- 归档（预览 / 解压 / 压缩 / 进度）----
+        if path == "/api/files/archive/list":
+            body = self._read_json()
+            try:
+                full = safe_nas_path(str(body.get("path", "")))
+                if not os.path.isfile(full):
+                    raise ValueError("压缩包不存在")
+                info = archive_tools.list_archive(full, str(body.get("password") or ""))
+                info["name"] = os.path.basename(full)
+                info["dir"] = to_rel_path(os.path.dirname(full))
+                self._send_json({"ok": True, **info})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/files/archive/extract":
+            body = self._read_json()
+            try:
+                src = safe_nas_path(str(body.get("path", "")))
+                if not os.path.isfile(src):
+                    raise ValueError("压缩包不存在")
+                if not archive_tools.is_archive(src):
+                    raise ValueError("不支持的压缩格式")
+                dest_rel = str(body.get("dest_dir") or to_rel_path(os.path.dirname(src)))
+                dest_root = safe_nas_path(dest_rel, allow_root=True)
+                if os.path.exists(dest_root) and not os.path.isdir(dest_root):
+                    raise ValueError("解压目标不是文件夹")
+                job_id = archive_tools.start_extract(
+                    src, dest_root, str(body.get("password") or ""), bool(body.get("overwrite"))
+                )
+                self._send_json({"ok": True, "job_id": job_id, "dest_dir": to_rel_path(dest_root)})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/files/archive/compress":
+            body = self._read_json()
+            paths = body.get("paths", [])
+            if not isinstance(paths, list) or not paths:
+                self._send_json({"error": "未选择文件"}, 400)
+                return
+            try:
+                fulls = []
+                for p in paths:
+                    try:
+                        full = safe_nas_path(str(p), allow_root=False)
+                    except ValueError:
+                        continue
+                    if os.path.exists(full):
+                        fulls.append(full)
+                if not fulls:
+                    raise ValueError("没有可压缩的项目")
+                dest_rel = str(body.get("dest_dir") or to_rel_path(os.path.dirname(fulls[0])))
+                dest_root = safe_nas_path(dest_rel)
+                if os.path.exists(dest_root) and not os.path.isdir(dest_root):
+                    raise ValueError("目标不是文件夹")
+                entries = archive_tools.build_entries(fulls)
+                try:
+                    level = max(1, min(9, int(body.get("level") or 6)))
+                except (TypeError, ValueError):
+                    level = 6
+                job_id, out_name = archive_tools.start_compress(
+                    entries, dest_root, str(body.get("name") or "archive"),
+                    str(body.get("format") or "zip"),
+                    str(body.get("password") or ""), level,
+                )
+                self._send_json({"ok": True, "job_id": job_id, "name": out_name,
+                                 "dest_dir": to_rel_path(dest_root)})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/files/archive/job":
+            body = self._read_json()
+            job = archive_tools.job_status(str(body.get("id") or ""))
+            if not job:
+                self._send_json({"error": "任务不存在或已过期"}, 404)
+                return
+            self._send_json({"ok": True, "job": job})
+            return
+
         if path == "/api/games/save":
+            import fun_features
+            gid = qs.get("id", [""])[0]
+            slot = qs.get("slot", ["1"])[0]
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            if length <= 0 or length > 48 * 1024 * 1024:
+                self._send_json({"error": "存档大小异常（最大 48MB）"}, 400)
+                return
+            sp = fun_features.get_game_save_path(NAS_ROOT, gid, slot, for_read=False)
+            data = self.rfile.read(length)
+            tmp = sp + ".tmp"
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, sp)
+            self._send_json({"ok": True, "slot": slot, "size": len(data), "mtime": int(os.path.getmtime(sp))})
+            return
+
+        if path == "/api/games/save_thumb":
+            import fun_features
+            gid = qs.get("id", [""])[0]
+            slot = qs.get("slot", ["1"])[0]
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            if length <= 0 or length > 2 * 1024 * 1024:
+                self._send_json({"error": "截图大小异常"}, 400)
+                return
+            tp = fun_features.get_game_save_thumb_path(NAS_ROOT, gid, slot)
+            data = self.rfile.read(length)
+            tmp = tp + ".tmp"
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, tp)
+            self._send_json({"ok": True, "size": len(data)})
+            return
+
+        if path == "/api/games/save_delete":
+            import fun_features
+            body = self._read_json()
+            gid = str(body.get("id") or "")
+            slot = str(body.get("slot") or "1")
+            removed = fun_features.delete_game_save(NAS_ROOT, gid, slot)
+            self._send_json({"ok": True, "removed": removed, "saves": fun_features.list_game_saves(NAS_ROOT, gid)})
+            return
+
+        if path == "/api/games/meta":
+            import fun_features
+            body = self._read_json()
+            try:
+                res = fun_features.update_game_meta(NAS_ROOT, body)
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/games/cover":
             import fun_features
             gid = qs.get("id", [""])[0]
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 length = 0
-            if length <= 0 or length > 32 * 1024 * 1024:
-                self._send_json({"error": "存档大小异常（最大 32MB）"}, 400)
+            if length <= 0 or length > 8 * 1024 * 1024:
+                self._send_json({"error": "封面图片大小异常（最大 8MB）"}, 400)
                 return
-            sp = fun_features.get_game_save_path(NAS_ROOT, gid)
             data = self.rfile.read(length)
-            tmp = sp + ".tmp"
-            with open(tmp, "wb") as f:
-                f.write(data)
-            os.replace(tmp, sp)
-            self._send_json({"ok": True, "size": len(data)})
+            try:
+                cover_url = fun_features.save_game_cover(
+                    NAS_ROOT, gid, data, self.headers.get("Content-Type", "")
+                )
+                self._send_json({"ok": True, "cover": cover_url})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/games/delete":
+            import fun_features
+            body = self._read_json()
+            try:
+                ids = body.get("ids")
+                del_saves = bool(body.get("delete_saves", True))
+                if isinstance(ids, list) and ids:
+                    res = fun_features.delete_games_batch(NAS_ROOT, ids, delete_saves=del_saves)
+                else:
+                    res = fun_features.delete_game(
+                        NAS_ROOT,
+                        str(body.get("id") or ""),
+                        delete_saves=del_saves,
+                    )
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/games/upload":
+            import fun_features
+            raw_name = qs.get("name", [""])[0]
+            req_folder = qs.get("folder", ["auto"])[0]
+            fname = os.path.basename(unquote(raw_name).strip())
+            if not fname or fname in (".", ".."):
+                self._send_json({"error": "文件名无效"}, 400)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "-1"))
+            except ValueError:
+                length = -1
+            if length <= 0:
+                self._send_json({"error": "缺少 Content-Length 或文件为空"}, 400)
+                return
+            try:
+                sub = fun_features.resolve_upload_folder(fname, req_folder)
+                target_dir = os.path.join(NAS_ROOT, "Games", sub) if sub else os.path.join(NAS_ROOT, "Games")
+                os.makedirs(target_dir, exist_ok=True)
+                dst = os.path.join(target_dir, fname)
+                tmp = os.path.join(target_dir, f".uploading_{int(time.time()*1000)}_{fname}")
+                remaining = length
+                with open(tmp, "wb") as out:
+                    while remaining > 0:
+                        chunk = self.rfile.read(min(262144, remaining))
+                        if not chunk:
+                            break
+                        out.write(chunk)
+                        remaining -= len(chunk)
+                if remaining != 0:
+                    try:
+                        os.remove(tmp)
+                    except OSError:
+                        pass
+                    self._send_json({"error": "上传中断，文件不完整"}, 400)
+                    return
+                os.replace(tmp, dst)
+                fun_features.invalidate_games_cache()
+                rel = "/" + os.path.relpath(dst, NAS_ROOT).replace("\\", "/")
+                self._send_json({"ok": True, "path": rel, "folder": sub or "Games", "size": length})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            return
+
+        if path == "/api/anime/favorite":
+            import anime_hub
+            body = self._read_json()
+            self._send_json(anime_hub.toggle_favorite(BASE_DIR, body))
+            return
+
+        if path == "/api/anime/progress":
+            import anime_hub
+            body = self._read_json()
+            self._send_json(anime_hub.save_watch_progress(BASE_DIR, body))
+            return
+
+        if path == "/api/anime/shop/install":
+            import anime_hub
+            px = (load_pica_config().get("proxy") or "").strip()
+            body = self._read_json()
+            try:
+                srcs = anime_hub.install_kazumi_rule(BASE_DIR, str(body.get("name") or ""), proxy_url=px)
+                self._send_json({"ok": True, "sources": srcs})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/anime/config":
+            import anime_hub
+            body = self._read_json()
+            cfg = anime_hub.save_anime_config(BASE_DIR, body)
+            self._send_json({"ok": True, "config": cfg})
+            return
+
+        if path == "/api/anime/trace":
+            import anime_hub
+            px = (load_pica_config().get("proxy") or "").strip()
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            if length <= 0 or length > 10 * 1024 * 1024:
+                self._send_json({"error": "图片大小异常（最大 10MB）"}, 400)
+                return
+            img_data = self.rfile.read(length)
+            try:
+                results = anime_hub.trace_anime_by_image(img_data, self.headers.get("Content-Type", "image/jpeg"), proxy_url=px)
+                self._send_json({"ok": True, "results": results})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 502)
+            return
+
+        if path == "/api/anime/sources":
+            import anime_hub
+            body = self._read_json()
+            act = str(body.get("action") or "add")
+            try:
+                if act == "delete":
+                    srcs = anime_hub.delete_source(BASE_DIR, str(body.get("key") or ""))
+                else:
+                    srcs = anime_hub.add_source(
+                        BASE_DIR,
+                        str(body.get("name") or ""),
+                        str(body.get("api") or ""),
+                        bool(body.get("anime_only", False)),
+                    )
+                self._send_json({"ok": True, "sources": srcs})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/games/ejs/clear":
+            import fun_features
+            stats = fun_features.clear_ejs_cache(NAS_ROOT)
+            self._send_json({"ok": True, "ejs_cache": stats})
             return
 
         if path == "/api/wol/devices":
@@ -4887,7 +6290,12 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "请输入账单内容"}, 400)
                 return
             try:
-                prompt = f"请帮我将以下账单记录整理并调用 add_bill_records 写入账单统计系统：\n{txt}"
+                cats_str = "、".join(life_tools.BILL_CATEGORIES)
+                prompt = (
+                    f"请帮我将以下账单记录整理并调用 add_bill_records 写入账单统计系统。\n"
+                    f"分类必须优先从【{cats_str}】中选最精准的一项（买烟酒茶选「烟酒茶」，软件/视频会员选「会员订阅」，"
+                    f"域名/服务器/API选「数码云服务」，鲜花/礼物选「礼品鲜花」，零食/饮料/咖啡选「零食饮品」，非必要不选「其他」）：\n{txt}"
+                )
                 ai_res = get_nano_agent().chat("bills_quick_session", prompt)
                 self._send_json({
                     "ok": True,
@@ -4895,6 +6303,48 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                     "tool_trace": ai_res.get("tool_trace") or [],
                     "summary": life_tools.get_bills_summary(BASE_DIR, month=month),
                 })
+            except Exception as e:
+                self._send_json({"error": str(e)}, 502)
+            return
+
+        if path == "/api/bills/update":
+            import life_tools
+            body = self._read_json()
+            bid = str(body.get("id") or "")
+            rec = life_tools.update_bill_record(
+                BASE_DIR,
+                bid,
+                category=body.get("category"),
+                note=body.get("note"),
+                amount=body.get("amount"),
+                date=body.get("date"),
+                btype=body.get("type"),
+            )
+            if not rec:
+                self._send_json({"error": "账单记录不存在"}, 404)
+                return
+            month = str(body.get("month") or "")
+            self._send_json({"ok": True, "record": rec, "summary": life_tools.get_bills_summary(BASE_DIR, month=month)})
+            return
+
+        if path == "/api/bills/ai-insight":
+            import life_tools
+            body = self._read_json()
+            month = str(body.get("month") or "")
+            try:
+                summary = life_tools.get_bills_summary(BASE_DIR, month=month)
+                cats = "、".join(f"{c['category']} ¥{c['amount']}({c['pct']}%)" for c in summary.get("by_category", [])[:8]) or "暂无"
+                tops = "；".join(f"{r.get('date')} {r.get('category')} ¥{r.get('amount')} {r.get('note','')}" for r in summary.get("top_expenses", [])[:5]) or "暂无"
+                prompt = (
+                    f"请作为简洁务实的个人财务顾问，分析我 {summary['month']} 的账单并直接给出中文点评（不要调用任何工具，控制在 180 字以内）：\n"
+                    f"- 今日支出：¥{summary['today']['expense']}（{summary['today']['count']} 笔）；本周支出：¥{summary['week']['expense']}\n"
+                    f"- 本月总支出：¥{summary['total_expense']}（日均 ¥{summary['daily_avg']}），收入：¥{summary['total_income']}，预算 ¥{summary['budget']}（已用 {summary['budget_pct']}%，日均可花 ¥{summary['daily_allowance']}）\n"
+                    f"- 分类占比：{cats}\n"
+                    f"- 单笔大额 Top5：{tops}\n"
+                    f"请用 3 条要点输出：1）消费结构亮点/警报；2）最容易省钱的 1-2 个高频小项；3）本月剩余天数的具体控预算建议。"
+                )
+                ai_res = get_nano_agent().chat("bills_insight_session", prompt)
+                self._send_json({"ok": True, "reply": ai_res.get("reply") or ""})
             except Exception as e:
                 self._send_json({"error": str(e)}, 502)
             return
@@ -4914,6 +6364,247 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 life_tools.update_bill_budget(BASE_DIR, float(body.get("budget") or 0))
                 month = str(body.get("month") or "")
                 self._send_json({"ok": True, "summary": life_tools.get_bills_summary(BASE_DIR, month=month)})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/fitness/profile":
+            import fitness_manager
+            body = self._read_json()
+            try:
+                dash = fitness_manager.update_profile(BASE_DIR, body)
+                self._send_json({"ok": True, "dashboard": dash})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/fitness/meal":
+            import fitness_manager
+            body = self._read_json()
+            act = str(body.get("action") or "add")
+            d = str(body.get("date") or "")
+            try:
+                if act == "delete":
+                    self._send_json(fitness_manager.delete_meal(BASE_DIR, d, str(body.get("id") or "")))
+                elif act == "update":
+                    self._send_json(fitness_manager.update_meal(BASE_DIR, d, str(body.get("id") or ""), body))
+                elif act == "copy_yesterday":
+                    self._send_json(fitness_manager.copy_yesterday_meal(BASE_DIR, d, str(body.get("meal_type") or "")))
+                elif act == "save_food":
+                    self._send_json(fitness_manager.save_custom_food(BASE_DIR, body.get("food") or body))
+                elif act == "delete_food":
+                    self._send_json(fitness_manager.delete_custom_food(BASE_DIR, str(body.get("id") or "")))
+                else:
+                    items = body.get("items") if isinstance(body.get("items"), list) else [body]
+                    self._send_json(fitness_manager.add_meals(BASE_DIR, d, items, source=str(body.get("source") or "manual")))
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/fitness/fasting":
+            import fitness_manager
+            body = self._read_json()
+            try:
+                res = fitness_manager.update_fasting(
+                    BASE_DIR,
+                    action=str(body.get("action") or "start"),
+                    plan_hours=int(body.get("plan_hours") or 16),
+                    date_str=str(body.get("date") or ""),
+                )
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/fitness/schedule":
+            import fitness_manager
+            body = self._read_json()
+            try:
+                res = fitness_manager.update_week_schedule(
+                    BASE_DIR,
+                    body.get("schedule") if isinstance(body.get("schedule"), dict) else {},
+                    date_str=str(body.get("date") or ""),
+                )
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/fitness/ai-plan":
+            import fitness_manager
+            body = self._read_json()
+            try:
+                res = fitness_manager.ai_generate_home_plan(
+                    get_nano_agent(),
+                    BASE_DIR,
+                    equipment=str(body.get("equipment") or "徒手+瑜伽垫"),
+                    minutes=int(body.get("minutes") or 25),
+                    focus=str(body.get("focus") or "全身减脂塑形"),
+                    note=str(body.get("note") or ""),
+                )
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 502)
+            return
+
+        if path == "/api/fitness/workout":
+            import fitness_manager
+            body = self._read_json()
+            act = str(body.get("action") or "save")
+            d = str(body.get("date") or "")
+            try:
+                if act == "delete":
+                    self._send_json(fitness_manager.delete_workout(BASE_DIR, d, str(body.get("id") or "")))
+                elif act == "save_template":
+                    self._send_json(fitness_manager.save_workout_template(BASE_DIR, body.get("plan") or body))
+                elif act == "delete_template":
+                    self._send_json(fitness_manager.delete_workout_template(BASE_DIR, str(body.get("id") or "")))
+                else:
+                    wk = body.get("workout") if isinstance(body.get("workout"), dict) else body
+                    self._send_json(fitness_manager.save_workout(BASE_DIR, d, wk, source=str(body.get("source") or "manual")))
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/fitness/body":
+            import fitness_manager
+            body = self._read_json()
+            act = str(body.get("action") or "body")
+            d = str(body.get("date") or "")
+            try:
+                if act == "water":
+                    self._send_json(fitness_manager.update_water(BASE_DIR, d, delta_ml=int(body.get("delta_ml") or 0), set_ml=body.get("set_ml")))
+                else:
+                    self._send_json(fitness_manager.log_body_metric(BASE_DIR, d, body))
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/fitness/ai-parse":
+            import fitness_manager
+            body = self._read_json()
+            try:
+                res = fitness_manager.ai_parse_entry(
+                    get_nano_agent(),
+                    BASE_DIR,
+                    text=str(body.get("text") or ""),
+                    image_data_url=str(body.get("image") or ""),
+                    hint=str(body.get("hint") or "auto"),
+                    date_str=str(body.get("date") or ""),
+                    auto_save=bool(body.get("auto_save", False)),
+                )
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 502)
+            return
+
+        if path == "/api/fitness/ai-suggest":
+            import fitness_manager
+            body = self._read_json()
+            try:
+                res = fitness_manager.ai_suggest_next_meal(get_nano_agent(), BASE_DIR, date_str=str(body.get("date") or ""))
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 502)
+            return
+
+        if path == "/api/fitness/ai-review":
+            import fitness_manager
+            body = self._read_json()
+            try:
+                res = fitness_manager.ai_weekly_review(get_nano_agent(), BASE_DIR, days=int(body.get("days") or 7))
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 502)
+            return
+
+        if path == "/api/fitness/reminders":
+            body = self._read_json()
+            kind = str(body.get("kind") or "")
+            enabled = bool(body.get("enabled", True))
+            ag = get_nano_agent()
+            meta = {
+                "daily_check": ("健身饮食晚间提醒", "21:00", "调用 fitness_summary 检查我今天的饮食热量、蛋白质缺口、喝水量和居家训练打卡情况，用 3 句话温柔提醒我今晚还需要补什么，并通过 notify_user 通知我。"),
+                "weekly_review": ("健身与饮食每周复盘", "20:30", "请先确认今天是否为周日（用 shell date +%u，7 为周日；非周日则静默回复跳过）。若为周日，调用 fitness_summary(days=7) 生成本周居家健身与饮食复盘（含亮点、小问题和下周3条行动），并推送给我。"),
+            }
+            if kind not in meta:
+                self._send_json({"error": "未知提醒类型"}, 400)
+                return
+            name, dtime, prompt = meta[kind]
+            crons = ag.list_crons()
+            existing = next((c for c in crons if c.get("name") == name), None)
+            if existing:
+                ag.toggle_cron(existing["id"], enabled)
+            elif enabled:
+                ag.add_cron(name=name, prompt=prompt, daily_time=dtime, enabled=True)
+            crons = ag.list_crons()
+            self._send_json({
+                "ok": True,
+                "reminders": {
+                    "daily_check": any(c.get("name") == "健身饮食晚间提醒" and c.get("enabled") for c in crons),
+                    "weekly_review": any(c.get("name") == "健身与饮食每周复盘" and c.get("enabled") for c in crons),
+                },
+            })
+            return
+
+        if path == "/api/imgstudio/upload":
+            import image_studio
+            ctype = (self.headers.get("Content-Type") or "").lower()
+            if "application/json" in ctype:
+                body = self._read_json()
+                nas_rel = str(body.get("nas_path") or "").strip()
+                if not nas_rel:
+                    self._send_json({"error": "缺少 nas_path"}, 400)
+                    return
+                try:
+                    full = safe_nas_path(nas_rel)
+                    item = image_studio.import_from_nas(BASE_DIR, full)
+                    self._send_json({"ok": True, "item": item})
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 400)
+                return
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            if length <= 0:
+                self._send_json({"error": "上传文件为空"}, 400)
+                return
+            if length > 120 * 1024 * 1024:
+                self._send_json({"error": "单文件超过 120MB 限制"}, 413)
+                return
+            qs_u = parse_qs(urlparse(self.path).query)
+            orig_name = unquote(qs_u.get("name", ["upload.png"])[0] or "upload.png")
+            sdir = image_studio._studio_dir(BASE_DIR)
+            tmp_path = os.path.join(sdir, f"_stream_{int(time.time() * 1000)}_{threading.get_ident()}.tmp")
+            try:
+                remaining = length
+                with open(tmp_path, "wb") as f:
+                    while remaining > 0:
+                        chunk = self.rfile.read(min(256 * 1024, remaining))
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        remaining -= len(chunk)
+                item = image_studio._register_file(BASE_DIR, tmp_path, orig_name, role="input")
+                self._send_json({"ok": True, "item": item})
+            except Exception as e:
+                try:
+                    if os.path.exists(tmp_path):
+                        os.remove(tmp_path)
+                except OSError:
+                    pass
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/imgstudio/process":
+            import image_studio
+            body = self._read_json()
+            action = str(body.get("action") or "")
+            ids = body.get("ids") if isinstance(body.get("ids"), list) else []
+            opts = body.get("options") if isinstance(body.get("options"), dict) else {}
+            try:
+                res = image_studio.dispatch_process(
+                    BASE_DIR, action, [str(x) for x in ids], opts, safe_nas_path_fn=safe_nas_path
+                )
+                self._send_json(res)
             except Exception as e:
                 self._send_json({"error": str(e)}, 400)
             return
@@ -5070,15 +6761,71 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": str(e)}, 400)
             return
 
+        if path == "/api/drama/favorite":
+            import drama_client
+            body = self._read_json()
+            try:
+                self._send_json(drama_client.toggle_favorite(BASE_DIR, body))
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/drama/history":
+            import drama_client
+            body = self._read_json()
+            try:
+                self._send_json(drama_client.save_history(BASE_DIR, body))
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/drama/download":
+            import drama_client
+            body = self._read_json()
+            try:
+                self._send_json(drama_client.download_episode_to_nas(
+                    BASE_DIR,
+                    NAS_ROOT,
+                    sid=str(body.get("sid") or ""),
+                    vid=str(body.get("vid") or ""),
+                    series_title=str(body.get("title") or ""),
+                    ep_index=int(body.get("ep_index") or 1),
+                    quality=str(body.get("quality") or "auto"),
+                ))
+            except Exception as e:
+                self._send_json({"error": str(e)}, 502)
+            return
+
+        if path == "/api/sources/resolve":
+            import drama_client
+            body = self._read_json()
+            try:
+                self._send_json(drama_client.sources_resolve(
+                    source=str(body.get("source") or ""),
+                    drama_id=str(body.get("dramaId") or ""),
+                    chapter=body.get("chapter") or {},
+                    index=int(body.get("index") or 0),
+                ))
+            except Exception as e:
+                self._send_json({"error": str(e)}, 502)
+            return
+
         if path == "/api/wallpapers/config":
             body = self._read_json()
-            mode = str(body.get("mode") or "random").strip().lower()
+            wp_cfg_path = os.path.join(BASE_DIR, "wallpaper_config.json")
+            old_cfg = load_json_file(wp_cfg_path, {"mode": "random", "fixed": "", "interval": 30})
+            mode = str(body.get("mode") or old_cfg.get("mode") or "random").strip().lower()
             if mode not in ("random", "fixed", "none"):
                 mode = "random"
-            fixed = str(body.get("fixed") or "").strip()
-            wp_cfg_path = os.path.join(BASE_DIR, "wallpaper_config.json")
-            save_json_file(wp_cfg_path, {"mode": mode, "fixed": fixed})
-            self._send_json({"ok": True, "mode": mode, "fixed": fixed})
+            fixed = str(body.get("fixed") if "fixed" in body else (old_cfg.get("fixed") or "")).strip()
+            raw_iv = body.get("interval") if "interval" in body else old_cfg.get("interval", 30)
+            try:
+                interval_sec = max(5, min(86400, int(raw_iv)))
+            except (TypeError, ValueError):
+                interval_sec = 30
+            new_cfg = {"mode": mode, "fixed": fixed, "interval": interval_sec}
+            save_json_file(wp_cfg_path, new_cfg)
+            self._send_json({"ok": True, **new_cfg})
             return
 
         if path == "/api/wallpapers/upload":
@@ -5112,8 +6859,10 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 lst.insert(0, url)
             save_json_file(list_file, lst)
             wp_cfg_path = os.path.join(BASE_DIR, "wallpaper_config.json")
-            save_json_file(wp_cfg_path, {"mode": "fixed", "fixed": url})
-            self._send_json({"ok": True, "url": url, "mode": "fixed", "fixed": url})
+            old_cfg = load_json_file(wp_cfg_path, {"interval": 30})
+            iv = old_cfg.get("interval", 30)
+            save_json_file(wp_cfg_path, {"mode": "fixed", "fixed": url, "interval": iv})
+            self._send_json({"ok": True, "url": url, "mode": "fixed", "fixed": url, "interval": iv})
             return
 
         if path == "/api/wallpapers/delete":
@@ -5149,6 +6898,26 @@ class NovaNASHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "config": pub})
             return
 
+        if path == "/api/ai/models":
+            body = self._read_json()
+            t0 = time.time()
+            try:
+                models = get_nano_agent().list_models(override=body if isinstance(body, dict) else None)
+                self._send_json({"ok": True, "models": models, "latency_ms": int((time.time() - t0) * 1000)})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 502)
+            return
+
+        if path == "/api/ai/test":
+            body = self._read_json()
+            t0 = time.time()
+            try:
+                res = get_nano_agent().test_connection(override=body if isinstance(body, dict) else None)
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({"ok": False, "error": str(e), "latency_ms": int((time.time() - t0) * 1000)})
+            return
+
         if path == "/api/ai/memory":
             body = self._read_json()
             get_nano_agent().write_memory(str(body.get("memory") or ""))
@@ -5169,6 +6938,7 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                     str(body.get("name") or ""),
                     str(body.get("content") or ""),
                     bool(body.get("enabled", True)),
+                    str(body.get("description") or ""),
                 )
             self._send_json({"ok": True, "skills": skills})
             return
@@ -5189,6 +6959,16 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                     self._send_json(res)
                 except Exception as e:
                     self._send_json({"error": str(e)}, 502)
+            elif act == "update":
+                crons = ag.update_cron(
+                    str(body.get("id") or ""),
+                    str(body.get("name") or ""),
+                    str(body.get("prompt") or ""),
+                    int(body.get("interval_minutes") or 0),
+                    str(body.get("daily_time") or ""),
+                    bool(body.get("enabled", True)),
+                )
+                self._send_json({"ok": True, "crons": crons})
             else:
                 crons = ag.add_cron(
                     str(body.get("name") or ""),
@@ -5200,9 +6980,68 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True, "crons": crons})
             return
 
+        if path == "/api/ai/mcp":
+            body = self._read_json()
+            act = str(body.get("action") or "save")
+            ag = get_nano_agent()
+            try:
+                if act == "toggle":
+                    srvs = ag.toggle_mcp_server(str(body.get("id") or ""), bool(body.get("enabled", True)))
+                    self._send_json({"ok": True, "servers": srvs})
+                elif act == "delete":
+                    srvs = ag.delete_mcp_server(str(body.get("id") or ""))
+                    self._send_json({"ok": True, "servers": srvs})
+                elif act == "discover":
+                    res = ag.discover_mcp_server(str(body.get("id") or ""))
+                    self._send_json(res)
+                else:
+                    hdrs = body.get("headers") if isinstance(body.get("headers"), dict) else None
+                    args_raw = body.get("args")
+                    if isinstance(args_raw, str):
+                        args_list = [x for x in args_raw.split() if x]
+                    elif isinstance(args_raw, list):
+                        args_list = args_raw
+                    else:
+                        args_list = []
+                    srvs = ag.save_mcp_server(
+                        str(body.get("id") or ""),
+                        str(body.get("name") or ""),
+                        str(body.get("transport") or "http"),
+                        str(body.get("url") or ""),
+                        headers=hdrs,
+                        command=str(body.get("command") or ""),
+                        args=args_list,
+                        enabled=bool(body.get("enabled", True)),
+                    )
+                    self._send_json({"ok": True, "servers": srvs})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 502)
+            return
+
         if path == "/api/ai/sessions":
             body = self._read_json()
             action = str(body.get("action") or "")
+            if action == "fork":
+                try:
+                    res = get_nano_agent().fork_session(
+                        str(body.get("id") or ""),
+                        int(body.get("msg_index") or 0),
+                        str(body.get("title") or ""),
+                    )
+                    self._send_json(res)
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 400)
+                return
+            if action == "rewind":
+                try:
+                    res = get_nano_agent().rewind_session(
+                        str(body.get("id") or ""),
+                        int(body.get("msg_index") or 0),
+                    )
+                    self._send_json(res)
+                except Exception as e:
+                    self._send_json({"error": str(e)}, 400)
+                return
             with _ai_lock:
                 sessions = load_json_file(AI_HISTORY_PATH, [])
                 if action == "delete":
@@ -5219,7 +7058,48 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 elif action == "clear":
                     sessions = []
                 save_json_file(AI_HISTORY_PATH, sessions)
-            self._send_json({"ok": True, "sessions": sessions})
+            visible_sessions = [s for s in sessions if s.get("id") != "bills_quick_session"]
+            self._send_json({"ok": True, "sessions": visible_sessions})
+            return
+
+        if path == "/api/ai/run/stop":
+            body = self._read_json()
+            ok = get_nano_agent().stop_run(
+                session_id=str(body.get("session_id") or ""),
+                run_id=str(body.get("run_id") or ""),
+            )
+            self._send_json({"ok": ok})
+            return
+
+        if path == "/api/ai/compact":
+            body = self._read_json()
+            sid = str(body.get("session_id") or "").strip()
+            try:
+                res = get_nano_agent().compact_session(sid)
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/ai/inbox":
+            body = self._read_json()
+            act = str(body.get("action") or "read")
+            ag = get_nano_agent()
+            if act == "clear":
+                items = ag.clear_inbox()
+                self._send_json({"ok": True, "items": items, "unread": 0})
+            elif act == "test_notify":
+                res = ag.push_notification("NovaNAS Agent 测试推送", "主动推送通道已连通，后台任务与异常告警将自动通知你。", level="success", send_external=True)
+                self._send_json(res)
+            else:
+                items = ag.mark_inbox_read()
+                self._send_json({"ok": True, "items": items, "unread": 0})
+            return
+
+        if path == "/api/ai/heartbeat":
+            body = self._read_json()
+            res = get_nano_agent().run_heartbeat_once(force_notify=bool(body.get("force_notify", False)))
+            self._send_json(res)
             return
 
         if path == "/api/ai/chat/stream":
@@ -5227,6 +7107,8 @@ class NovaNASHandler(BaseHTTPRequestHandler):
             msg = str(body.get("message") or "").strip()
             sid = str(body.get("session_id") or f"s_{int(time.time() * 1000)}").strip()
             model = str(body.get("model") or "").strip()
+            mode = str(body.get("mode") or "").strip()
+            forced_skills = body.get("skills") if isinstance(body.get("skills"), list) else None
             if not msg:
                 self._send_json({"error": "消息不能为空"}, 400)
                 return
@@ -5237,9 +7119,12 @@ class NovaNASHandler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             self.end_headers()
             try:
-                for ev in get_nano_agent().chat_stream(sid, msg, model_override=model):
-                    chunk = f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8")
-                    self.wfile.write(chunk)
+                for ev in get_nano_agent().chat_stream(sid, msg, model_override=model, mode=mode, forced_skills=forced_skills):
+                    if ev.get("type") == "ping":
+                        self.wfile.write(b": ping\n\n")
+                    else:
+                        chunk = f"data: {json.dumps(ev, ensure_ascii=False)}\n\n".encode("utf-8")
+                        self.wfile.write(chunk)
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError):
                 pass
@@ -5257,11 +7142,13 @@ class NovaNASHandler(BaseHTTPRequestHandler):
             msg = str(body.get("message") or "").strip()
             sid = str(body.get("session_id") or f"s_{int(time.time() * 1000)}").strip()
             model = str(body.get("model") or "").strip()
+            mode = str(body.get("mode") or "").strip()
+            forced_skills = body.get("skills") if isinstance(body.get("skills"), list) else None
             if not msg:
                 self._send_json({"error": "消息不能为空"}, 400)
                 return
             try:
-                res = get_nano_agent().chat(sid, msg, model_override=model)
+                res = get_nano_agent().chat(sid, msg, model_override=model, mode=mode, forced_skills=forced_skills)
                 self._send_json({"ok": True, **res})
             except Exception as e:
                 self._send_json({"error": str(e)}, 502)

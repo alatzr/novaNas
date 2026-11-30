@@ -7,19 +7,28 @@ __pycache__/
 *.log
 
 # Personal Credentials, Cookies & Private User Data (NEVER COMMIT)
+/DEV_HANDOFF.md
+.env
+.env.*
+ai_mcp.json
 config.json
 ai_config.json
 ai_history.json
 pica_config.json
 iptv_config.json
 iptv_favs.json
+iptv_cache_*.m3u
 comic_progress.json
 comic_favs.json
 comic_sources.json
+anime_config.json
+anime_sources.json
+anime_userdata.json
 notes.json
 wol_devices.json
 wallpaper_config.json
 bills_data.json
+fitness_data.json
 vault_data.json
 known_devices.json
 pc_agent_config.json
@@ -27,10 +36,20 @@ mihomo_meta.json
 cf_tunnel_token
 ytdlp_cookies.txt
 ncm_cookie.txt
+drama_state.json
 
-# Runtime caches & temp directories
+# Runtime caches, backups & temp directories
+*.bak
+*.bak-*
+*.orig
+.deploy_lock
+.last_good_rev
+safe_deploy.log
 thumbs/
 clipboard_tmp/
+imgstudio_tmp/
 agent_workspace/
 venera_sources/
+venera_data/
+venera_rt/
 static/wallpapers/custom_*

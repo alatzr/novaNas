@@ -8,12 +8,16 @@
     files: "文件管理",
     media: "相册与影音",
     comics: "漫画书架",
-    iptv: "电视直播",
+    anime: "影视中心",
+    drama: "短剧剧场",
+    iptv: "影视中心",
     ai: "AI 助手",
     music: "私人音乐",
     games: "云游戏厅",
     ytdlp: "全网下载",
     bills: "账单统计",
+    fitness: "健身与饮食",
+    imgstudio: "图片工坊",
     hot: "全网热榜",
     privacy: "网络隐私",
     pc: "我的电脑",
@@ -168,7 +172,7 @@
     setTimeout(() => $("#login-password").focus(), 50);
   }
 
-  const wpState = { list: [], albumPhotos: null, src: "builtin", mode: "random", fixed: "", current: "", naturalRatio: 0 };
+  const wpState = { list: [], bag: [], albumPhotos: null, src: "builtin", mode: "random", fixed: "", interval: 30, timer: null, current: "", naturalRatio: 0 };
 
   function updateWallpaperFit() {
     const el = $("#app-wallpaper");
@@ -180,13 +184,13 @@
   }
   window.addEventListener("resize", updateWallpaperFit);
 
-  function renderWallpaperUrl(url) {
+  function renderWallpaperUrl(url, smooth = false) {
     const el = $("#app-wallpaper");
     if (!el) return;
     if (!url) {
       el.style.backgroundImage = "";
       el.style.removeProperty("--wp-url");
-      el.classList.remove("loaded", "wp-ambient-fit");
+      el.classList.remove("loaded", "wp-ambient-fit", "wp-fading");
       document.body.classList.remove("has-wallpaper");
       wpState.current = "";
       wpState.naturalRatio = 0;
@@ -194,16 +198,71 @@
     }
     const img = new Image();
     img.onload = () => {
-      wpState.naturalRatio = (img.naturalWidth || 1) / Math.max(1, img.naturalHeight || 1);
-      el.style.setProperty("--wp-url", `url("${url}")`);
-      el.style.backgroundImage = `url("${url}")`;
-      updateWallpaperFit();
-      el.classList.add("loaded");
-      document.body.classList.add("has-wallpaper");
-      wpState.current = url;
+      const applyNow = () => {
+        wpState.naturalRatio = (img.naturalWidth || 1) / Math.max(1, img.naturalHeight || 1);
+        el.style.setProperty("--wp-url", `url("${url}")`);
+        el.style.backgroundImage = `url("${url}")`;
+        updateWallpaperFit();
+        el.classList.add("loaded");
+        el.classList.remove("wp-fading");
+        document.body.classList.add("has-wallpaper");
+        wpState.current = url;
+      };
+      if (smooth && el.classList.contains("loaded")) {
+        el.classList.add("wp-fading");
+        setTimeout(applyNow, 180);
+      } else {
+        applyNow();
+      }
     };
     img.src = url;
   }
+
+  function pickNextRotationWallpaper() {
+    if (!wpState.list.length) return "";
+    if (wpState.list.length === 1) return wpState.list[0];
+    // Non-repeating shuffled bag so every wallpaper is shown before cycling again
+    let bag = (wpState.bag || []).filter((u) => wpState.list.includes(u) && u !== wpState.current);
+    if (!bag.length) {
+      bag = wpState.list.filter((u) => u !== wpState.current);
+      for (let i = bag.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const t = bag[i]; bag[i] = bag[j]; bag[j] = t;
+      }
+    }
+    const pick = bag.shift();
+    wpState.bag = bag;
+    return pick || wpState.list[0];
+  }
+
+  function stopWallpaperRotation() {
+    if (wpState.timer) {
+      clearInterval(wpState.timer);
+      wpState.timer = null;
+    }
+  }
+
+  function startWallpaperRotation() {
+    stopWallpaperRotation();
+    if (wpState.mode !== "random" || wpState.list.length < 2) return;
+    const sec = Math.max(5, Math.min(86400, parseInt(wpState.interval, 10) || 30));
+    wpState.interval = sec;
+    wpState.timer = setInterval(() => {
+      if (document.hidden || wpState.mode !== "random" || wpState.list.length < 2) return;
+      const pick = pickNextRotationWallpaper();
+      if (pick) {
+        try { sessionStorage.setItem("novanas_last_wp", pick); } catch {}
+        renderWallpaperUrl(pick, true);
+      }
+    }, sec * 1000);
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    if (wpState.mode === "random" && !wpState.timer && wpState.list.length > 1) {
+      startWallpaperRotation();
+    }
+  });
 
   async function applyRandomWallpaper(forceRandom = false) {
     const el = $("#app-wallpaper");
@@ -213,32 +272,48 @@
       wpState.list = data.list || [];
       wpState.mode = data.mode || "random";
       wpState.fixed = data.fixed || "";
+      wpState.interval = Math.max(5, Math.min(86400, parseInt(data.interval, 10) || 30));
       syncWallpaperManagerUI();
 
       if (!forceRandom && wpState.mode === "none") {
+        stopWallpaperRotation();
         renderWallpaperUrl("");
         return;
       }
       if (!forceRandom && wpState.mode === "fixed" && wpState.fixed) {
+        stopWallpaperRotation();
         renderWallpaperUrl(wpState.fixed);
         return;
       }
-      if (!wpState.list.length) return;
+      if (!wpState.list.length) {
+        stopWallpaperRotation();
+        return;
+      }
       let last = "";
       try { last = sessionStorage.getItem("novanas_last_wp") || wpState.current || ""; } catch {}
-      const pool = wpState.list.length > 1 ? wpState.list.filter((u) => u !== last) : wpState.list;
-      const pick = pool[Math.floor(Math.random() * pool.length)];
+      if (!wpState.current && last) wpState.current = last;
+      const pick = pickNextRotationWallpaper();
       try { sessionStorage.setItem("novanas_last_wp", pick); } catch {}
-      renderWallpaperUrl(pick);
+      renderWallpaperUrl(pick, forceRandom && !!el.classList.contains("loaded"));
+      startWallpaperRotation();
     } catch { /* ignore */ }
   }
 
   async function syncWallpaperManagerUI() {
     const badge = $("#wp-mode-badge");
-    const modeLabel = wpState.mode === "fixed" ? "固定壁纸" : (wpState.mode === "none" ? "纯净暗黑" : "刷新随机");
+    const modeLabel = wpState.mode === "fixed"
+      ? "固定壁纸"
+      : (wpState.mode === "none" ? "纯净暗黑" : `每 ${wpState.interval}s 轮换`);
     if (badge) badge.textContent = modeLabel;
     $$("#wp-mode-tabs .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.wpmode === wpState.mode));
     $$("#wp-src-tabs .lt-tab").forEach((b) => b.classList.toggle("active", b.dataset.wpsrc === wpState.src));
+    const rotBar = $("#wp-rotate-bar");
+    if (rotBar) rotBar.classList.toggle("hidden", wpState.mode !== "random");
+    const ivInp = $("#wp-interval-input");
+    if (ivInp && document.activeElement !== ivInp) ivInp.value = String(wpState.interval || 30);
+    $$("#wp-interval-presets .img-chip").forEach((c) => {
+      c.classList.toggle("active", parseInt(c.dataset.wpiv, 10) === wpState.interval);
+    });
     const grid = $("#wp-gallery");
     if (!grid) return;
 
@@ -287,10 +362,11 @@
         const url = card.dataset.wpUrl;
         wpState.mode = "fixed";
         wpState.fixed = url;
-        renderWallpaperUrl(url);
+        stopWallpaperRotation();
+        renderWallpaperUrl(url, true);
         syncWallpaperManagerUI();
         try {
-          await api("/api/wallpapers/config", { method: "POST", body: JSON.stringify({ mode: "fixed", fixed: url }) });
+          await api("/api/wallpapers/config", { method: "POST", body: JSON.stringify({ mode: "fixed", fixed: url, interval: wpState.interval }) });
           toast("已设为固定壁纸");
         } catch (err) { toast(err.message || "保存失败"); }
       });
@@ -316,6 +392,36 @@
     });
   });
 
+  async function saveWallpaperInterval(rawSec) {
+    const sec = Math.max(5, Math.min(86400, parseInt(rawSec, 10) || 30));
+    wpState.interval = sec;
+    if ($("#wp-interval-input")) $("#wp-interval-input").value = String(sec);
+    try {
+      await api("/api/wallpapers/config", {
+        method: "POST",
+        body: JSON.stringify({ mode: wpState.mode, fixed: wpState.fixed, interval: sec }),
+      });
+      syncWallpaperManagerUI();
+      if (wpState.mode === "random") startWallpaperRotation();
+      toast(`已设为每 ${sec} 秒自动轮换壁纸`);
+    } catch (err) {
+      toast(err.message || "保存失败");
+    }
+  }
+
+  $("#btn-wp-interval-save")?.addEventListener("click", () => {
+    saveWallpaperInterval($("#wp-interval-input")?.value);
+  });
+  $("#wp-interval-input")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      saveWallpaperInterval(e.target.value);
+    }
+  });
+  $$("#wp-interval-presets .img-chip").forEach((chip) => {
+    chip.addEventListener("click", () => saveWallpaperInterval(chip.dataset.wpiv));
+  });
+
   $$("#wp-mode-tabs .seg-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const m = btn.dataset.wpmode || "random";
@@ -324,12 +430,21 @@
         wpState.fixed = wpState.current || wpState.list[0] || "";
       }
       try {
-        await api("/api/wallpapers/config", { method: "POST", body: JSON.stringify({ mode: wpState.mode, fixed: wpState.fixed }) });
+        await api("/api/wallpapers/config", {
+          method: "POST",
+          body: JSON.stringify({ mode: wpState.mode, fixed: wpState.fixed, interval: wpState.interval }),
+        });
         syncWallpaperManagerUI();
-        if (m === "none") renderWallpaperUrl("");
-        else if (m === "fixed" && wpState.fixed) renderWallpaperUrl(wpState.fixed);
-        else await applyRandomWallpaper(true);
-        toast(m === "fixed" ? "已锁定当前壁纸" : (m === "none" ? "已切换为纯净暗黑" : "已开启每次刷新随机换壁纸"));
+        if (m === "none") {
+          stopWallpaperRotation();
+          renderWallpaperUrl("");
+        } else if (m === "fixed" && wpState.fixed) {
+          stopWallpaperRotation();
+          renderWallpaperUrl(wpState.fixed, true);
+        } else {
+          await applyRandomWallpaper(true);
+        }
+        toast(m === "fixed" ? "已锁定当前壁纸" : (m === "none" ? "已切换为纯净暗黑" : `已开启壁纸轮换（每 ${wpState.interval}s）`));
       } catch (err) { toast(err.message || "切换失败"); }
     });
   });
@@ -337,13 +452,15 @@
   $("#btn-wp-shuffle")?.addEventListener("click", async () => {
     if (!wpState.list.length) await applyRandomWallpaper(true);
     else {
-      const pool = wpState.list.length > 1 ? wpState.list.filter((u) => u !== wpState.current) : wpState.list;
-      const pick = pool[Math.floor(Math.random() * pool.length)];
-      renderWallpaperUrl(pick);
+      const pick = pickNextRotationWallpaper();
+      if (!pick) return;
+      renderWallpaperUrl(pick, true);
       if (wpState.mode === "fixed") {
         wpState.fixed = pick;
-        await api("/api/wallpapers/config", { method: "POST", body: JSON.stringify({ mode: "fixed", fixed: pick }) }).catch(() => {});
+        await api("/api/wallpapers/config", { method: "POST", body: JSON.stringify({ mode: "fixed", fixed: pick, interval: wpState.interval }) }).catch(() => {});
         syncWallpaperManagerUI();
+      } else if (wpState.mode === "random") {
+        startWallpaperRotation();
       }
       toast("已切换一张新壁纸");
     }
@@ -378,7 +495,7 @@
     state.pollTimer = setInterval(refreshSystem, 3000);
   }
 
-  // ================= Native AI Agent Chat =================
+  // ================= Native AI Agent Core v3 =================
   const aiState = {
     initialized: false,
     sessions: [],
@@ -386,7 +503,90 @@
     models: [],
     config: null,
     sending: false,
+    mode: "auto",
+    activeRunId: "",
+    skillsCache: [],
   };
+
+  const AI_TOOL_LABELS = {
+    load_skill: "🧩 加载技能",
+    load_toolset: "📦 挂载工具组",
+    spawn_subagent: "🤖 派发子代理",
+    plan_tasks: "📋 更新计划",
+    code_read: "📄 读源码",
+    code_grep: "🔎 搜代码",
+    code_edit: "✏️ 改代码",
+    code_write: "💾 写文件",
+    code_deploy: "🚀 安全部署",
+    run_shell: "💻 执行命令",
+    get_nas_status: "📊 查 NAS 状态",
+    service_control: "⚙️ 控制服务",
+    proxy_control: "🌐 代理控制",
+    list_or_search_files: "📁 查文件",
+    read_text_file: "📖 读文档",
+    write_text_file: "📝 写文档",
+    memory_save: "🧠 存记忆",
+    memory_search: "🗂️ 查日志",
+    manage_skill: "🧩 管理技能",
+    cron_manage: "⏰ 定时任务",
+    notify_user: "🔔 推送通知",
+    web_search: "🌍 联网搜索",
+    fetch_webpage: "🕸️ 读网页",
+    pc_remote_control: "🖥️ 远控电脑",
+    add_bill_records: "💰 记账",
+    query_bills_summary: "📈 查账单",
+    fitness_log: "🏋️ 记录健身饮食",
+    fitness_summary: "📊 查健身进度",
+    qbittorrent_status: "🧲 磁力状态",
+    qbittorrent_add_magnet: "🧲 添加磁力",
+    ytdlp_download: "⬇️ 视频下载",
+    wake_on_lan: "⚡ 远程开机",
+    get_clipboard_notes: "📋 读剪贴板",
+    add_clipboard_note: "📋 写剪贴板",
+    list_local_comics: "📚 查漫画库",
+  };
+
+  const AI_FILE_LINK_ICON = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`;
+
+  function isLikelyArtifactPath(p) {
+    const s = String(p || "").trim();
+    if (!s || s.length > 360) return false;
+    if (/^(?:https?:|javascript:|data:|mailto:|#)/i.test(s)) return false;
+    if (s.startsWith("/api/")) return false;
+    if (s.startsWith("file://")) return true;
+    const hasExt = /\.[a-zA-Z0-9]{1,8}(?:#L\d+(?:-L?\d+)?)?$/.test(s);
+    if (!hasExt) return false;
+    return /^(?:\/sdcard\/NAS\/|\/storage\/emulated\/0\/NAS\/|\/SDCard\/|\/(?:Files|Notes|Photos|Movies|Music|Downloads|Games|Comics)\/|~\/novanas\/|\/data\/data\/com\.termux\/files\/home\/novanas\/|\/tmp\/|static\/|agent_workspace\/)/i.test(s);
+  }
+
+  function isSafeLocalLinkTarget(t) {
+    const s = String(t || "").trim();
+    if (!s || s.length > 360) return false;
+    if (/^(?:https?:|javascript:|data:|vbscript:|mailto:|#)/i.test(s)) return false;
+    if (s.startsWith("/api/")) return false;
+    return /^(?:file:\/\/|\/|~\/|static\/|agent_workspace\/|[A-Za-z0-9_.\u4e00-\u9fa5-]+\.[a-zA-Z0-9]{1,8})/.test(s);
+  }
+
+  function normalizeArtifactKey(p) {
+    let s = String(p || "").trim().replace(/^file:\/\//i, "").replace(/#L\d+(?:-L?\d+)?$/, "");
+    s = s.replace(/^\/(?:sdcard|storage\/emulated\/0)\/NAS(?=\/)/i, "");
+    return s;
+  }
+
+  function classifyArtifactExt(p) {
+    const clean = String(p || "").replace(/#L\d+(?:-L?\d+)?$/, "");
+    const m = clean.match(/\.([a-zA-Z0-9]{1,8})$/);
+    const ext = m ? m[1].toLowerCase() : "";
+    if (ext === "svg") return { kind: "svg", badge: "SVG" };
+    if (ext === "html" || ext === "htm") return { kind: "html", badge: "HTML" };
+    if (["png", "jpg", "jpeg", "webp", "gif", "bmp", "ico", "avif"].includes(ext)) return { kind: "image", badge: ext.toUpperCase() };
+    if (ext === "md" || ext === "markdown") return { kind: "markdown", badge: "MD" };
+    if (ext === "pdf") return { kind: "pdf", badge: "PDF" };
+    if (["mp4", "webm", "mov", "mkv", "m4v"].includes(ext)) return { kind: "video", badge: ext.toUpperCase() };
+    if (["mp3", "wav", "ogg", "flac", "m4a", "aac"].includes(ext)) return { kind: "audio", badge: ext.toUpperCase() };
+    if (ext) return { kind: "code", badge: ext.toUpperCase().slice(0, 5) };
+    return { kind: "other", badge: "FILE" };
+  }
 
   function renderSimpleMd(text) {
     const raw = String(text || "").replace(/\r\n/g, "\n");
@@ -400,11 +600,26 @@
 
     const fmtInline = (line) => {
       let x = escapeHtml(line);
-      x = x.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+      // Markdown links: external http(s) OR local/NAS artifact files
+      x = x.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (full, lbl, href) => {
+        if (/^https?:\/\//i.test(href)) {
+          return `<a href="${href}" target="_blank" rel="noopener">${lbl}</a>`;
+        }
+        if (isSafeLocalLinkTarget(href)) {
+          return `<a href="#" class="ai-file-link" data-artifact-path="${href}" title="点击直接预览：${href}">${AI_FILE_LINK_ICON}<span>${lbl}</span></a>`;
+        }
+        return full;
+      });
+      // Inline code (auto-upgrade recognizable NAS/local file paths into clickable artifact links)
+      x = x.replace(/`([^`\n]+)`/g, (_, inner) => {
+        if (isLikelyArtifactPath(inner)) {
+          return `<a href="#" class="ai-file-link" data-artifact-path="${inner}" title="点击直接预览：${inner}">${AI_FILE_LINK_ICON}<span>${inner}</span></a>`;
+        }
+        return `<code>${inner}</code>`;
+      });
       x = x.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
       x = x.replace(/~~([^~\n]+)~~/g, "<del>$1</del>");
       x = x.replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "<em>$1</em>");
-      x = x.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
       return x;
     };
 
@@ -514,13 +729,37 @@
   async function initAiPage() {
     if (!aiState.initialized) {
       aiState.initialized = true;
-      await Promise.all([loadAiConfig(), loadAiSessions()]);
+      await Promise.all([loadAiConfig(), loadAiSessions(), refreshAiInboxBadge()]);
       fetchAiModels(false);
     } else {
       renderAiMessages();
+      refreshAiInboxBadge();
     }
+    checkAndReattachAiRun();
   }
 
+  async function refreshAiInboxBadge() {
+    try {
+      const d = await api("/api/ai/inbox");
+      const dot = $("#ai-inbox-dot");
+      if (dot) dot.classList.toggle("hidden", !(d.unread > 0));
+      const badge = $("#ais-badge-notify");
+      if (badge) {
+        badge.textContent = d.unread > 0 ? String(d.unread) : "";
+        badge.classList.toggle("alert", d.unread > 0);
+      }
+    } catch {}
+  }
+
+  function syncAiWorkbenchMode(mode) {
+    if (!mode || !["auto", "chat", "dev", "ops"].includes(mode)) return;
+    aiState.mode = mode;
+    $$("#ai-mode-bar .ai-mode-pill[data-amode]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.amode === mode);
+    });
+  }
+
+  let _aiModeInitialized = false;
   async function loadAiConfig() {
     try {
       const cfg = await api("/api/ai/config");
@@ -533,6 +772,17 @@
         sel.appendChild(opt);
       }
       if (sel && cfg.model) sel.value = cfg.model;
+      const hm = $("#ai-header-model-name");
+      if (hm && cfg.model) hm.textContent = cfg.model;
+      if (!_aiModeInitialized && cfg.default_mode) {
+        _aiModeInitialized = true;
+        syncAiWorkbenchMode(cfg.default_mode);
+      }
+      const mb = $("#ais-badge-model");
+      if (mb) mb.textContent = String((cfg.profiles || []).length || "");
+      const cb = $("#ais-badge-core");
+      if (cb) cb.textContent = `${cfg.max_rounds || 20}轮`;
+      if (typeof renderAiModelPanel === "function") renderAiModelPanel();
     } catch {}
   }
 
@@ -543,10 +793,12 @@
       aiState.models = models;
       const sel = $("#ai-model-select");
       if (sel && models.length) {
-        const cur = sel.value || aiState.config?.model || models[0];
-        sel.innerHTML = models.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join("");
-        if (models.includes(cur)) sel.value = cur;
+        const cur = aiState.config?.model || sel.value || models[0];
+        const merged = models.includes(cur) ? models : [cur, ...models];
+        sel.innerHTML = merged.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join("");
+        sel.value = cur;
       }
+      if (typeof renderAiQuickModelChips === "function") renderAiQuickModelChips();
       if (showToast) toast(`已拉取 ${models.length} 个可用模型`);
       return models;
     } catch (e) {
@@ -558,9 +810,11 @@
   async function loadAiSessions() {
     try {
       const data = await api("/api/ai/sessions");
-      aiState.sessions = data.sessions || [];
-      if (!aiState.currentId && aiState.sessions.length) {
+      aiState.sessions = (data.sessions || []).filter((s) => s.id !== "bills_quick_session");
+      if ((!aiState.currentId || aiState.currentId === "bills_quick_session") && aiState.sessions.length) {
         aiState.currentId = aiState.sessions[0].id;
+      } else if (aiState.currentId === "bills_quick_session") {
+        aiState.currentId = "";
       }
       renderAiSessionSelect();
       renderAiMessages();
@@ -573,67 +827,633 @@
     const titleEl = $("#ai-current-title");
     if (titleEl) titleEl.textContent = cur ? (cur.title || "未命名对话") : "新对话";
 
-    const listBox = $("#ai-history-list");
-    if (listBox) {
+    const bindSessionList = (container, closeModal) => {
+      if (!container) return;
       if (!visibleSessions.length) {
-        listBox.innerHTML = `<div class="muted-text" style="padding:20px;text-align:center;">暂无历史对话</div>`;
-      } else {
-        listBox.innerHTML = visibleSessions.map((s) => `
-          <div class="ai-hist-item ${s.id === aiState.currentId ? "active" : ""}" data-sid="${escapeHtml(s.id)}">
-            <div class="ai-hist-main">
-              <div class="ai-hist-title">${escapeHtml(s.title || "未命名对话")}</div>
-              <div class="ai-hist-sub">${(s.messages || []).length} 条消息</div>
-            </div>
+        container.innerHTML = `<div class="muted-text" style="padding:18px 10px;text-align:center;font-size:12px;">暂无历史对话</div>`;
+        return;
+      }
+      container.innerHTML = visibleSessions.map((s) => `
+        <div class="ai-hist-item ${s.id === aiState.currentId ? "active" : ""}" data-sid="${escapeHtml(s.id)}">
+          <div class="ai-hist-main">
+            <div class="ai-hist-title">${escapeHtml(s.title || "未命名对话")}</div>
+            <div class="ai-hist-sub">${(s.messages || []).length} 条消息</div>
+          </div>
+          <div class="ai-hist-btns">
             <button type="button" class="ai-hist-del ai-hist-rename" data-ren-sid="${escapeHtml(s.id)}" data-ren-title="${escapeHtml(s.title || "")}" title="重命名对话">✎</button>
             <button type="button" class="ai-hist-del" data-del-sid="${escapeHtml(s.id)}" title="删除对话">✕</button>
           </div>
-        `).join("");
-        listBox.querySelectorAll(".ai-hist-item").forEach((row) => {
-          row.addEventListener("click", (ev) => {
-            if (ev.target.closest(".ai-hist-del")) return;
-            aiState.currentId = row.dataset.sid;
-            $("#ai-history-modal")?.classList.add("hidden");
+        </div>
+      `).join("");
+      container.querySelectorAll(".ai-hist-item").forEach((row) => {
+        row.addEventListener("click", (ev) => {
+          if (ev.target.closest(".ai-hist-del")) return;
+          aiState.currentId = row.dataset.sid;
+          if (closeModal) $("#ai-history-modal")?.classList.add("hidden");
+          renderAiSessionSelect();
+          renderAiMessages();
+          checkAndReattachAiRun();
+        });
+      });
+      container.querySelectorAll(".ai-hist-rename").forEach((btn) => {
+        btn.addEventListener("click", async (ev) => {
+          ev.stopPropagation();
+          const sid = btn.dataset.renSid;
+          const oldTitle = btn.dataset.renTitle || "";
+          const next = prompt("输入新的对话名称：", oldTitle);
+          if (next === null) return;
+          const title = next.trim().slice(0, 40);
+          if (!title) return toast("名称不能为空");
+          try {
+            await api("/api/ai/sessions", { method: "POST", body: JSON.stringify({ action: "rename", id: sid, title }) });
+            const target = aiState.sessions.find((x) => x.id === sid);
+            if (target) target.title = title;
+            renderAiSessionSelect();
+            toast("对话已重命名");
+          } catch (err) { toast(err.message || "重命名失败"); }
+        });
+      });
+      container.querySelectorAll(".ai-hist-del").forEach((btn) => {
+        btn.addEventListener("click", async (ev) => {
+          ev.stopPropagation();
+          const sid = btn.dataset.delSid;
+          try {
+            await api("/api/ai/sessions", { method: "POST", body: JSON.stringify({ action: "delete", id: sid }) });
+            aiState.sessions = aiState.sessions.filter((x) => x.id !== sid);
+            if (aiState.currentId === sid) {
+              const next = aiState.sessions.find((x) => x.id !== "bills_quick_session");
+              aiState.currentId = next ? next.id : "";
+            }
             renderAiSessionSelect();
             renderAiMessages();
-          });
+            toast("已删除对话");
+          } catch (err) { toast(err.message || "删除失败"); }
         });
-        listBox.querySelectorAll(".ai-hist-rename").forEach((btn) => {
-          btn.addEventListener("click", async (ev) => {
-            ev.stopPropagation();
-            const sid = btn.dataset.renSid;
-            const oldTitle = btn.dataset.renTitle || "";
-            const next = prompt("输入新的对话名称：", oldTitle);
-            if (next === null) return;
-            const title = next.trim().slice(0, 40);
-            if (!title) return toast("名称不能为空");
-            try {
-              await api("/api/ai/sessions", { method: "POST", body: JSON.stringify({ action: "rename", id: sid, title }) });
-              const target = aiState.sessions.find((x) => x.id === sid);
-              if (target) target.title = title;
-              renderAiSessionSelect();
-              toast("对话已重命名");
-            } catch (err) { toast(err.message || "重命名失败"); }
-          });
-        });
-        listBox.querySelectorAll(".ai-hist-del").forEach((btn) => {
-          btn.addEventListener("click", async (ev) => {
-            ev.stopPropagation();
-            const sid = btn.dataset.delSid;
-            try {
-              await api("/api/ai/sessions", { method: "POST", body: JSON.stringify({ action: "delete", id: sid }) });
-              aiState.sessions = aiState.sessions.filter((x) => x.id !== sid);
-              if (aiState.currentId === sid) {
-                const next = aiState.sessions.find((x) => x.id !== "bills_quick_session");
-                aiState.currentId = next ? next.id : "";
-              }
-              renderAiSessionSelect();
-              renderAiMessages();
-              toast("已删除对话");
-            } catch (err) { toast(err.message || "删除失败"); }
-          });
-        });
+      });
+    };
+
+    bindSessionList($("#ai-history-list"), true);
+    bindSessionList($("#ai-rail-sessions"), false);
+  }
+
+  function summarizeToolArgs(args) {
+    if (!args || typeof args !== "object") return "";
+    const keys = Object.keys(args);
+    if (!keys.length) return "";
+    const parts = [];
+    for (const k of keys.slice(0, 3)) {
+      const v = args[k];
+      const s = typeof v === "string" ? v : JSON.stringify(v);
+      parts.push(`${k}=${String(s || "").slice(0, 48)}`);
+    }
+    return parts.join(" ");
+  }
+
+  function getAiToolLabel(name) {
+    if (!name) return "工具";
+    if (AI_TOOL_LABELS[name]) return AI_TOOL_LABELS[name];
+    if (name.startsWith("mcp__")) return `🔌 ${name.replace(/^mcp__/, "").replace("__", ":")}`;
+    return name;
+  }
+
+  function formatToolTarget(t) {
+    const a = t.args || {};
+    const nm = t.name || "";
+    const base = (p) => String(p || "").replace(/^.*\/novanas\//, "").replace(/^.*\//, "");
+    if (nm === "code_read") {
+      const range = a.start_line ? ` L${a.start_line}${a.end_line ? "-" + a.end_line : ""}` : "";
+      return `${base(a.path) || a.path || ""}${range}`;
+    }
+    if (nm === "code_edit" || nm === "code_write") return base(a.path) || a.path || "";
+    if (nm === "code_grep") return `"${String(a.pattern || "").slice(0, 32)}"${a.file_glob ? " " + a.file_glob : ""}`;
+    if (nm === "code_deploy") return `${a.action || "check"}${a.msg ? " · " + String(a.msg).slice(0, 36) : ""}`;
+    if (nm === "run_shell") return String(a.command || "").slice(0, 56);
+    if (nm === "load_skill") return String(a.skill_id || "");
+    if (nm === "load_toolset") return Array.isArray(a.toolsets) ? a.toolsets.join(", ") : String(a.toolsets || "");
+    if (nm === "spawn_subagent") return `${a.role || "子代理"} (${a.profile || "research"})`;
+    if (nm === "service_control") return `${a.service || ""} ${a.action || ""}`.trim();
+    if (nm === "proxy_control") return `${a.action || "status"}${a.node ? " → " + a.node : (a.mode ? " → " + a.mode : "")}`;
+    if (nm === "web_search") return String(a.query || "").slice(0, 40);
+    if (nm === "fetch_webpage") return String(a.url || "").slice(0, 44);
+    if (nm === "pc_remote_control") return `${a.type || "status"}${a.action ? " · " + a.action : ""}`;
+    return summarizeToolArgs(a);
+  }
+
+  function renderColoredDiffHtml(diffText) {
+    return String(diffText || "").split("\n").map((ln) => {
+      const esc = escapeHtml(ln);
+      if (ln.startsWith("+++") || ln.startsWith("---")) return `<div class="ai-diff-meta">${esc}</div>`;
+      if (ln.startsWith("@@")) return `<div class="ai-diff-hunk">${esc}</div>`;
+      if (ln.startsWith("+")) return `<div class="ai-diff-add">${esc}</div>`;
+      if (ln.startsWith("-")) return `<div class="ai-diff-del">${esc}</div>`;
+      return `<div class="ai-diff-ctx">${esc}</div>`;
+    }).join("");
+  }
+
+  function formatToolDetailHtml(t) {
+    const raw = String(t.preview || t.result || "").trim();
+    if (!raw) return "";
+    try {
+      const obj = JSON.parse(raw);
+      if (obj && typeof obj === "object") {
+        if (obj.error) return `<div class="ai-step-err">⚠ ${escapeHtml(String(obj.error))}</div>`;
+        if (obj.diff) return `<div class="ai-diff-block">${renderColoredDiffHtml(obj.diff)}</div>`;
+        if (obj.output) return `<pre class="ai-step-code">${escapeHtml(String(obj.output))}</pre>`;
+        if (obj.content) return `<pre class="ai-step-code">${escapeHtml(String(obj.content))}</pre>`;
+        if (obj.report) return `<pre class="ai-step-code">${escapeHtml(String(obj.report))}</pre>`;
+        if (Array.isArray(obj.matches)) return `<pre class="ai-step-code">${escapeHtml(obj.matches.join("\n") || "(无匹配)")}</pre>`;
+        if (Array.isArray(obj.tools_now_available)) {
+          return `<div class="ai-step-note">已动态挂载：${escapeHtml(obj.tools_now_available.join("、"))}</div>`;
+        }
+        return `<pre class="ai-step-code">${escapeHtml(JSON.stringify(obj, null, 2))}</pre>`;
+      }
+    } catch {}
+    // Fallback for truncated JSON previews (common when preview is capped at 450 chars)
+    const dm = raw.match(/"diff":\s*"([\s\S]+?)(?:"\s*\}|$)/);
+    if (dm) {
+      const unesc = dm[1].replace(/\\n/g, "\n").replace(/\\t/g, "\t").replace(/\\"/g, '"');
+      return `<div class="ai-diff-block">${renderColoredDiffHtml(unesc)}</div>`;
+    }
+    const om = raw.match(/"(?:output|content|report)":\s*"([\s\S]+?)(?:"\s*[,}]|$)/);
+    if (om) {
+      const unesc = om[1].replace(/\\n/g, "\n").replace(/\\t/g, "\t").replace(/\\"/g, '"');
+      return `<pre class="ai-step-code">${escapeHtml(unesc)}</pre>`;
+    }
+    return `<pre class="ai-step-code">${escapeHtml(raw)}</pre>`;
+  }
+
+  function renderAgentTraceHtml(m, isLive = false) {
+    const skills = m.skills_loaded || [];
+    const toolsets = m.toolsets_loaded || [];
+    const subagents = m.subagents || [];
+    const plan = m.plan || [];
+    const tools = m.tools || [];
+    if (!skills.length && !toolsets.length && !subagents.length && !plan.length && !tools.length) return "";
+    const blocks = [];
+    if (skills.length || toolsets.length) {
+      const chips = [
+        ...skills.map((sid) => `<span class="ai-skill-chip">🧩 ${escapeHtml(sid)}</span>`),
+        ...toolsets.map((tid) => `<span class="ai-ts-chip">📦 ${escapeHtml(tid)}</span>`),
+      ];
+      blocks.push(`<div class="ai-skill-chips">${chips.join("")}</div>`);
+    }
+    if (subagents.length) {
+      blocks.push(subagents.map((sa) => `
+        <div class="ai-subagent-card">
+          <div><strong>🤖 子代理 · ${escapeHtml(sa.role || "调研员")}</strong>（${escapeHtml(sa.profile || "research")}）${sa.done ? ` · 已完成 (${sa.steps || 0} 步)` : " · 独立上下文运行中..."}</div>
+          ${sa.task ? `<div class="muted-text" style="font-size:11px;">${escapeHtml(sa.task)}</div>` : ""}
+        </div>
+      `).join(""));
+    }
+    if (plan.length) {
+      const doneCnt = plan.filter((t) => t.status === "done").length;
+      const pct = Math.round((doneCnt / Math.max(1, plan.length)) * 100);
+      const iconMap = { done: "✓", in_progress: "●", failed: "✕", pending: "○" };
+      blocks.push(`
+        <div class="ai-plan-box">
+          <div class="ai-plan-head">
+            <span>📋 任务进度 · ${doneCnt}/${plan.length}</span>
+            <span class="ai-plan-bar"><i style="width:${pct}%"></i></span>
+          </div>
+          ${plan.map((t) => `<div class="ai-plan-row ${escapeHtml(t.status || "pending")}"><span>${iconMap[t.status] || "○"}</span><span>${escapeHtml(t.title || "")}</span></div>`).join("")}
+        </div>
+      `);
+    }
+    if (tools.length) {
+      const runningTool = tools.find((t) => t.running);
+      const totalMs = tools.reduce((acc, t) => acc + (Number(t.duration_ms) || 0), 0);
+      const totalStr = totalMs >= 1000 ? `${(totalMs / 1000).toFixed(1)}s` : (totalMs > 0 ? `${totalMs}ms` : "");
+      const sumHtml = runningTool
+        ? `<span class="ai-live-dot"></span><span>正在执行 · ${escapeHtml(getAiToolLabel(runningTool.name))}</span><span class="ai-sum-target">${escapeHtml(formatToolTarget(runningTool))}</span><span class="ai-sum-meta">第 ${tools.length} 步</span>`
+        : `<span class="ai-done-star">✦</span><span>已完成 ${tools.length} 个步骤</span>${totalStr ? `<span class="ai-sum-meta">${totalStr}</span>` : ""}<span class="ai-sum-chev">▾</span>`;
+
+      const rows = tools.map((t) => {
+        const lbl = getAiToolLabel(t.name);
+        const stCls = t.running ? "running" : (t.ok === false ? "err" : "ok");
+        const stIcon = t.running ? "●" : (t.ok === false ? "✕" : "✓");
+        const target = formatToolTarget(t);
+        const durStr = t.running ? "执行中" : (t.duration_ms != null ? (t.duration_ms >= 1000 ? `${(t.duration_ms / 1000).toFixed(1)}s` : `${t.duration_ms}ms`) : "");
+        const detailHtml = formatToolDetailHtml(t);
+        if (!detailHtml) {
+          return `
+            <div class="ai-step-line ${stCls}">
+              <span class="ai-step-dot ${stCls}">${stIcon}</span>
+              <span class="ai-step-lbl">${escapeHtml(lbl)}</span>
+              ${target ? `<code class="ai-step-target" title="${escapeHtml(target)}">${escapeHtml(target)}</code>` : ""}
+              <span class="ai-step-dur">${escapeHtml(durStr)}</span>
+            </div>
+          `;
+        }
+        return `
+          <details class="ai-step-item ${stCls}">
+            <summary class="ai-step-line ${stCls}">
+              <span class="ai-step-dot ${stCls}">${stIcon}</span>
+              <span class="ai-step-lbl">${escapeHtml(lbl)}</span>
+              ${target ? `<code class="ai-step-target" title="${escapeHtml(target)}">${escapeHtml(target)}</code>` : ""}
+              <span class="ai-step-dur">${escapeHtml(durStr)}</span>
+            </summary>
+            <div class="ai-step-body">${detailHtml}</div>
+          </details>
+        `;
+      }).join("");
+      blocks.push(`
+        <details class="ai-steps-details ${runningTool ? "is-running" : ""}" ${isLive ? "open" : ""}>
+          <summary class="ai-steps-summary">${sumHtml}</summary>
+          <div class="ai-steps-timeline">${rows}</div>
+        </details>
+      `);
+    }
+    return `<div class="ai-agent-trace">${blocks.join("")}</div>`;
+  }
+
+  async function forkAiSessionAt(msgIndex) {
+    if (aiState.sending || !aiState.currentId) return;
+    try {
+      const res = await api("/api/ai/sessions", {
+        method: "POST",
+        body: JSON.stringify({ action: "fork", id: aiState.currentId, msg_index: msgIndex }),
+      });
+      if (res.sessions) aiState.sessions = res.sessions;
+      if (res.session?.id) aiState.currentId = res.session.id;
+      renderAiSessionSelect();
+      renderAiMessages();
+      toast("已从该节点创建分支会话 🌿（原对话完好保留）");
+      $("#ai-input")?.focus();
+    } catch (e) { toast(e.message || "分叉失败"); }
+  }
+
+  async function retryAiMessageAt(msgIndex) {
+    if (aiState.sending || !aiState.currentId) return;
+    const sess = aiState.sessions.find((s) => s.id === aiState.currentId);
+    if (!sess || !sess.messages || !sess.messages.length) return;
+    // Locate the user message for this turn
+    let uIdx = msgIndex;
+    if (sess.messages[uIdx]?.role !== "user") {
+      while (uIdx >= 0 && sess.messages[uIdx]?.role !== "user") uIdx--;
+    }
+    if (uIdx < 0) return;
+    const promptText = (sess.messages[uIdx]?.content || "").trim();
+    if (!promptText) return;
+    try {
+      const res = await api("/api/ai/sessions", {
+        method: "POST",
+        body: JSON.stringify({ action: "rewind", id: aiState.currentId, msg_index: uIdx }),
+      });
+      if (res.sessions) aiState.sessions = res.sessions;
+      renderAiMessages();
+      sendAiMessage(promptText);
+    } catch (e) { toast(e.message || "重试失败"); }
+  }
+
+  // --- Live Execution Visual Feedback Timer + Artifact Extraction & Viewer ---
+  let aiLiveStartedAt = 0;
+  let aiLiveTimerHandle = null;
+  let currentArtifactMeta = null;
+  let currentArtifactView = "preview";
+  let currentArtifactLightBg = true;
+
+  function formatElapsedClock(ms) {
+    const sec = Math.max(0, ms / 1000);
+    if (sec < 60) return `${sec.toFixed(1)}s`;
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${m}m ${String(s).padStart(2, "0")}s`;
+  }
+
+  function startAiLiveTimer(seedElapsedSec = 0) {
+    aiLiveStartedAt = Date.now() - Math.max(0, Number(seedElapsedSec) || 0) * 1000;
+    if (aiLiveTimerHandle) clearInterval(aiLiveTimerHandle);
+    const tick = () => {
+      const txt = formatElapsedClock(Date.now() - aiLiveStartedAt);
+      $$(".ai-live-timer").forEach((el) => { el.textContent = txt; });
+    };
+    tick();
+    aiLiveTimerHandle = setInterval(tick, 120);
+  }
+
+  function stopAiLiveTimer() {
+    if (aiLiveTimerHandle) {
+      clearInterval(aiLiveTimerHandle);
+      aiLiveTimerHandle = null;
+    }
+  }
+
+  function updateAiTopbarLiveStatus(text) {
+    const t = $("#ai-topbar-live-text");
+    if (t && text) t.textContent = text;
+  }
+
+  function renderAiLiveCardHtml(m, hasStreamedText = false) {
+    const tools = m.tools || [];
+    const runningTool = tools.find((t) => t.running);
+    const status = runningTool
+      ? `正在执行 ${getAiToolLabel(runningTool.name)}${formatToolTarget(runningTool) ? ` · ${formatToolTarget(runningTool)}` : ""}`
+      : (m.statusText || "Agent 思考与规划中...");
+    updateAiTopbarLiveStatus(hasStreamedText ? "正在生成回复" : status);
+    const elapsedStr = aiLiveStartedAt ? formatElapsedClock(Date.now() - aiLiveStartedAt) : "0.0s";
+    if (hasStreamedText) {
+      const charCnt = (m.content || "").length;
+      return `
+        <div class="ai-stream-bar">
+          <div class="ai-stream-bar-l">
+            <span class="ai-live-orb sm"></span>
+            <span>正在流式输出 · ${charCnt} 字</span>
+          </div>
+          <span class="ai-live-timer">${elapsedStr}</span>
+        </div>
+      `;
+    }
+    const stepBadge = tools.length ? `<span class="ai-live-step-pill">第 ${tools.length} 步</span>` : "";
+    return `
+      <div class="ai-live-card">
+        <div class="ai-live-card-l">
+          <span class="ai-live-orb"></span>
+          <span class="ai-live-text">${escapeHtml(status)}</span>
+        </div>
+        <div class="ai-live-card-r">
+          ${stepBadge}
+          <span class="ai-live-timer">${elapsedStr}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function extractMessageArtifacts(m) {
+    const seen = new Map();
+    const addPath = (rawPath, label = "") => {
+      const p = String(rawPath || "").trim().replace(/^file:\/\//i, "").replace(/#L\d+(?:-L?\d+)?$/, "");
+      if (!p || !isSafeLocalLinkTarget(p)) return;
+      const key = normalizeArtifactKey(p);
+      if (!key || seen.has(key)) return;
+      const name = p.split("/").filter(Boolean).pop() || p;
+      const info = classifyArtifactExt(p);
+      seen.set(key, { path: p, key, name, label: label || name, kind: info.kind, badge: info.badge });
+    };
+
+    // 1. Files explicitly written or modified by agent tools
+    for (const t of (m.tools || [])) {
+      if (!["write_file", "code_write", "code_edit"].includes(t.name)) continue;
+      if (t.ok === false) continue;
+      const p = t.args?.path;
+      if (p) addPath(p);
+    }
+
+    // 2. Local markdown links [label](path) and backtick file paths in reply
+    const text = String(m.content || "");
+    const linkRe = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+    let lm;
+    while ((lm = linkRe.exec(text)) !== null) {
+      const href = lm[2];
+      if (!/^https?:\/\//i.test(href) && isSafeLocalLinkTarget(href)) {
+        addPath(href, lm[1]);
       }
     }
+    const codeRe = /`([^`\n]+)`/g;
+    let cm;
+    while ((cm = codeRe.exec(text)) !== null) {
+      if (isLikelyArtifactPath(cm[1])) addPath(cm[1]);
+    }
+    return Array.from(seen.values()).slice(0, 8);
+  }
+
+  function renderAiArtifactsHtml(m) {
+    if (m.thinking) return "";
+    const items = extractMessageArtifacts(m);
+    if (!items.length) return "";
+    const liveBlocks = [];
+    const imgBlocks = [];
+    const fileCards = [];
+
+    for (const it of items) {
+      const enc = encodeURIComponent(it.path);
+      const rawUrl = `/api/ai/artifact?path=${enc}&mode=raw`;
+      const dlUrl = `/api/ai/artifact?path=${enc}&mode=download`;
+      if (it.kind === "svg" || it.kind === "html") {
+        liveBlocks.push(`
+          <div class="ai-art-live-card">
+            <div class="ai-art-live-bar">
+              <div class="ai-art-live-info">
+                <span class="ai-art-ext-badge">${escapeHtml(it.badge)}</span>
+                <span class="ai-art-live-name" title="${escapeHtml(it.path)}">${escapeHtml(it.name)}</span>
+              </div>
+              <div class="btn-group">
+                <button type="button" class="btn btn-xs btn-primary ai-art-open-btn" data-artifact-path="${escapeHtml(it.path)}" data-art-view="preview">全屏预览</button>
+                <button type="button" class="btn btn-xs btn-soft ai-art-open-btn" data-artifact-path="${escapeHtml(it.path)}" data-art-view="source">源码</button>
+                <a class="btn btn-xs btn-ghost" href="${dlUrl}" download>下载</a>
+              </div>
+            </div>
+            <div class="ai-art-live-frame-wrap">
+              <iframe class="ai-art-live-frame" src="${rawUrl}" sandbox="allow-scripts" loading="lazy" title="${escapeHtml(it.name)}"></iframe>
+            </div>
+          </div>
+        `);
+      } else if (it.kind === "image") {
+        imgBlocks.push(`
+          <div class="ai-art-img-card ai-art-open-btn" data-artifact-path="${escapeHtml(it.path)}" data-art-view="preview" title="点击查看大图">
+            <img src="${rawUrl}" alt="${escapeHtml(it.name)}" loading="lazy" />
+            <div class="ai-art-live-bar">
+              <div class="ai-art-live-info">
+                <span class="ai-art-ext-badge">${escapeHtml(it.badge)}</span>
+                <span class="ai-art-live-name">${escapeHtml(it.name)}</span>
+              </div>
+              <span class="ais-soft-tag">点击放大</span>
+            </div>
+          </div>
+        `);
+      } else {
+        fileCards.push(`
+          <div class="ai-art-file-card ai-art-open-btn" data-artifact-path="${escapeHtml(it.path)}" data-art-view="preview" title="点击直接打开查看">
+            <span class="ai-art-ext-badge">${escapeHtml(it.badge)}</span>
+            <div class="ai-art-file-meta">
+              <div class="ai-art-file-name">${escapeHtml(it.name)}</div>
+              <div class="ai-art-file-path">${escapeHtml(it.key)}</div>
+            </div>
+            <span class="ais-soft-tag">打开</span>
+          </div>
+        `);
+      }
+    }
+
+    return `
+      <div class="ai-artifacts-shelf">
+        ${liveBlocks.join("")}
+        ${imgBlocks.join("")}
+        ${fileCards.length ? `<div class="ai-art-files-row">${fileCards.join("")}</div>` : ""}
+      </div>
+    `;
+  }
+
+  function renderAiArtifactModalBody() {
+    const body = $("#ai-art-body");
+    const meta = currentArtifactMeta;
+    if (!body || !meta) return;
+
+    const showBgBtn = (currentArtifactView === "preview") && (meta.kind === "svg" || meta.kind === "image");
+    $("#btn-ai-art-bg")?.classList.toggle("hidden", !showBgBtn);
+    if ($("#btn-ai-art-bg")) $("#btn-ai-art-bg").textContent = currentArtifactLightBg ? "深色画布" : "浅色画布";
+    body.classList.toggle("light-canvas", showBgBtn && currentArtifactLightBg);
+
+    $$("#ai-art-view-seg .ais-seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.artView === currentArtifactView);
+    });
+
+    if (currentArtifactView === "source" || meta.kind === "code") {
+      const code = meta.content || "";
+      body.innerHTML = `<pre class="ai-art-code-stage">${escapeHtml(code)}${meta.truncated ? "\n\n...（文件超过 256KB，已截断预览，可点击右上角下载完整文件）" : ""}</pre>`;
+      return;
+    }
+    if (meta.kind === "svg" || meta.kind === "html") {
+      body.innerHTML = `<iframe class="ai-art-iframe" src="${meta.raw_url}" sandbox="allow-scripts" title="${escapeHtml(meta.name)}"></iframe>`;
+      return;
+    }
+    if (meta.kind === "image") {
+      body.innerHTML = `<div class="ai-art-img-stage"><img src="${meta.raw_url}" alt="${escapeHtml(meta.name)}" /></div>`;
+      return;
+    }
+    if (meta.kind === "markdown") {
+      body.innerHTML = `<div class="ai-art-md-stage">${renderSimpleMd(meta.content || "")}</div>`;
+      return;
+    }
+    if (meta.kind === "pdf") {
+      body.innerHTML = `<iframe class="ai-art-iframe" src="${meta.raw_url}" title="${escapeHtml(meta.name)}"></iframe>`;
+      return;
+    }
+    if (meta.kind === "video") {
+      body.innerHTML = `<div class="ai-art-media-stage"><video controls playsinline src="${meta.raw_url}"></video></div>`;
+      return;
+    }
+    if (meta.kind === "audio") {
+      body.innerHTML = `<div class="ai-art-media-stage"><div class="ais-card-title">${escapeHtml(meta.name)}</div><audio controls src="${meta.raw_url}"></audio></div>`;
+      return;
+    }
+    body.innerHTML = `
+      <div class="ai-art-media-stage">
+        <div class="ais-card-title">${escapeHtml(meta.name)}</div>
+        <div class="muted-text" style="font-size:12.5px;">该文件类型暂不支持内嵌预览，可直接下载或跳转所在目录查看</div>
+        <a class="btn btn-sm btn-primary" href="${meta.download_url}" download>下载文件</a>
+      </div>
+    `;
+  }
+
+  function closeAiArtifactModal() {
+    $("#ai-artifact-modal")?.classList.add("hidden");
+    const body = $("#ai-art-body");
+    if (body) body.innerHTML = "";
+    currentArtifactMeta = null;
+  }
+
+  async function openAiArtifactViewer(rawPath, preferView = "preview") {
+    if (!rawPath) return;
+    const modal = $("#ai-artifact-modal");
+    const body = $("#ai-art-body");
+    if (!modal || !body) return;
+    modal.classList.remove("hidden");
+    syncNavGuard();
+    if ($("#ai-art-title")) $("#ai-art-title").textContent = rawPath.split("/").filter(Boolean).pop() || "产物预览";
+    if ($("#ai-art-meta")) $("#ai-art-meta").textContent = "正在加载文件...";
+    body.classList.remove("light-canvas");
+    body.innerHTML = `<div class="ai-art-media-stage"><span class="ai-live-orb"></span><span class="muted-text" style="font-size:12.5px;">正在加载预览...</span></div>`;
+
+    try {
+      const meta = await api(`/api/ai/artifact?path=${encodeURIComponent(rawPath)}&mode=meta`);
+      currentArtifactMeta = meta;
+      const canDual = ["svg", "html", "markdown"].includes(meta.kind);
+      currentArtifactView = (preferView === "source" && (canDual || meta.kind === "code"))
+        ? "source"
+        : (meta.kind === "code" ? "source" : "preview");
+      currentArtifactLightBg = meta.kind === "svg";
+
+      if ($("#ai-art-kind")) $("#ai-art-kind").textContent = (meta.ext ? meta.ext.replace(".", "") : meta.kind).toUpperCase();
+      if ($("#ai-art-title")) $("#ai-art-title").textContent = meta.name || "产物预览";
+      const sizeStr = meta.size >= 1048576 ? `${(meta.size / 1048576).toFixed(2)} MB`
+        : (meta.size >= 1024 ? `${(meta.size / 1024).toFixed(1)} KB` : `${meta.size} B`);
+      if ($("#ai-art-meta")) $("#ai-art-meta").textContent = `${meta.display_path}  ·  ${sizeStr}`;
+
+      $("#ai-art-view-seg")?.classList.toggle("hidden", !canDual);
+      $("#btn-ai-art-copy")?.classList.toggle("hidden", !["svg", "html", "markdown", "code"].includes(meta.kind));
+      $("#btn-ai-art-edit")?.classList.toggle("hidden", !meta.can_edit);
+      $("#btn-ai-art-locate")?.classList.toggle("hidden", !meta.nas_dir);
+      if ($("#btn-ai-art-newtab")) $("#btn-ai-art-newtab").href = meta.raw_url;
+      if ($("#btn-ai-art-download")) $("#btn-ai-art-download").href = meta.download_url;
+
+      renderAiArtifactModalBody();
+    } catch (ex) {
+      body.innerHTML = `<div class="ai-art-media-stage"><div class="ais-status-bar err">无法打开文件：${escapeHtml(ex.message)}</div></div>`;
+    }
+  }
+
+  $("#btn-close-ai-artifact")?.addEventListener("click", closeAiArtifactModal);
+  $("#ai-artifact-modal")?.addEventListener("click", (e) => {
+    if (e.target === $("#ai-artifact-modal")) closeAiArtifactModal();
+  });
+  $$("#ai-art-view-seg .ais-seg-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      currentArtifactView = b.dataset.artView || "preview";
+      renderAiArtifactModalBody();
+    });
+  });
+  $("#btn-ai-art-bg")?.addEventListener("click", () => {
+    currentArtifactLightBg = !currentArtifactLightBg;
+    renderAiArtifactModalBody();
+  });
+  $("#btn-ai-art-copy")?.addEventListener("click", async () => {
+    if (!currentArtifactMeta) return;
+    try {
+      await navigator.clipboard.writeText(currentArtifactMeta.content || "");
+      toast("已复制内容到剪贴板");
+    } catch { toast("复制失败，请手动选中复制"); }
+  });
+  $("#btn-ai-art-edit")?.addEventListener("click", () => {
+    const rel = currentArtifactMeta?.nas_rel;
+    if (!rel) return;
+    closeAiArtifactModal();
+    openTextEditor(rel);
+  });
+  $("#btn-ai-art-locate")?.addEventListener("click", () => {
+    const dir = currentArtifactMeta?.nas_dir;
+    if (!dir) return;
+    closeAiArtifactModal();
+    switchPage("files");
+    loadFiles(dir);
+  });
+
+  // Event delegation inside AI chat messages & artifact markdown stage
+  $("#ai-messages")?.addEventListener("click", (e) => {
+    const link = e.target.closest(".ai-file-link, .ai-art-open-btn");
+    if (!link) return;
+    if (e.target.closest("a[download]")) return;
+    e.preventDefault();
+    const p = link.dataset.artifactPath;
+    if (p) openAiArtifactViewer(p, link.dataset.artView || "preview");
+  });
+  $("#ai-art-body")?.addEventListener("click", (e) => {
+    const link = e.target.closest(".ai-file-link");
+    if (!link) return;
+    e.preventDefault();
+    if (link.dataset.artifactPath) openAiArtifactViewer(link.dataset.artifactPath, "preview");
+  });
+  $("#ai-topbar-live-pill")?.addEventListener("click", () => {
+    const box = $("#ai-messages");
+    if (box) box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
+  });
+
+  function updateAiContextMeter(msgs = []) {
+    const el = $("#ai-ctx-meter");
+    if (!el) return;
+    let bytes = 0;
+    const enc = typeof TextEncoder !== "undefined" ? new TextEncoder() : null;
+    for (const m of (msgs || [])) {
+      const txt = String(m.content || "");
+      bytes += enc ? enc.encode(txt).length : txt.length * 2;
+      if (Array.isArray(m.tools) && m.tools.length) bytes += m.tools.length * 90;
+    }
+    const maxBytes = 256 * 1024;
+    const kb = bytes / 1024;
+    const pct = Math.min(100, Math.round((bytes / maxBytes) * 100));
+    el.textContent = `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} / 256 KB`;
+    el.classList.toggle("warn", pct >= 70 && pct < 90);
+    el.classList.toggle("hot", pct >= 90);
+    el.title = `当前会话上下文约 ${kb.toFixed(1)} KB / 256 KB（${msgs.length} 条消息，按大小滑动窗口，不限条数）`;
   }
 
   function renderAiMessages() {
@@ -641,16 +1461,17 @@
     if (!box) return;
     const sess = aiState.sessions.find((s) => s.id === aiState.currentId);
     const msgs = sess?.messages || [];
+    updateAiContextMeter(msgs);
     if (!msgs.length) {
       box.innerHTML = `
         <div class="ai-welcome">
-          <div class="ai-welcome-title">NovaNAS AI 管家</div>
-          <div class="ai-welcome-sub">已接入你的专属 API，支持实时查看 NAS 硬件状态、搜文件、管磁力下载、读剪贴板与漫画库</div>
+          <div class="ai-welcome-title">NovaNAS Agent Core</div>
+          <div class="ai-welcome-sub">精简 9 核工具按需扩展 · 子代理隔离调研 · MCP 插件生态 · 产物内嵌直开 · 后台断线续跑</div>
           <div class="ai-quick-prompts">
-            <button type="button" class="ai-prompt-chip" data-prompt="帮我体检一下 NAS 当前的 CPU、内存、存储、电池温度和各项服务状态">📊 体检 NAS 状态</button>
-            <button type="button" class="ai-prompt-chip" data-prompt="帮我查看 qBittorrent 当前的下载进度和 DHT 连接状态">🧲 查看磁力下载</button>
-            <button type="button" class="ai-prompt-chip" data-prompt="帮我看看跨端剪贴板里最近有哪些内容，并简单总结一下">📋 总结剪贴板</button>
-            <button type="button" class="ai-prompt-chip" data-prompt="帮我看看 NAS 里目前有哪些电影和本地漫画">📁 查看电影与漫画</button>
+            <button type="button" class="ai-prompt-chip" data-prompt="/status">📊 实时状态 (/status)</button>
+            <button type="button" class="ai-prompt-chip" data-prompt="帮我体检一下 NAS 的存储、电池、代理节点与各项服务状态">📡 系统体检</button>
+            <button type="button" class="ai-prompt-chip" data-prompt="/skills">🧩 查看按需技能库</button>
+            <button type="button" class="ai-prompt-chip" data-prompt="帮我查看 DEV_HANDOFF.md 和最近代码提交记录">🛠️ 查看开发交接</button>
           </div>
         </div>
       `;
@@ -660,19 +1481,194 @@
       return;
     }
     box.innerHTML = "";
-    for (const m of msgs) {
+    msgs.forEach((m, idx) => {
       const div = document.createElement("div");
       div.className = `ai-msg ${m.role === "user" ? "user" : "assistant"}`;
-      const bubbleBody = m.thinking
-        ? `<span class="ai-thinking">思考中...</span>`
-        : (m.role === "user" ? escapeHtml(m.content || "").replace(/\n/g, "<br>") : renderSimpleMd(m.content || ""));
+      const traceHtml = m.role === "assistant" ? renderAgentTraceHtml(m, !!m.thinking) : "";
+      const hasRealText = !!(m.content && m.content !== "思考中...");
+      let bubbleBody = "";
+      if (m.role === "user") {
+        bubbleBody = escapeHtml(m.content || "").replace(/\n/g, "<br>");
+      } else if (m.thinking) {
+        bubbleBody = hasRealText
+          ? `${traceHtml}${renderSimpleMd(m.content || "")}<span class="ai-stream-caret"></span>${renderAiLiveCardHtml(m, true)}`
+          : `${traceHtml}${renderAiLiveCardHtml(m, false)}`;
+      } else {
+        bubbleBody = `${traceHtml}${renderSimpleMd(m.content || "")}${renderAiArtifactsHtml(m)}`;
+      }
+      const modeTag = m.mode && m.mode !== "auto" ? ` · ${m.mode}` : "";
+      const showActs = !m.thinking && !aiState.sending;
+      const metaHtml = m.model && !m.thinking ? `<div class="ai-meta">${escapeHtml(m.model + modeTag)}</div>` : `<div></div>`;
+      const actsHtml = showActs ? `
+        <div class="ai-msg-actions">
+          <button type="button" class="ai-msg-act-btn ai-btn-fork" data-midx="${idx}" title="保留原对话并从此处分叉新会话">🌿 分叉</button>
+          <button type="button" class="ai-msg-act-btn ai-btn-retry" data-midx="${idx}" title="回退到这一轮并重新生成">↻ 重试</button>
+        </div>
+      ` : "";
       div.innerHTML = `
         <div class="ai-bubble">${bubbleBody}</div>
-        ${m.model && !m.thinking ? `<div class="ai-meta">${escapeHtml(m.model)}</div>` : ""}
+        ${(metaHtml || actsHtml) ? `<div class="ai-msg-footer">${metaHtml}${actsHtml}</div>` : ""}
       `;
       box.appendChild(div);
-    }
+    });
+    box.querySelectorAll(".ai-btn-fork").forEach((b) => {
+      b.onclick = () => forkAiSessionAt(parseInt(b.dataset.midx || "0", 10));
+    });
+    box.querySelectorAll(".ai-btn-retry").forEach((b) => {
+      b.onclick = () => retryAiMessageAt(parseInt(b.dataset.midx || "0", 10));
+    });
     box.scrollTop = box.scrollHeight;
+  }
+
+  function setAiRunningUI(running, seedElapsedSec = 0) {
+    aiState.sending = running;
+    const sendBtn = $("#ai-send-btn");
+    const stopBtn = $("#ai-stop-btn");
+    if (sendBtn) {
+      sendBtn.classList.toggle("hidden", running);
+      sendBtn.disabled = running;
+    }
+    if (stopBtn) stopBtn.classList.toggle("hidden", !running);
+    $("#ai-topbar-live-pill")?.classList.toggle("hidden", !running);
+    $("#ai-chat-form")?.classList.toggle("is-running", running);
+    if (running) {
+      updateAiTopbarLiveStatus("Agent 思考中");
+      startAiLiveTimer(seedElapsedSec);
+    } else {
+      stopAiLiveTimer();
+    }
+  }
+
+  async function consumeAiEventStream(resp, sess) {
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let sseBuf = "";
+    let streamedText = "";
+    let finalSession = null;
+
+    const getLiveMsg = () => (sess && sess.messages.length ? sess.messages[sess.messages.length - 1] : null);
+    const updateLiveBubble = () => {
+      const box = $("#ai-messages");
+      const lastBubble = box?.querySelector(".ai-msg.assistant:last-child .ai-bubble");
+      const lm = getLiveMsg();
+      if (lastBubble && lm) {
+        const traceHtml = renderAgentTraceHtml(lm, true);
+        const bodyHtml = streamedText
+          ? `${renderSimpleMd(streamedText)}<span class="ai-stream-caret"></span>${renderAiLiveCardHtml(lm, true)}`
+          : renderAiLiveCardHtml(lm, false);
+        lastBubble.innerHTML = `${traceHtml}${bodyHtml}`;
+        box.scrollTop = box.scrollHeight;
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      sseBuf += decoder.decode(value, { stream: true });
+      const parts = sseBuf.split("\n\n");
+      sseBuf = parts.pop() || "";
+      for (const block of parts) {
+        const line = block.trim();
+        if (!line.startsWith("data:")) continue;
+        let ev = null;
+        try { ev = JSON.parse(line.slice(5).trim()); } catch (_) { continue; }
+        const lm = getLiveMsg();
+        if (ev.type === "run_start") {
+          aiState.activeRunId = ev.run_id || "";
+        } else if (ev.type === "status" && lm) {
+          lm.statusText = ev.text || "";
+          updateLiveBubble();
+        } else if (ev.type === "skill_loaded" && lm) {
+          lm.skills_loaded = lm.skills_loaded || [];
+          if (ev.id && !lm.skills_loaded.includes(ev.id)) lm.skills_loaded.push(ev.id);
+          updateLiveBubble();
+        } else if (ev.type === "toolset_loaded" && lm) {
+          lm.toolsets_loaded = lm.toolsets_loaded || [];
+          if (ev.id && !lm.toolsets_loaded.includes(ev.id)) lm.toolsets_loaded.push(ev.id);
+          updateLiveBubble();
+        } else if (ev.type === "subagent_start" && lm) {
+          lm.subagents = lm.subagents || [];
+          lm.subagents.push({ sub_id: ev.sub_id, role: ev.role, profile: ev.profile, task: ev.task, done: false });
+          lm.statusText = `子代理「${ev.role || "调研员"}」独立执行中...`;
+          updateLiveBubble();
+        } else if (ev.type === "subagent_end" && lm) {
+          lm.subagents = lm.subagents || [];
+          const sa = lm.subagents.find((x) => x.sub_id === ev.sub_id) || lm.subagents[lm.subagents.length - 1];
+          if (sa) { sa.done = true; sa.steps = ev.steps; }
+          lm.statusText = "正在汇总子代理报告...";
+          updateLiveBubble();
+        } else if (ev.type === "plan" && lm) {
+          lm.plan = ev.tasks || [];
+          updateLiveBubble();
+        } else if (ev.type === "tool_start" && lm) {
+          lm.tools = lm.tools || [];
+          lm.tools.push({ call_id: ev.call_id, name: ev.name, args: ev.args || {}, running: true });
+          lm.statusText = `正在执行 ${AI_TOOL_LABELS[ev.name] || ev.name}...`;
+          updateLiveBubble();
+        } else if (ev.type === "tool_end" && lm) {
+          lm.tools = lm.tools || [];
+          const existing = lm.tools.find((t) => t.call_id === ev.call_id) || lm.tools[lm.tools.length - 1];
+          if (existing) {
+            existing.running = false;
+            existing.ok = ev.ok;
+            existing.duration_ms = ev.duration_ms;
+            existing.preview = ev.preview;
+          }
+          lm.statusText = "正在整合工具结果...";
+          updateLiveBubble();
+        } else if (ev.type === "delta" && ev.text) {
+          streamedText += ev.text;
+          if (lm) {
+            lm.content = streamedText;
+          }
+          updateLiveBubble();
+        } else if (ev.type === "done" && ev.session) {
+          finalSession = ev.session;
+        } else if (ev.type === "error") {
+          throw new Error(ev.error || "流式输出异常");
+        }
+      }
+    }
+    return finalSession;
+  }
+
+  async function checkAndReattachAiRun() {
+    if (aiState.sending || !aiState.currentId) return;
+    try {
+      const st = await api(`/api/ai/run/status?session_id=${encodeURIComponent(aiState.currentId)}`);
+      const active = st.active;
+      if (!active || active.status !== "running") return;
+      const sess = aiState.sessions.find((s) => s.id === aiState.currentId);
+      if (!sess) return;
+      aiState.activeRunId = active.run_id;
+      sess.messages.push({
+        role: "assistant",
+        content: active.partial_reply || "",
+        thinking: true,
+        statusText: "已重连正在后台运行的 Agent 任务...",
+        tools: active.tools || [],
+        plan: active.plan || [],
+        skills_loaded: active.skills_loaded || [],
+      });
+      renderAiMessages();
+      setAiRunningUI(true, active.elapsed_sec || 0);
+      try {
+        const resp = await fetch(`/api/ai/run/stream?run_id=${encodeURIComponent(active.run_id)}&from=0`, { credentials: "same-origin" });
+        if (resp.ok && resp.body) {
+          const finalSession = await consumeAiEventStream(resp, sess);
+          if (finalSession) {
+            const idx = aiState.sessions.findIndex((s) => s.id === finalSession.id);
+            if (idx >= 0) aiState.sessions[idx] = finalSession;
+          }
+        }
+      } finally {
+        aiState.activeRunId = "";
+        setAiRunningUI(false);
+        renderAiSessionSelect();
+        renderAiMessages();
+        refreshAiInboxBadge();
+      }
+    } catch {}
   }
 
   async function sendAiMessage(overrideText = "") {
@@ -680,6 +1676,7 @@
     const inp = $("#ai-input");
     const text = (overrideText || inp?.value || "").trim();
     if (!text) return;
+    $("#ai-slash-menu")?.classList.add("hidden");
     if (inp && !overrideText) {
       inp.value = "";
       inp.style.height = "";
@@ -690,69 +1687,31 @@
       renderAiSessionSelect();
     }
     const sess = aiState.sessions.find((s) => s.id === aiState.currentId);
+    setAiRunningUI(true);
     if (sess) {
-      sess.messages.push({ role: "user", content: text });
-      sess.messages.push({ role: "assistant", content: "思考中...", thinking: true });
+      sess.messages.push({ role: "user", content: text, mode: aiState.mode });
+      sess.messages.push({ role: "assistant", content: "", thinking: true, statusText: "Agent 思考与规划中...", tools: [], plan: [], skills_loaded: [] });
       renderAiMessages();
     }
-    aiState.sending = true;
-    const sendBtn = $("#ai-send-btn");
-    if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = "思考中..."; }
     try {
       const model = $("#ai-model-select")?.value || aiState.config?.model || "";
       const resp = await fetch("/api/ai/chat/stream", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: aiState.currentId, message: text, model }),
+        body: JSON.stringify({
+          session_id: aiState.currentId,
+          message: text,
+          model,
+          mode: aiState.mode,
+        }),
       });
       if (!resp.ok || !resp.body) {
         const errData = await resp.json().catch(() => ({}));
         throw new Error(errData.error || `HTTP ${resp.status}`);
       }
 
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder("utf-8");
-      let sseBuf = "";
-      let streamedText = "";
-      let finalSession = null;
-
-      const updateLiveBubble = () => {
-        const box = $("#ai-messages");
-        const lastBubble = box?.querySelector(".ai-msg.assistant:last-child .ai-bubble");
-        if (lastBubble) {
-          lastBubble.innerHTML = renderSimpleMd(streamedText);
-          box.scrollTop = box.scrollHeight;
-        }
-      };
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        sseBuf += decoder.decode(value, { stream: true });
-        const parts = sseBuf.split("\n\n");
-        sseBuf = parts.pop() || "";
-        for (const block of parts) {
-          const line = block.trim();
-          if (!line.startsWith("data:")) continue;
-          let ev = null;
-          try { ev = JSON.parse(line.slice(5).trim()); } catch (_) { continue; }
-          if (ev.type === "delta" && ev.text) {
-            streamedText += ev.text;
-            if (sess && sess.messages.length) {
-              const lastMsg = sess.messages[sess.messages.length - 1];
-              lastMsg.thinking = false;
-              lastMsg.content = streamedText;
-            }
-            updateLiveBubble();
-          } else if (ev.type === "done" && ev.session) {
-            finalSession = ev.session;
-          } else if (ev.type === "error") {
-            throw new Error(ev.error || "流式输出异常");
-          }
-        }
-      }
-
+      const finalSession = await consumeAiEventStream(resp, sess);
       if (finalSession) {
         const idx = aiState.sessions.findIndex((s) => s.id === finalSession.id);
         if (idx >= 0) aiState.sessions[idx] = finalSession;
@@ -761,6 +1720,7 @@
       }
       renderAiSessionSelect();
       renderAiMessages();
+      refreshAiInboxBadge();
     } catch (e) {
       if (sess && sess.messages.length) {
         sess.messages[sess.messages.length - 1] = { role: "assistant", content: `请求失败：${e.message}` };
@@ -768,10 +1728,132 @@
       }
       toast(e.message || "AI 请求失败");
     } finally {
-      aiState.sending = false;
-      if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = "发送"; }
+      aiState.activeRunId = "";
+      setAiRunningUI(false);
     }
   }
+
+  $("#ai-stop-btn")?.addEventListener("click", async () => {
+    try {
+      await api("/api/ai/run/stop", {
+        method: "POST",
+        body: JSON.stringify({ session_id: aiState.currentId, run_id: aiState.activeRunId }),
+      });
+      toast("已发送中断信号");
+    } catch (e) { toast(e.message); }
+  });
+
+  // Mode pills + /compact quick button
+  $$("#ai-mode-bar .ai-mode-pill[data-amode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      aiState.mode = btn.dataset.amode || "auto";
+      $$("#ai-mode-bar .ai-mode-pill[data-amode]").forEach((b) => b.classList.toggle("active", b === btn));
+      const hints = {
+        auto: "输入指令或 / 查看斜杠命令...",
+        chat: "纯净对话模式（零工具负担，直接对话）...",
+        dev: "系统开发模式（已预加载协同规范，直接改码+安全热部署）...",
+        ops: "运维巡检模式（已预加载运维手册，排查服务/代理/硬件）...",
+      };
+      const inp = $("#ai-input");
+      if (inp) inp.placeholder = hints[aiState.mode] || hints.auto;
+    });
+  });
+
+  $("#btn-ai-compact")?.addEventListener("click", () => {
+    if (!aiState.currentId) return toast("当前还没有对话记录");
+    sendAiMessage("/compact");
+  });
+
+  // Slash command menu
+  const AI_SLASH_CMDS = [
+    { cmd: "/dev ", desc: "切至开发模式并执行代码改动与热部署" },
+    { cmd: "/ops ", desc: "切至运维模式排查 NAS 服务与代理" },
+    { cmd: "/chat ", desc: "纯净对话模式（不加载技能与工具）" },
+    { cmd: "/skill ", desc: "按需指定加载某个技能，如 /skill novanas_dev.md ..." },
+    { cmd: "/compact", desc: "压缩当前超长对话历史为高密度摘要" },
+    { cmd: "/status", desc: "零 Token 秒查 NAS 实时硬件、服务与心跳状态" },
+    { cmd: "/skills", desc: "列出全部按需技能及其触发条件" },
+    { cmd: "/heartbeat", desc: "立刻运行一次零 Token 硬件/外网健康巡检" },
+    { cmd: "/rollback", desc: "一键回滚 ~/novanas 代码至上一个正常快照" },
+  ];
+
+  function updateAiSlashMenu() {
+    const inp = $("#ai-input");
+    const menu = $("#ai-slash-menu");
+    if (!inp || !menu) return;
+    const v = inp.value;
+    if (!v.startsWith("/") || v.includes("\n") || v.length > 24) {
+      menu.classList.add("hidden");
+      return;
+    }
+    const q = v.toLowerCase();
+    const matched = AI_SLASH_CMDS.filter((x) => x.cmd.toLowerCase().startsWith(q));
+    if (!matched.length) {
+      menu.classList.add("hidden");
+      return;
+    }
+    menu.innerHTML = matched.map((x) => `
+      <button type="button" class="ai-slash-item" data-scmd="${escapeHtml(x.cmd)}">
+        <span class="ai-slash-cmd">${escapeHtml(x.cmd.trim())}</span>
+        <span class="ai-slash-desc">${escapeHtml(x.desc)}</span>
+      </button>
+    `).join("");
+    menu.classList.remove("hidden");
+    menu.querySelectorAll(".ai-slash-item").forEach((btn) => {
+      btn.onclick = () => {
+        const c = btn.dataset.scmd || "";
+        menu.classList.add("hidden");
+        if (c.endsWith(" ")) {
+          inp.value = c;
+          inp.focus();
+        } else {
+          inp.value = "";
+          sendAiMessage(c);
+        }
+      };
+    });
+  }
+  $("#ai-input")?.addEventListener("input", () => {
+    const inp = $("#ai-input");
+    if (inp) {
+      inp.style.height = "auto";
+      inp.style.height = Math.min(180, Math.max(40, inp.scrollHeight)) + "px";
+    }
+    updateAiSlashMenu();
+  });
+
+  $("#btn-ai-slash")?.addEventListener("click", () => {
+    const inp = $("#ai-input");
+    if (!inp) return;
+    if (!inp.value.startsWith("/")) inp.value = "/";
+    inp.focus();
+    updateAiSlashMenu();
+  });
+
+  // Desktop left session rail toggle, new chat & quick dock
+  $("#btn-ai-rail-toggle")?.addEventListener("click", () => {
+    $(".ai-workbench")?.classList.toggle("rail-collapsed");
+  });
+  $("#btn-ai-rail-new")?.addEventListener("click", () => $("#btn-ai-new")?.click());
+  $("#ai-header-model-btn")?.addEventListener("click", () => openAiSettingsModal("model"));
+  $$(".ai-rail-dock-btn").forEach((b) => {
+    b.addEventListener("click", () => openAiSettingsModal(b.dataset.railTab || "model"));
+  });
+  $("#ai-model-select")?.addEventListener("change", async (e) => {
+    const mdl = (e.target.value || "").trim();
+    if (!mdl) return;
+    const hm = $("#ai-header-model-name");
+    if (hm) hm.textContent = mdl;
+    try {
+      const res = await api("/api/ai/config", { method: "POST", body: JSON.stringify({ action: "set_model", model: mdl }) });
+      if (res.config) aiState.config = res.config;
+      renderAiModelPanel();
+      renderAiQuickModelChips();
+      toast(`已切换并保存默认模型：${mdl}`);
+    } catch (ex) {
+      toast(`保存模型失败：${ex.message}`);
+    }
+  });
 
   $("#ai-chat-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -799,174 +1881,771 @@
     if (!confirm("确定删除当前对话记录吗？")) return;
     try {
       const res = await api("/api/ai/sessions", { method: "POST", body: JSON.stringify({ action: "delete", id: aiState.currentId }) });
-      aiState.sessions = res.sessions || [];
+      aiState.sessions = (res.sessions || []).filter((s) => s.id !== "bills_quick_session");
       aiState.currentId = aiState.sessions[0]?.id || "";
       renderAiSessionSelect();
       renderAiMessages();
     } catch (e) { toast(e.message); }
   });
+  // =====================================================================
+  // Agent Core v4 Settings Studio Controller (Unified 2-Column Studio)
+  // =====================================================================
   let editingProfileId = "";
+  let fetchedEditorModels = [];
+  let aiSkillsCache = [];
+  let aiCronMode = "daily";
+  let aiDefaultModeSel = "auto";
+  const aiProfileTestResults = {};
 
-  function fillAiProfileForm(p) {
-    editingProfileId = p ? p.id : "";
-    $("#ai-cfg-name").value = p ? (p.name || "") : "";
-    $("#ai-cfg-baseurl").value = p ? (p.base_url || "") : "";
-    $("#ai-cfg-key").value = "";
-    $("#ai-cfg-key").placeholder = p && p.has_key ? `已保存 (${p.api_key_masked})，留空不改` : "输入 API Key (sk-...)";
-    $("#ai-cfg-model").value = p ? (p.model || "") : "";
-    $("#ai-cfg-proxy").checked = !!(p && p.use_proxy);
-    $("#ai-cfg-status").textContent = "";
+  const AI_PROVIDER_PRESETS = {
+    deepseek: { name: "DeepSeek", base_url: "https://api.deepseek.com/v1", model: "deepseek-chat", use_proxy: false },
+    openai: { name: "OpenAI", base_url: "https://api.openai.com/v1", model: "gpt-4o", use_proxy: true },
+    openrouter: { name: "OpenRouter", base_url: "https://openrouter.ai/api/v1", model: "anthropic/claude-sonnet-4", use_proxy: true },
+    gemini: { name: "Gemini OpenAI", base_url: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-pro", use_proxy: true },
+    siliconflow: { name: "硅基流动", base_url: "https://api.siliconflow.cn/v1", model: "deepseek-ai/DeepSeek-V3", use_proxy: false },
+    ollama: { name: "本地 Ollama", base_url: "http://192.168.1.4:11434/v1", model: "qwen2.5:14b", use_proxy: false },
+  };
+
+  const AI_PROMPT_PRESETS = {
+    default: "",
+    engineer: "你是 NovaNAS 高级全栈与 Linux 运维工程师。回答严谨直接、用证据说话；修改源码前先核对上下文与交接日志，优先给出清晰 diff 与验证结论，不做无根据猜测。",
+    concise: "回答始终保持极简干练，直击要点，优先用短列表和表格呈现，省略客套废话；能直接调用工具查证或完成的事不反问。",
+  };
+
+  function setCfgStatus(msg = "", level = "") {
+    const el = $("#ai-cfg-status");
+    if (!el) return;
+    el.textContent = msg;
+    el.className = "ais-status-bar" + (level ? ` ${level}` : "") + (msg ? "" : " hidden");
   }
 
-  function renderAiProfileSelect() {
-    const sel = $("#ai-cfg-profile-select");
-    const c = aiState.config || {};
-    const list = c.profiles || [];
-    if (!sel) return;
-    sel.innerHTML = list.map((p) => {
-      const tag = p.id === c.active_profile ? " ★当前" : "";
-      return `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}${tag}</option>`;
-    }).join("");
-    if (editingProfileId && list.some((p) => p.id === editingProfileId)) {
-      sel.value = editingProfileId;
-    } else if (c.active_profile) {
-      sel.value = c.active_profile;
+  function renderAiQuickModelChips() {
+    const bar = $("#ais-quick-model-bar");
+    if (!bar) return;
+    const models = aiState.models || [];
+    const cur = aiState.config?.model || $("#ai-model-select")?.value || "";
+    if (models.length <= 1) {
+      bar.classList.add("hidden");
+      bar.innerHTML = "";
+      return;
     }
+    bar.classList.remove("hidden");
+    const top = models.slice(0, 14);
+    bar.innerHTML = top.map((m) => `
+      <button type="button" class="ais-model-chip ${m === cur ? "active" : ""}" data-qmodel="${escapeHtml(m)}">${escapeHtml(m)}</button>
+    `).join("");
+    bar.querySelectorAll(".ais-model-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sel = $("#ai-model-select");
+        if (sel) {
+          sel.value = btn.dataset.qmodel;
+          sel.dispatchEvent(new Event("change"));
+        }
+      });
+    });
   }
 
-  $("#btn-ai-config")?.addEventListener("click", async () => {
-    await loadAiConfig();
+  function renderFetchedEditorChips() {
+    const wrap = $("#ais-fetched-models-wrap");
+    const box = $("#ais-fetched-chips");
+    if (!wrap || !box) return;
+    if (!fetchedEditorModels.length) {
+      wrap.classList.add("hidden");
+      return;
+    }
+    wrap.classList.remove("hidden");
+    const q = ($("#ais-fetched-search")?.value || "").trim().toLowerCase();
+    const cur = ($("#ai-cfg-model")?.value || "").trim();
+    const filtered = q ? fetchedEditorModels.filter((m) => m.toLowerCase().includes(q)) : fetchedEditorModels;
+    box.innerHTML = filtered.slice(0, 48).map((m) => `
+      <button type="button" class="ais-model-chip ${m === cur ? "active" : ""}" data-emodel="${escapeHtml(m)}">${escapeHtml(m)}</button>
+    `).join("") || `<span class="muted-text" style="font-size:11.5px;">未匹配到模型</span>`;
+    box.querySelectorAll(".ais-model-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if ($("#ai-cfg-model")) $("#ai-cfg-model").value = btn.dataset.emodel;
+        renderFetchedEditorChips();
+      });
+    });
+  }
+
+  function openAiProfileEditor(profile = null) {
+    editingProfileId = profile ? profile.id : "";
+    fetchedEditorModels = [];
+    if ($("#ais-pe-title")) $("#ais-pe-title").textContent = profile ? `编辑接口 · ${profile.name}` : "新增 API 接口";
+    if ($("#ai-cfg-name")) $("#ai-cfg-name").value = profile ? (profile.name || "") : "";
+    if ($("#ai-cfg-baseurl")) $("#ai-cfg-baseurl").value = profile ? (profile.base_url || "") : "";
+    if ($("#ai-cfg-key")) {
+      $("#ai-cfg-key").type = "password";
+      $("#ai-cfg-key").value = "";
+      $("#ai-cfg-key").placeholder = profile && profile.has_key
+        ? `已加密保存 (${profile.api_key_masked})，留空保持不变`
+        : "sk-...（必填）";
+    }
+    if ($("#ai-cfg-model")) $("#ai-cfg-model").value = profile ? (profile.model || "") : "";
+    if ($("#ai-cfg-proxy")) $("#ai-cfg-proxy").checked = !!(profile && profile.use_proxy);
+    if ($("#ais-fetched-search")) $("#ais-fetched-search").value = "";
+    $("#ais-fetched-models-wrap")?.classList.add("hidden");
+    setCfgStatus("");
+    const ed = $("#ais-profile-editor");
+    if (ed) {
+      ed.classList.remove("hidden");
+      ed.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    $("#ai-cfg-name")?.focus();
+  }
+
+  function closeAiProfileEditor() {
+    $("#ais-profile-editor")?.classList.add("hidden");
+    editingProfileId = "";
+    fetchedEditorModels = [];
+    setCfgStatus("");
+  }
+
+  function renderAiModelPanel() {
     const c = aiState.config || {};
     const list = c.profiles || [];
     const active = list.find((p) => p.id === c.active_profile) || list[0] || null;
-    editingProfileId = active ? active.id : "";
-    renderAiProfileSelect();
-    fillAiProfileForm(active);
-    $("#ai-cfg-prompt").value = c.system_prompt || "";
-    $("#ai-cfg-tools").checked = c.enable_tools !== false;
-    if ($("#ai-cfg-shell")) $("#ai-cfg-shell").checked = !!c.enable_shell;
-    $("#ai-config-modal").classList.remove("hidden");
-    syncNavGuard();
-  });
-  $("#ai-cfg-profile-select")?.addEventListener("change", (e) => {
-    const pid = e.target.value;
-    const p = (aiState.config?.profiles || []).find((x) => x.id === pid);
-    if (p) fillAiProfileForm(p);
-  });
-  $("#btn-ai-add-profile")?.addEventListener("click", () => {
-    fillAiProfileForm(null);
-    $("#ai-cfg-status").textContent = "正在新建一套 API 配置，填完点下方「保存并启用」即可保留原配置";
-    $("#ai-cfg-name")?.focus();
-  });
-  $("#btn-ai-del-profile")?.addEventListener("click", async () => {
-    const list = aiState.config?.profiles || [];
-    if (list.length <= 1) { toast("至少保留 1 套配置"); return; }
-    if (!editingProfileId) return;
-    const cur = list.find((x) => x.id === editingProfileId);
-    if (!confirm(`确定删除配置「${cur?.name || editingProfileId}」吗？`)) return;
+    if ($("#ais-active-provider-badge")) $("#ais-active-provider-badge").textContent = active ? active.name : "未配置";
+    if ($("#ais-active-proxy-badge")) $("#ais-active-proxy-badge").classList.toggle("hidden", !(active && active.use_proxy));
+    if ($("#ais-active-url-preview")) {
+      $("#ais-active-url-preview").textContent = active
+        ? `${active.base_url || "—"}  ·  ${active.has_key ? `Key ${active.api_key_masked}` : "⚠ 尚未填写 API Key"}`
+        : "请点击下方「＋ 新增接口」完成首次配置";
+    }
+
+    const activeTest = active ? aiProfileTestResults[active.id] : null;
+    const activeTestEl = $("#ais-active-test-badge");
+    if (activeTestEl) {
+      if (activeTest) {
+        activeTestEl.className = `ais-soft-tag ${activeTest.ok ? "ok" : "err"}`;
+        activeTestEl.textContent = activeTest.ok ? `✓ ${activeTest.latency_ms}ms` : `✕ 连接失败`;
+        activeTestEl.title = activeTest.ok ? (activeTest.detail || "连通正常") : (activeTest.error || "连接失败");
+      } else {
+        activeTestEl.className = "ais-soft-tag hidden";
+        activeTestEl.textContent = "";
+      }
+    }
+
+    const box = $("#ais-profiles-list");
+    if (!box) return;
+    if (!list.length) {
+      box.innerHTML = `<div class="ais-empty">尚未添加任何 API 接口，点击右上角「＋ 新增接口」开始配置。</div>`;
+      return;
+    }
+    box.innerHTML = list.map((p) => {
+      const isAct = p.id === c.active_profile;
+      const tr = aiProfileTestResults[p.id];
+      const testTag = tr
+        ? (tr.ok
+            ? `<span class="ais-soft-tag ok" title="${escapeHtml(tr.detail || "")}">✓ ${tr.latency_ms}ms</span>`
+            : `<span class="ais-soft-tag err" title="${escapeHtml(tr.error || "")}">✕ 异常</span>`)
+        : "";
+      return `
+        <div class="ais-provider-card ${isAct ? "active" : ""}" data-pid="${escapeHtml(p.id)}">
+          <div class="ais-pc-top">
+            <div class="ais-pc-name">${escapeHtml(p.name)}</div>
+            ${isAct ? `<span class="ais-gold-tag">● 当前启用</span>` : `<button type="button" class="btn btn-xs btn-soft ais-p-switch">切换启用</button>`}
+          </div>
+          <div class="ais-mono-sub" title="${escapeHtml(p.base_url || "")}">${escapeHtml(p.base_url || "—")}</div>
+          <div class="ais-pc-tags">
+            <span class="ais-soft-tag">${escapeHtml(p.model || "未设默认模型")}</span>
+            <span class="ais-soft-tag ${p.has_key ? "ok" : "warn"}">${p.has_key ? "已配置 Key" : "缺 Key"}</span>
+            ${p.use_proxy ? `<span class="ais-soft-tag">代理</span>` : ""}
+            ${testTag}
+          </div>
+          ${tr && !tr.ok ? `<div class="ais-status-bar err" style="padding:5px 8px;font-size:11px;">${escapeHtml(tr.error || "连接失败")}</div>` : ""}
+          <div class="ais-pc-foot">
+            <span class="ais-mono-sub" style="margin:0;">${escapeHtml(p.api_key_masked || "未配置密钥")}</span>
+            <div class="btn-group">
+              <button type="button" class="btn btn-xs btn-soft ais-p-test" title="测试该接口真实对话连通性与延迟">测连通</button>
+              <button type="button" class="btn btn-xs btn-soft ais-p-edit">编辑</button>
+              ${list.length > 1 ? `<button type="button" class="btn btn-xs btn-ghost ais-p-del">删</button>` : ""}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    box.querySelectorAll(".ais-provider-card").forEach((card) => {
+      const pid = card.dataset.pid;
+      const prof = list.find((x) => x.id === pid);
+      if (!prof) return;
+      card.querySelector(".ais-p-switch")?.addEventListener("click", async () => {
+        try {
+          const res = await api("/api/ai/config", { method: "POST", body: JSON.stringify({ action: "switch", profile_id: pid }) });
+          if (res.config) aiState.config = res.config;
+          await loadAiConfig();
+          toast(`已切换接口：${prof.name}`);
+          fetchAiModels(false);
+        } catch (ex) { toast(ex.message); }
+      });
+      card.querySelector(".ais-p-test")?.addEventListener("click", async (ev) => {
+        const b = ev.currentTarget;
+        b.disabled = true;
+        b.textContent = "测试中...";
+        try {
+          const res = await api("/api/ai/test", { method: "POST", body: JSON.stringify({ profile_id: pid }) });
+          if (res.ok) {
+            const detail = res.mode === "chat"
+              ? `模型 ${res.model} 对话响应正常（${res.latency_ms}ms）`
+              : `接口 /models 连通正常（${res.models_count || 0} 个模型，${res.latency_ms}ms）`;
+            aiProfileTestResults[pid] = { ok: true, latency_ms: res.latency_ms, detail };
+            toast(`✓「${prof.name}」${detail}`);
+          } else {
+            aiProfileTestResults[pid] = { ok: false, latency_ms: res.latency_ms || 0, error: res.error || "连通测试失败" };
+            toast(`✕「${prof.name}」连通失败：${res.error || "未知错误"}`);
+          }
+          renderAiModelPanel();
+        } catch (ex) {
+          aiProfileTestResults[pid] = { ok: false, latency_ms: 0, error: ex.message };
+          toast(`✕「${prof.name}」测试出错：${ex.message}`);
+          renderAiModelPanel();
+        }
+      });
+      card.querySelector(".ais-p-edit")?.addEventListener("click", () => openAiProfileEditor(prof));
+      card.querySelector(".ais-p-del")?.addEventListener("click", async () => {
+        if (!confirm(`确定删除接口配置「${prof.name}」吗？`)) return;
+        try {
+          const res = await api("/api/ai/config", { method: "POST", body: JSON.stringify({ action: "delete_profile", profile_id: pid }) });
+          if (res.config) aiState.config = res.config;
+          delete aiProfileTestResults[pid];
+          if (editingProfileId === pid) closeAiProfileEditor();
+          await loadAiConfig();
+          toast("已删除接口配置");
+          fetchAiModels(false);
+        } catch (ex) { toast(ex.message); }
+      });
+    });
+  }
+
+  $("#btn-ais-test-active")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const c = aiState.config || {};
+    const pid = c.active_profile || "";
+    const mdl = $("#ai-model-select")?.value || c.model || "";
+    btn.disabled = true;
+    btn.textContent = "测试中...";
     try {
-      const res = await api("/api/ai/config", { method: "POST", body: JSON.stringify({ action: "delete_profile", profile_id: editingProfileId }) });
-      aiState.config = res.config || aiState.config;
-      const next = (aiState.config.profiles || [])[0];
-      editingProfileId = next ? next.id : "";
-      renderAiProfileSelect();
-      fillAiProfileForm(next);
-      toast("已删除该配置");
-      fetchAiModels(false);
-    } catch (ex) { toast(ex.message); }
-  });
-  $("#ai-config-close")?.addEventListener("click", () => $("#ai-config-modal").classList.add("hidden"));
-  $("#ai-config-modal")?.addEventListener("click", (e) => { if (e.target.id === "ai-config-modal") $("#ai-config-modal").classList.add("hidden"); });
-  $("#btn-ai-fetch-models")?.addEventListener("click", async () => {
-    const models = await fetchAiModels(true);
-    if (models.length) {
-      $("#ai-cfg-status").textContent = `可用模型（${models.length}）：${models.join("、")}`;
+      const res = await api("/api/ai/test", { method: "POST", body: JSON.stringify({ profile_id: pid, model: mdl }) });
+      if (res.ok) {
+        const detail = res.mode === "chat"
+          ? `模型 ${res.model} 连通正常（${res.latency_ms}ms）`
+          : `接口连通正常（${res.latency_ms}ms）`;
+        if (pid) aiProfileTestResults[pid] = { ok: true, latency_ms: res.latency_ms, detail };
+        toast(`✓ ${detail}`);
+      } else {
+        if (pid) aiProfileTestResults[pid] = { ok: false, latency_ms: res.latency_ms || 0, error: res.error || "连通失败" };
+        toast(`✕ 连通失败：${res.error || "未知错误"}`);
+      }
+      renderAiModelPanel();
+    } catch (ex) {
+      toast(`✕ 测试失败：${ex.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "测试连通";
     }
   });
-  $("#ai-config-form")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
+
+  $("#btn-ais-test-profile")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const base_url = ($("#ai-cfg-baseurl")?.value || "").trim();
+    if (!base_url) { setCfgStatus("请先填写 Base URL", "err"); return; }
+    btn.disabled = true;
+    btn.textContent = "测试中...";
+    setCfgStatus("正在发送最小测试请求验证 Base URL / API Key / 模型可用性...");
+    try {
+      const res = await api("/api/ai/test", {
+        method: "POST",
+        body: JSON.stringify({
+          profile_id: editingProfileId,
+          base_url,
+          api_key: ($("#ai-cfg-key")?.value || "").trim(),
+          model: ($("#ai-cfg-model")?.value || "").trim(),
+          use_proxy: !!$("#ai-cfg-proxy")?.checked,
+        }),
+      });
+      if (res.ok) {
+        const msg = res.mode === "chat"
+          ? `✓ 连通测试通过（${res.latency_ms}ms）· 模型 ${res.model} 响应正常${res.reply ? `：「${res.reply}」` : ""}`
+          : `✓ 接口 /models 连通正常（${res.latency_ms}ms，共 ${res.models_count || 0} 个模型；填好默认模型可再测真实对话）`;
+        setCfgStatus(msg, "ok");
+        if (editingProfileId) {
+          aiProfileTestResults[editingProfileId] = { ok: true, latency_ms: res.latency_ms, detail: msg };
+          renderAiModelPanel();
+        }
+      } else {
+        setCfgStatus(`✕ 连通测试失败（${res.latency_ms || 0}ms）：${res.error || "未知错误"}`, "err");
+        if (editingProfileId) {
+          aiProfileTestResults[editingProfileId] = { ok: false, latency_ms: res.latency_ms || 0, error: res.error || "连通失败" };
+          renderAiModelPanel();
+        }
+      }
+    } catch (ex) {
+      setCfgStatus(`✕ 连通测试出错：${ex.message}`, "err");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "测试连通性";
+    }
+  });
+
+  $("#btn-ais-refresh-models")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = "刷新中...";
+    try {
+      await fetchAiModels(true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "刷新列表";
+    }
+  });
+  $("#btn-ais-add-profile")?.addEventListener("click", () => openAiProfileEditor(null));
+  $("#btn-ais-cancel-profile")?.addEventListener("click", closeAiProfileEditor);
+  $("#btn-ais-toggle-key")?.addEventListener("click", () => {
+    const inp = $("#ai-cfg-key");
+    if (!inp) return;
+    inp.type = inp.type === "password" ? "text" : "password";
+  });
+  $$("#ais-profile-editor .ais-preset-chip[data-preset]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const p = AI_PROVIDER_PRESETS[chip.dataset.preset];
+      if (!p) return;
+      if (!$("#ai-cfg-name").value.trim()) $("#ai-cfg-name").value = p.name;
+      $("#ai-cfg-baseurl").value = p.base_url;
+      if (!$("#ai-cfg-model").value.trim()) $("#ai-cfg-model").value = p.model;
+      $("#ai-cfg-proxy").checked = p.use_proxy;
+      setCfgStatus(`已填充 ${p.name} 预设，填写 API Key 后可点「测试连通性」或「拉取模型」`);
+    });
+  });
+  $("#ais-fetched-search")?.addEventListener("input", renderFetchedEditorChips);
+  $("#ai-cfg-model")?.addEventListener("input", () => {
+    if (fetchedEditorModels.length) renderFetchedEditorChips();
+  });
+
+  $("#btn-ai-fetch-models")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const base_url = ($("#ai-cfg-baseurl")?.value || "").trim();
+    if (!base_url) { setCfgStatus("请先填写 Base URL", "err"); return; }
+    btn.disabled = true;
+    btn.textContent = "探测中...";
+    setCfgStatus("正在连接接口并拉取可用模型...");
+    try {
+      const res = await api("/api/ai/models", {
+        method: "POST",
+        body: JSON.stringify({
+          profile_id: editingProfileId,
+          base_url,
+          api_key: ($("#ai-cfg-key")?.value || "").trim(),
+          use_proxy: !!$("#ai-cfg-proxy")?.checked,
+        }),
+      });
+      fetchedEditorModels = res.models || [];
+      const ms = res.latency_ms || 0;
+      if ($("#ais-fetched-meta")) {
+        $("#ais-fetched-meta").textContent = `✓ 连接成功（${ms}ms）· 发现 ${fetchedEditorModels.length} 个模型，点击即可填入`;
+      }
+      setCfgStatus(`接口连通正常（${ms}ms），共拉取到 ${fetchedEditorModels.length} 个模型`, "ok");
+      if (fetchedEditorModels.length && !$("#ai-cfg-model").value.trim()) {
+        $("#ai-cfg-model").value = fetchedEditorModels[0];
+      }
+      renderFetchedEditorChips();
+    } catch (ex) {
+      fetchedEditorModels = [];
+      $("#ais-fetched-models-wrap")?.classList.add("hidden");
+      setCfgStatus(`探测失败：${ex.message}`, "err");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "拉取模型";
+    }
+  });
+
+  async function submitAiProfile(setActive = true) {
+    const name = ($("#ai-cfg-name")?.value || "").trim();
+    const base_url = ($("#ai-cfg-baseurl")?.value || "").trim();
+    if (!name || !base_url) { setCfgStatus("配置名称和 Base URL 不能为空", "err"); return; }
     try {
       const res = await api("/api/ai/config", {
         method: "POST",
         body: JSON.stringify({
           action: "save_profile",
           profile_id: editingProfileId,
-          name: $("#ai-cfg-name").value.trim(),
-          base_url: $("#ai-cfg-baseurl").value.trim(),
-          api_key: $("#ai-cfg-key").value.trim(),
-          model: $("#ai-cfg-model").value.trim(),
-          use_proxy: $("#ai-cfg-proxy").checked,
-          set_active: true,
-          system_prompt: $("#ai-cfg-prompt").value.trim(),
-          enable_tools: $("#ai-cfg-tools").checked,
-          enable_shell: !!$("#ai-cfg-shell")?.checked,
+          name,
+          base_url,
+          api_key: ($("#ai-cfg-key")?.value || "").trim(),
+          model: ($("#ai-cfg-model")?.value || "").trim(),
+          use_proxy: !!$("#ai-cfg-proxy")?.checked,
+          set_active: setActive,
         }),
       });
       if (res.config) aiState.config = res.config;
-      toast("已保存并切换到该 API 配置");
-      $("#ai-config-modal").classList.add("hidden");
+      closeAiProfileEditor();
       await loadAiConfig();
-      fetchAiModels(false);
+      toast(setActive ? `已保存并启用接口「${name}」` : `已保存接口「${name}」`);
+      if (setActive) fetchAiModels(false);
+    } catch (ex) {
+      setCfgStatus(`保存失败：${ex.message}`, "err");
+    }
+  }
+  $("#ai-config-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    submitAiProfile(true);
+  });
+  $("#btn-ais-save-only")?.addEventListener("click", () => submitAiProfile(false));
+
+  // --- Tab 2: Autonomy & Persona (Core) ---
+  function updatePromptCounter() {
+    const el = $("#ais-prompt-count");
+    const ta = $("#ai-cfg-prompt");
+    if (el && ta) el.textContent = `${ta.value.length} / 4000 字符`;
+  }
+  function setCoreDefaultModeUI(mode) {
+    aiDefaultModeSel = ["auto", "chat", "dev", "ops"].includes(mode) ? mode : "auto";
+    $$("#ais-default-mode-group .ais-seg-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.mode === aiDefaultModeSel);
+    });
+  }
+  $$("#ais-default-mode-group .ais-seg-btn").forEach((b) => {
+    b.addEventListener("click", () => setCoreDefaultModeUI(b.dataset.mode));
+  });
+  $("#ai-core-rounds")?.addEventListener("input", (e) => {
+    if ($("#ai-core-rounds-val")) $("#ai-core-rounds-val").textContent = `${e.target.value} 轮`;
+  });
+  $("#ai-cfg-prompt")?.addEventListener("input", updatePromptCounter);
+  $$(".ais-prompt-preset").forEach((b) => {
+    b.addEventListener("click", () => {
+      const val = AI_PROMPT_PRESETS[b.dataset.promptPreset];
+      if (val !== undefined && $("#ai-cfg-prompt")) {
+        $("#ai-cfg-prompt").value = val;
+        updatePromptCounter();
+        toast(val ? `已套用「${b.textContent}」提示词模板` : "已清空自定义提示词（恢复默认管家）");
+      }
+    });
+  });
+
+  async function loadAiCoreAutonomyPanel() {
+    await loadAiConfig();
+    const c = aiState.config || {};
+    setCoreDefaultModeUI(c.default_mode || "auto");
+    if ($("#ai-cfg-tools")) $("#ai-cfg-tools").checked = c.enable_tools !== false;
+    if ($("#ai-core-shell")) $("#ai-core-shell").checked = c.enable_shell !== false;
+    const rounds = c.max_rounds || 20;
+    if ($("#ai-core-rounds")) $("#ai-core-rounds").value = rounds;
+    if ($("#ai-core-rounds-val")) $("#ai-core-rounds-val").textContent = `${rounds} 轮`;
+    if ($("#ai-cfg-prompt")) $("#ai-cfg-prompt").value = c.system_prompt || "";
+    updatePromptCounter();
+  }
+
+  $("#ai-core-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const rounds = parseInt($("#ai-core-rounds")?.value || "20", 10) || 20;
+      const res = await api("/api/ai/config", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "save_agent_core",
+          default_mode: aiDefaultModeSel,
+          enable_tools: !!$("#ai-cfg-tools")?.checked,
+          enable_shell: !!$("#ai-core-shell")?.checked,
+          max_rounds: rounds,
+          system_prompt: ($("#ai-cfg-prompt")?.value || "").trim(),
+        }),
+      });
+      if (res.config) aiState.config = res.config;
+      syncAiWorkbenchMode(aiDefaultModeSel);
+      const cb = $("#ais-badge-core");
+      if (cb) cb.textContent = `${rounds}轮`;
+      toast("自治权限与人设配置已保存");
     } catch (ex) { toast(ex.message); }
   });
 
-  // --- Nanobot Sub-tabs: Chat / Memory / Skills / Cron ---
-  async function loadAiMemory() {
-    try {
-      const d = await api("/api/ai/memory");
-      if ($("#ai-memory-editor")) $("#ai-memory-editor").value = d.memory || "";
-      if ($("#ai-history-log")) $("#ai-history-log").textContent = d.history || "暂无事件日志";
-    } catch (e) { toast(e.message); }
-  }
-
-  async function loadAiSkills() {
+  // --- Tab 3: Progressive Skills ---
+  function renderAiSkillsList() {
     const box = $("#ai-skills-list");
     if (!box) return;
+    const q = ($("#ais-skill-search")?.value || "").trim().toLowerCase();
+    const list = aiSkillsCache.filter((s) => {
+      if (!q) return true;
+      return `${s.name || ""} ${s.id || ""} ${s.description || ""}`.toLowerCase().includes(q);
+    });
+    box.innerHTML = "";
+    if (!list.length) {
+      box.innerHTML = `<div class="ais-empty">${q ? "没有匹配的技能" : "暂无按需技能，点击右上角「＋ 新建技能」添加。"}</div>`;
+      return;
+    }
+    for (const s of list) {
+      const card = document.createElement("div");
+      card.className = `ais-card ${s.enabled ? "" : "disabled-card"}`;
+      card.innerHTML = `
+        <div class="ais-card-head">
+          <div class="ais-card-left">
+            <label class="ais-switch" title="启用 / 停用技能"><input type="checkbox" class="ai-skill-chk" ${s.enabled ? "checked" : ""} /><span class="ais-slider"></span></label>
+            <span class="ais-card-title">${escapeHtml(s.name)}</span>
+            <span class="ais-soft-tag ais-mono">${escapeHtml(s.id)}</span>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn btn-xs btn-soft ai-skill-edit">编辑</button>
+            <button type="button" class="btn btn-xs btn-ghost ai-skill-del">删</button>
+          </div>
+        </div>
+        <div class="ais-card-desc gold">触发条件：${escapeHtml(s.description || (s.content || "").slice(0, 120))}</div>
+      `;
+      card.querySelector(".ai-skill-chk").onchange = async (ev) => {
+        const enabled = ev.target.checked;
+        await api("/api/ai/skills", { method: "POST", body: JSON.stringify({ action: "toggle", id: s.id, enabled }) });
+        s.enabled = enabled;
+        card.classList.toggle("disabled-card", !enabled);
+        updateSkillsBadge();
+        toast(enabled ? `已启用技能「${s.name}」` : `已停用技能「${s.name}」`);
+      };
+      card.querySelector(".ai-skill-edit").onclick = () => {
+        if ($("#ai-skill-editor-title")) $("#ai-skill-editor-title").textContent = `编辑技能 · ${s.name}`;
+        $("#ai-skill-id").value = s.id;
+        $("#ai-skill-name").value = s.name;
+        if ($("#ai-skill-desc")) $("#ai-skill-desc").value = s.description || "";
+        $("#ai-skill-content").value = s.content || "";
+        $("#ai-skill-form").classList.remove("hidden");
+        $("#ai-skill-form").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      };
+      card.querySelector(".ai-skill-del").onclick = async () => {
+        if (!confirm(`确定删除技能「${s.name}」吗？`)) return;
+        await api("/api/ai/skills", { method: "POST", body: JSON.stringify({ action: "delete", id: s.id }) });
+        loadAiSkills();
+      };
+      box.appendChild(card);
+    }
+  }
+  function updateSkillsBadge() {
+    const el = $("#ais-badge-skills");
+    if (!el) return;
+    const on = aiSkillsCache.filter((s) => s.enabled).length;
+    el.textContent = aiSkillsCache.length ? `${on}/${aiSkillsCache.length}` : "";
+  }
+  async function loadAiSkills() {
     try {
       const d = await api("/api/ai/skills");
-      const list = d.skills || [];
+      aiSkillsCache = d.skills || [];
+      updateSkillsBadge();
+      renderAiSkillsList();
+    } catch (e) { toast(e.message); }
+  }
+  $("#ais-skill-search")?.addEventListener("input", renderAiSkillsList);
+  $("#btn-ai-new-skill")?.addEventListener("click", () => {
+    if ($("#ai-skill-editor-title")) $("#ai-skill-editor-title").textContent = "新建按需技能";
+    $("#ai-skill-id").value = "";
+    $("#ai-skill-name").value = "";
+    if ($("#ai-skill-desc")) $("#ai-skill-desc").value = "";
+    $("#ai-skill-content").value = "";
+    $("#ai-skill-form").classList.remove("hidden");
+    $("#ai-skill-name")?.focus();
+  });
+  $("#btn-ai-cancel-skill")?.addEventListener("click", () => $("#ai-skill-form")?.classList.add("hidden"));
+  $("#ai-skill-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/ai/skills", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "save",
+          id: $("#ai-skill-id").value,
+          name: $("#ai-skill-name").value.trim(),
+          description: $("#ai-skill-desc")?.value.trim() || "",
+          content: $("#ai-skill-content").value,
+          enabled: true,
+        }),
+      });
+      $("#ai-skill-form").classList.add("hidden");
+      toast("按需技能已保存并生效");
+      loadAiSkills();
+    } catch (ex) { toast(ex.message); }
+  });
+
+  // --- Tab 4: MCP Ecosystem ---
+  function setMcpTransportUI(tp) {
+    const isStdio = tp === "stdio";
+    if ($("#ai-mcp-transport")) $("#ai-mcp-transport").value = isStdio ? "stdio" : "http";
+    $$("#ais-mcp-tp-seg .ais-seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.tp === (isStdio ? "stdio" : "http")));
+    $("#ai-mcp-http-fields")?.classList.toggle("hidden", isStdio);
+    $("#ai-mcp-stdio-fields")?.classList.toggle("hidden", !isStdio);
+  }
+  $$("#ais-mcp-tp-seg .ais-seg-btn").forEach((b) => {
+    b.addEventListener("click", () => setMcpTransportUI(b.dataset.tp));
+  });
+
+  async function loadAiMcpServers() {
+    const box = $("#ai-mcp-list");
+    if (!box) return;
+    try {
+      const d = await api("/api/ai/mcp");
+      const list = d.servers || [];
+      const totalTools = list.filter((s) => s.enabled).reduce((acc, s) => acc + (s.tools || []).length, 0);
+      const mb = $("#ais-badge-mcp");
+      if (mb) mb.textContent = list.length ? (totalTools ? `${totalTools}工具` : String(list.length)) : "";
+
       box.innerHTML = "";
       if (!list.length) {
-        box.innerHTML = `<div class="muted-text">暂无技能，点击右上角「+ 新建技能」添加</div>`;
+        box.innerHTML = `<div class="ais-empty">尚未接入 MCP 插件。点击右上角「＋ 接入 MCP」即可挂载远程 HTTP/SSE 或本地 Stdio 工具生态。</div>`;
         return;
       }
       for (const s of list) {
+        const tools = s.tools || [];
         const card = document.createElement("div");
-        card.className = "ai-item-card";
+        card.className = `ais-card ${s.enabled ? "" : "disabled-card"}`;
+        const ep = s.transport === "stdio"
+          ? `${s.command || ""} ${(s.args || []).join(" ")}`.trim()
+          : (s.url || "");
+        const statusBadge = s.last_error
+          ? `<span class="ais-soft-tag err">探测异常</span>`
+          : (tools.length ? `<span class="ais-soft-tag ok">已挂载 ${tools.length} 工具</span>` : `<span class="ais-soft-tag warn">待探测</span>`);
         card.innerHTML = `
-          <div class="ai-item-head">
-            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-              <input type="checkbox" class="ai-skill-chk" ${s.enabled ? "checked" : ""} />
-              <span class="ai-item-title">${escapeHtml(s.name)}</span>
-              <span class="muted-text" style="font-size:11px;">(${escapeHtml(s.id)})</span>
-            </label>
+          <div class="ais-card-head">
+            <div class="ais-card-left">
+              <label class="ais-switch" title="启用 / 停用 MCP"><input type="checkbox" class="ai-mcp-chk" ${s.enabled ? "checked" : ""} /><span class="ais-slider"></span></label>
+              <span class="ais-card-title">${escapeHtml(s.name || s.id)}</span>
+              <span class="ais-soft-tag">${escapeHtml((s.transport || "http").toUpperCase())}</span>
+              ${statusBadge}
+            </div>
             <div class="btn-group">
-              <button type="button" class="btn btn-xs btn-soft ai-skill-edit">编辑</button>
-              <button type="button" class="btn btn-xs btn-ghost ai-skill-del">删</button>
+              <button type="button" class="btn btn-xs btn-primary ai-mcp-sync">探测</button>
+              <button type="button" class="btn btn-xs btn-soft ai-mcp-edit">编辑</button>
+              <button type="button" class="btn btn-xs btn-ghost ai-mcp-del">删</button>
             </div>
           </div>
-          <div class="ai-item-sub">${escapeHtml((s.content || "").slice(0, 160))}</div>
+          <div class="ais-mono-sub" style="margin:0;">${escapeHtml(ep || "—")}</div>
+          ${tools.length ? `<div class="ais-chip-row" style="margin-top:2px;">${tools.slice(0, 14).map((t) => `<span class="ais-tool-pill">${escapeHtml(t.name)}</span>`).join("")}${tools.length > 14 ? `<span class="ais-soft-tag">+${tools.length - 14}</span>` : ""}</div>` : ""}
+          ${s.last_error ? `<div class="ais-status-bar err" style="padding:6px 9px;font-size:11.5px;">上次探测失败：${escapeHtml(s.last_error)}</div>` : ""}
         `;
-        card.querySelector(".ai-skill-chk").onchange = async (ev) => {
-          await api("/api/ai/skills", { method: "POST", body: JSON.stringify({ action: "toggle", id: s.id, enabled: ev.target.checked }) });
-          toast(ev.target.checked ? `已启用技能「${s.name}」` : `已停用技能「${s.name}」`);
+        card.querySelector(".ai-mcp-chk").onchange = async (ev) => {
+          const enabled = ev.target.checked;
+          await api("/api/ai/mcp", { method: "POST", body: JSON.stringify({ action: "toggle", id: s.id, enabled }) });
+          card.classList.toggle("disabled-card", !enabled);
+          toast(enabled ? `已启用 MCP「${s.name}」` : `已停用 MCP「${s.name}」`);
         };
-        card.querySelector(".ai-skill-edit").onclick = () => {
-          $("#ai-skill-id").value = s.id;
-          $("#ai-skill-name").value = s.name;
-          $("#ai-skill-content").value = s.content;
-          $("#ai-skill-form").classList.remove("hidden");
-          $("#ai-skill-form").scrollIntoView({ behavior: "smooth" });
+        card.querySelector(".ai-mcp-edit").onclick = () => {
+          if ($("#ai-mcp-editor-title")) $("#ai-mcp-editor-title").textContent = `编辑 MCP · ${s.name}`;
+          $("#ai-mcp-id").value = s.id;
+          $("#ai-mcp-name").value = s.name || "";
+          setMcpTransportUI(s.transport || "http");
+          $("#ai-mcp-url").value = s.url || "";
+          $("#ai-mcp-auth").value = "";
+          $("#ai-mcp-auth").placeholder = s.has_headers ? "已配置鉴权 Header，留空保持不变" : "Bearer xxx（可选）";
+          $("#ai-mcp-cmd").value = s.command || "";
+          $("#ai-mcp-args").value = (s.args || []).join(" ");
+          $("#ai-mcp-form").classList.remove("hidden");
+          $("#ai-mcp-form").scrollIntoView({ behavior: "smooth", block: "nearest" });
         };
-        card.querySelector(".ai-skill-del").onclick = async () => {
-          if (!confirm(`确定删除技能「${s.name}」吗？`)) return;
-          await api("/api/ai/skills", { method: "POST", body: JSON.stringify({ action: "delete", id: s.id }) });
-          loadAiSkills();
+        card.querySelector(".ai-mcp-sync").onclick = async (ev) => {
+          const b = ev.target;
+          b.disabled = true; b.textContent = "探测中...";
+          try {
+            const res = await api("/api/ai/mcp", { method: "POST", body: JSON.stringify({ action: "discover", id: s.id }) });
+            toast(`探测成功！发现 ${res.count || 0} 个 MCP 工具`);
+            loadAiMcpServers();
+          } catch (ex) {
+            toast(`探测失败：${ex.message}`);
+            loadAiMcpServers();
+          } finally { b.disabled = false; b.textContent = "探测"; }
+        };
+        card.querySelector(".ai-mcp-del").onclick = async () => {
+          if (!confirm(`确定移除 MCP 插件「${s.name}」吗？`)) return;
+          await api("/api/ai/mcp", { method: "POST", body: JSON.stringify({ action: "delete", id: s.id }) });
+          loadAiMcpServers();
         };
         box.appendChild(card);
       }
     } catch (e) { toast(e.message); }
   }
+
+  $("#btn-ai-new-mcp")?.addEventListener("click", () => {
+    if ($("#ai-mcp-editor-title")) $("#ai-mcp-editor-title").textContent = "接入 MCP 外部插件";
+    $("#ai-mcp-id").value = "";
+    $("#ai-mcp-name").value = "";
+    setMcpTransportUI("http");
+    $("#ai-mcp-url").value = "";
+    $("#ai-mcp-auth").value = "";
+    $("#ai-mcp-auth").placeholder = "Bearer xxx（可选，加密存本地）";
+    $("#ai-mcp-cmd").value = "";
+    $("#ai-mcp-args").value = "";
+    $("#ai-mcp-form").classList.remove("hidden");
+    $("#ai-mcp-name")?.focus();
+  });
+  $("#btn-ai-cancel-mcp")?.addEventListener("click", () => $("#ai-mcp-form")?.classList.add("hidden"));
+  $("#ai-mcp-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const transport = $("#ai-mcp-transport").value;
+    const auth = $("#ai-mcp-auth").value.trim();
+    const payload = {
+      action: "save",
+      id: $("#ai-mcp-id").value,
+      name: $("#ai-mcp-name").value.trim(),
+      transport,
+      url: $("#ai-mcp-url").value.trim(),
+      command: $("#ai-mcp-cmd").value.trim(),
+      args: $("#ai-mcp-args").value.trim(),
+      enabled: true,
+    };
+    if (auth) payload.headers = { Authorization: auth };
+    try {
+      const res = await api("/api/ai/mcp", { method: "POST", body: JSON.stringify(payload) });
+      $("#ai-mcp-form").classList.add("hidden");
+      const saved = (res.servers || []).find((x) => (payload.id ? x.id === payload.id : x.name === payload.name)) || (res.servers || []).slice(-1)[0];
+      toast("MCP 插件已保存，正在探测工具...");
+      await loadAiMcpServers();
+      if (saved?.id) {
+        try {
+          const d = await api("/api/ai/mcp", { method: "POST", body: JSON.stringify({ action: "discover", id: saved.id }) });
+          toast(`探测完成：发现 ${d.count || 0} 个 MCP 工具`);
+          loadAiMcpServers();
+        } catch (ex) { toast(`已保存但探测失败：${ex.message}`); loadAiMcpServers(); }
+      }
+    } catch (ex) { toast(ex.message); }
+  });
+
+  // --- Tab 5: Memory & Logs ---
+  function updateMemoryStats() {
+    const el = $("#ais-mem-stats");
+    const ta = $("#ai-memory-editor");
+    if (!el || !ta) return;
+    const lines = ta.value ? ta.value.split("\n").length : 0;
+    el.textContent = `${lines} 行 · ${ta.value.length} 字符`;
+  }
+  async function loadAiMemory() {
+    try {
+      const d = await api("/api/ai/memory");
+      if ($("#ai-memory-editor")) $("#ai-memory-editor").value = d.memory || "";
+      if ($("#ai-history-log")) $("#ai-history-log").textContent = d.history || "暂无事件日志";
+      updateMemoryStats();
+    } catch (e) { toast(e.message); }
+  }
+  $("#ai-memory-editor")?.addEventListener("input", updateMemoryStats);
+  $("#ai-memory-editor")?.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      $("#btn-ai-save-mem")?.click();
+    }
+  });
+  $("#btn-ai-save-mem")?.addEventListener("click", async () => {
+    try {
+      await api("/api/ai/memory", { method: "POST", body: JSON.stringify({ memory: $("#ai-memory-editor").value }) });
+      toast("长期记忆 MEMORY.md 已保存");
+    } catch (e) { toast(e.message); }
+  });
+  $("#btn-ai-refresh-mem")?.addEventListener("click", loadAiMemory);
+
+  // --- Tab 6: Cron Automation ---
+  function setCronModeUI(mode) {
+    aiCronMode = ["daily", "interval", "manual"].includes(mode) ? mode : "daily";
+    $$("#ais-cron-mode-seg .ais-seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.cmode === aiCronMode));
+    $("#ais-cron-daily-wrap")?.classList.toggle("hidden", aiCronMode !== "daily");
+    $("#ais-cron-interval-wrap")?.classList.toggle("hidden", aiCronMode !== "interval");
+  }
+  $$("#ais-cron-mode-seg .ais-seg-btn").forEach((b) => {
+    b.addEventListener("click", () => setCronModeUI(b.dataset.cmode));
+  });
+  $$(".ais-iv-chip").forEach((b) => {
+    b.addEventListener("click", () => {
+      if ($("#ai-cron-interval")) $("#ai-cron-interval").value = b.dataset.iv;
+    });
+  });
 
   async function loadAiCrons() {
     const box = $("#ai-cron-list");
@@ -974,34 +2653,61 @@
     try {
       const d = await api("/api/ai/cron");
       const list = d.crons || [];
+      const cb = $("#ais-badge-cron");
+      if (cb) {
+        const on = list.filter((c) => c.enabled).length;
+        cb.textContent = list.length ? `${on}/${list.length}` : "";
+      }
       box.innerHTML = "";
       if (!list.length) {
-        box.innerHTML = `<div class="muted-text">暂无定时任务。你可以直接在这里新建，或在对话中让 Agent 帮你创建定时任务。</div>`;
+        box.innerHTML = `<div class="ais-empty">暂无定时任务。点击右上角「＋ 新建任务」，或在对话中直接让 Agent 帮你创建。</div>`;
         return;
       }
       for (const c of list) {
         const sched = c.daily_time ? `每天 ${c.daily_time}` : (c.interval_minutes >= 5 ? `每 ${c.interval_minutes} 分钟` : "仅手动触发");
         const lastStr = c.last_run ? new Date(c.last_run * 1000).toLocaleString() : "尚未运行";
         const card = document.createElement("div");
-        card.className = "ai-item-card";
+        card.className = `ais-card ${c.enabled ? "" : "disabled-card"}`;
         card.innerHTML = `
-          <div class="ai-item-head">
-            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-              <input type="checkbox" class="ai-cron-chk" ${c.enabled ? "checked" : ""} />
-              <span class="ai-item-title">${escapeHtml(c.name)}</span>
-              <span class="note-ttl">${escapeHtml(sched)}</span>
-            </label>
+          <div class="ais-card-head">
+            <div class="ais-card-left">
+              <label class="ais-switch" title="启用 / 停用任务"><input type="checkbox" class="ai-cron-chk" ${c.enabled ? "checked" : ""} /><span class="ais-slider"></span></label>
+              <span class="ais-card-title">${escapeHtml(c.name)}</span>
+              <span class="ais-gold-tag">${escapeHtml(sched)}</span>
+            </div>
             <div class="btn-group">
-              <button type="button" class="btn btn-xs btn-primary ai-cron-run">▶ 立即运行</button>
+              <button type="button" class="btn btn-xs btn-primary ai-cron-run">▶ 运行</button>
+              <button type="button" class="btn btn-xs btn-soft ai-cron-edit">编辑</button>
               <button type="button" class="btn btn-xs btn-ghost ai-cron-del">删</button>
             </div>
           </div>
-          <div class="ai-item-sub">指令：${escapeHtml(c.prompt)}</div>
-          <div class="muted-text" style="font-size:11px;">上次执行：${escapeHtml(lastStr)}</div>
-          ${c.last_result ? `<div class="ai-item-sub" style="padding:6px 8px;border-radius:8px;background:rgba(0,0,0,0.28);">${escapeHtml(c.last_result)}</div>` : ""}
+          <div class="ais-card-desc">${escapeHtml(c.prompt)}</div>
+          <div class="ais-mono-sub" style="margin:0;">上次执行：${escapeHtml(lastStr)}</div>
+          ${c.last_result ? `<div class="ais-card-out">${escapeHtml(c.last_result)}</div>` : ""}
         `;
         card.querySelector(".ai-cron-chk").onchange = async (ev) => {
-          await api("/api/ai/cron", { method: "POST", body: JSON.stringify({ action: "toggle", id: c.id, enabled: ev.target.checked }) });
+          const enabled = ev.target.checked;
+          await api("/api/ai/cron", { method: "POST", body: JSON.stringify({ action: "toggle", id: c.id, enabled }) });
+          card.classList.toggle("disabled-card", !enabled);
+          toast(enabled ? `已启用定时任务「${c.name}」` : `已停用定时任务「${c.name}」`);
+        };
+        card.querySelector(".ai-cron-edit").onclick = () => {
+          if ($("#ai-cron-editor-title")) $("#ai-cron-editor-title").textContent = `编辑任务 · ${c.name}`;
+          if ($("#btn-ai-cron-submit")) $("#btn-ai-cron-submit").textContent = "保存任务修改";
+          $("#ai-cron-id").value = c.id;
+          $("#ai-cron-name").value = c.name || "";
+          $("#ai-cron-prompt").value = c.prompt || "";
+          if (c.daily_time) {
+            setCronModeUI("daily");
+            $("#ai-cron-time").value = c.daily_time;
+          } else if (c.interval_minutes >= 5) {
+            setCronModeUI("interval");
+            $("#ai-cron-interval").value = c.interval_minutes;
+          } else {
+            setCronModeUI("manual");
+          }
+          $("#ai-cron-form").classList.remove("hidden");
+          $("#ai-cron-form").scrollIntoView({ behavior: "smooth", block: "nearest" });
         };
         card.querySelector(".ai-cron-run").onclick = async (ev) => {
           const b = ev.target;
@@ -1011,7 +2717,7 @@
             toast(`定时任务「${c.name}」执行完成`);
             loadAiCrons();
           } catch (ex) { toast(ex.message); }
-          finally { b.disabled = false; b.textContent = "▶ 立即运行"; }
+          finally { b.disabled = false; b.textContent = "▶ 运行"; }
         };
         card.querySelector(".ai-cron-del").onclick = async () => {
           if (!confirm(`确定删除定时任务「${c.name}」吗？`)) return;
@@ -1023,75 +2729,163 @@
     } catch (e) { toast(e.message); }
   }
 
-  $$(".ai-subtab").forEach((b) => {
-    b.addEventListener("click", () => {
-      const t = b.dataset.aiTab || "chat";
-      $$(".ai-subtab").forEach((x) => x.classList.toggle("active", x === b));
-      ["chat", "memory", "skills", "cron"].forEach((k) => {
-        const el = $(`#ai-panel-${k}`);
-        if (el) el.classList.toggle("hidden", k !== t);
-      });
-      if (t === "memory") loadAiMemory();
-      if (t === "skills") loadAiSkills();
-      if (t === "cron") loadAiCrons();
-    });
+  $("#btn-ai-new-cron")?.addEventListener("click", () => {
+    if ($("#ai-cron-editor-title")) $("#ai-cron-editor-title").textContent = "新建定时任务";
+    if ($("#btn-ai-cron-submit")) $("#btn-ai-cron-submit").textContent = "创建定时任务";
+    $("#ai-cron-id").value = "";
+    $("#ai-cron-name").value = "";
+    $("#ai-cron-time").value = "08:30";
+    $("#ai-cron-interval").value = "60";
+    $("#ai-cron-prompt").value = "";
+    setCronModeUI("daily");
+    $("#ai-cron-form").classList.remove("hidden");
+    $("#ai-cron-name")?.focus();
   });
-
-  $("#btn-ai-save-mem")?.addEventListener("click", async () => {
-    try {
-      await api("/api/ai/memory", { method: "POST", body: JSON.stringify({ memory: $("#ai-memory-editor").value }) });
-      toast("长期记忆 MEMORY.md 已保存");
-    } catch (e) { toast(e.message); }
-  });
-  $("#btn-ai-refresh-mem")?.addEventListener("click", loadAiMemory);
-
-  $("#btn-ai-new-skill")?.addEventListener("click", () => {
-    $("#ai-skill-id").value = "";
-    $("#ai-skill-name").value = "";
-    $("#ai-skill-content").value = "";
-    $("#ai-skill-form").classList.remove("hidden");
-  });
-  $("#btn-ai-cancel-skill")?.addEventListener("click", () => $("#ai-skill-form").classList.add("hidden"));
-  $("#ai-skill-form")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try {
-      await api("/api/ai/skills", {
-        method: "POST",
-        body: JSON.stringify({
-          action: "save",
-          id: $("#ai-skill-id").value,
-          name: $("#ai-skill-name").value.trim(),
-          content: $("#ai-skill-content").value,
-          enabled: true,
-        }),
-      });
-      $("#ai-skill-form").classList.add("hidden");
-      toast("技能已保存并生效");
-      loadAiSkills();
-    } catch (ex) { toast(ex.message); }
-  });
-
+  $("#btn-ai-cancel-cron")?.addEventListener("click", () => $("#ai-cron-form")?.classList.add("hidden"));
   $("#ai-cron-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const cid = ($("#ai-cron-id")?.value || "").trim();
+    const daily_time = aiCronMode === "daily" ? ($("#ai-cron-time")?.value || "").trim() : "";
+    const interval_minutes = aiCronMode === "interval" ? Math.max(5, parseInt($("#ai-cron-interval")?.value || "60", 10) || 60) : 0;
     try {
       await api("/api/ai/cron", {
         method: "POST",
         body: JSON.stringify({
-          action: "add",
+          action: cid ? "update" : "add",
+          id: cid,
           name: $("#ai-cron-name").value.trim(),
-          daily_time: $("#ai-cron-time").value.trim(),
-          interval_minutes: parseInt($("#ai-cron-interval").value || "0", 10) || 0,
+          daily_time,
+          interval_minutes,
           prompt: $("#ai-cron-prompt").value.trim(),
           enabled: true,
         }),
       });
-      $("#ai-cron-name").value = "";
-      $("#ai-cron-time").value = "";
-      $("#ai-cron-interval").value = "";
-      $("#ai-cron-prompt").value = "";
-      toast("定时任务已创建");
+      $("#ai-cron-form").classList.add("hidden");
+      toast(cid ? "定时任务已更新" : "定时任务已创建");
       loadAiCrons();
     } catch (ex) { toast(ex.message); }
+  });
+
+  // --- Tab 7: Heartbeat Patrol, External Push & Inbox ---
+  async function loadAiNotifyPanel() {
+    await loadAiConfig();
+    const c = aiState.config || {};
+    if ($("#ai-core-hb")) $("#ai-core-hb").checked = c.heartbeat_enabled !== false;
+    if ($("#ai-core-hb-min")) $("#ai-core-hb-min").value = c.heartbeat_interval_min || 30;
+    if ($("#ai-core-notify-long")) $("#ai-core-notify-long").checked = c.notify_on_long_task !== false;
+    if ($("#ai-core-notify-url")) {
+      $("#ai-core-notify-url").value = "";
+      $("#ai-core-notify-url").placeholder = c.has_notify_url
+        ? `已配置 (${c.notify_url_masked})，留空保持不变`
+        : "例：https://api.day.app/你的BarkKey/ 或企微/钉钉/Telegram Webhook";
+    }
+    $("#btn-ai-clear-notify")?.classList.toggle("hidden", !c.has_notify_url);
+    if ($("#ai-hb-status-txt")) {
+      $("#ai-hb-status-txt").textContent = `上次巡检：${c.heartbeat_last_status || "尚未巡检"}（无异常静默 0 Token）`;
+    }
+    await loadAiInbox(true);
+  }
+
+  async function loadAiInbox(markRead = false) {
+    const box = $("#ai-inbox-list");
+    if (!box) return;
+    try {
+      const d = await api("/api/ai/inbox");
+      const items = d.items || [];
+      const runs = d.runs || [];
+      const activeRuns = runs.filter((r) => r.status === "running");
+      let html = "";
+      if (activeRuns.length) {
+        html += activeRuns.map((r) => `
+          <div class="ais-card ais-inbox-card running">
+            <div class="ais-card-head">
+              <div class="ais-card-left">
+                <span class="ais-live-dot"></span>
+                <span class="ais-card-title">后台运行中 · ${escapeHtml(r.mode || "auto")}</span>
+                <span class="ais-gold-tag">${r.elapsed_sec}s · ${(r.tools || []).length} 步</span>
+              </div>
+              <span class="ais-soft-tag">${escapeHtml(r.model || "")}</span>
+            </div>
+          </div>
+        `).join("");
+      }
+      if (!items.length && !activeRuns.length) {
+        box.innerHTML = `<div class="ais-empty">暂无后台动态或通知。定时任务结果、长任务完成与心跳告警都会汇总到这里。</div>`;
+      } else {
+        html += items.map((it) => `
+          <div class="ais-card ais-inbox-card ${escapeHtml(it.level || "info")}">
+            <div class="ais-card-head">
+              <span class="ais-card-title">${escapeHtml(it.title || "通知")}</span>
+              <span class="ais-mono-sub" style="margin:0;">${escapeHtml(it.time_str || "")}</span>
+            </div>
+            <div class="ais-card-desc" style="white-space:pre-wrap;">${escapeHtml(it.message || "")}</div>
+          </div>
+        `).join("");
+        box.innerHTML = html;
+      }
+      if (markRead && d.unread > 0) {
+        api("/api/ai/inbox", { method: "POST", body: JSON.stringify({ action: "read" }) }).catch(() => {});
+        $("#ai-inbox-dot")?.classList.add("hidden");
+        const badge = $("#ais-badge-notify");
+        if (badge) { badge.textContent = ""; badge.classList.remove("alert"); }
+      }
+    } catch (e) { toast(e.message); }
+  }
+
+  $("#ai-notify-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const nu = $("#ai-core-notify-url")?.value.trim() || "";
+      const payload = {
+        action: "save_agent_core",
+        heartbeat_enabled: !!$("#ai-core-hb")?.checked,
+        heartbeat_interval_min: parseInt($("#ai-core-hb-min")?.value || "30", 10) || 30,
+        notify_on_long_task: !!$("#ai-core-notify-long")?.checked,
+      };
+      if (nu) payload.notify_url = nu;
+      const res = await api("/api/ai/config", { method: "POST", body: JSON.stringify(payload) });
+      if (res.config) aiState.config = res.config;
+      toast("巡检与推送设置已保存");
+      loadAiNotifyPanel();
+    } catch (ex) { toast(ex.message); }
+  });
+
+  $("#btn-ai-clear-notify")?.addEventListener("click", async () => {
+    if (!confirm("确定清除已保存的外部推送通道吗？")) return;
+    try {
+      const res = await api("/api/ai/config", { method: "POST", body: JSON.stringify({ action: "save_agent_core", clear_notify: true }) });
+      if (res.config) aiState.config = res.config;
+      toast("已清除外部推送通道");
+      loadAiNotifyPanel();
+    } catch (ex) { toast(ex.message); }
+  });
+
+  $("#btn-ai-hb-now")?.addEventListener("click", async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true; b.textContent = "体检中...";
+    try {
+      const res = await api("/api/ai/heartbeat", { method: "POST", body: JSON.stringify({ force_notify: false }) });
+      toast(res.healthy ? `心跳体检正常：${res.status}` : `发现异常：${(res.alerts || []).join("；")}`);
+      loadAiNotifyPanel();
+    } catch (ex) { toast(ex.message); }
+    finally { b.disabled = false; b.textContent = "立即体检"; }
+  });
+
+  $("#btn-ai-test-notify")?.addEventListener("click", async () => {
+    try {
+      const res = await api("/api/ai/inbox", { method: "POST", body: JSON.stringify({ action: "test_notify" }) });
+      if (res.external_pushed) toast("测试通知已发送至外部推送通道！");
+      else if (res.push_error) toast(`推送失败：${res.push_error}`);
+      else toast("已写入本地收件箱（如需手机弹窗推送，请先填入 Bark/Webhook URL 并保存）");
+      loadAiInbox(false);
+    } catch (ex) { toast(ex.message); }
+  });
+
+  $("#btn-ai-inbox-refresh")?.addEventListener("click", () => loadAiInbox(true));
+  $("#btn-ai-inbox-clear")?.addEventListener("click", async () => {
+    await api("/api/ai/inbox", { method: "POST", body: JSON.stringify({ action: "clear" }) });
+    loadAiInbox(false);
+    toast("已清空收件箱");
   });
 
   // ================= 1. Private Music Station & Persistent Mini Player =================
@@ -1414,8 +3208,21 @@
       }
     });
   }
-  $("#mini-m-play")?.addEventListener("click", () => { if (gAudio) { if (gAudio.paused) gAudio.play(); else gAudio.pause(); } });
-  $("#ym-btn-play")?.addEventListener("click", () => { if (gAudio) { if (gAudio.paused) gAudio.play(); else gAudio.pause(); } });
+  function toggleMusicPlay() {
+    if (!gAudio) return;
+    if (musicState.idx < 0 || !musicState.tracks[musicState.idx] || !gAudio.src) {
+      if (musicState.tracks.length) {
+        playMusicIndex(0);
+      } else {
+        toast("当前歌单暂无可播放曲目");
+      }
+      return;
+    }
+    if (gAudio.paused) gAudio.play().catch(() => {});
+    else gAudio.pause();
+  }
+  $("#mini-m-play")?.addEventListener("click", toggleMusicPlay);
+  $("#ym-btn-play")?.addEventListener("click", toggleMusicPlay);
   $("#mini-m-prev")?.addEventListener("click", () => stepMusic(-1));
   $("#ym-btn-prev")?.addEventListener("click", () => stepMusic(-1));
   $("#mini-m-next")?.addEventListener("click", () => stepMusic(1));
@@ -1448,7 +3255,17 @@
     togglePlayMode();
   });
 
-  // Unified AI Settings Modal (Model/API + Memory + Skills + Cron)
+  // Unified AI Settings Studio Modal (2-Column Obsidian Control Center)
+  const AIS_STAGE_META = {
+    model: ["模型与接口", "管理多套 OpenAI 兼容接口、一键热切服务商并持久化默认对话模型"],
+    core: ["自治与人设", "配置 Agent Core v4 权限边界、默认工作模式、自主思考轮次与系统提示词"],
+    skills: ["按需技能库", "渐进式技能手册（Progressive Disclosure），命中场景才加载，零上下文浪费"],
+    mcp: ["MCP 外部插件", "挂载远程 HTTP/SSE 或本地 Stdio JSON-RPC 2.0 工具服务并一键探测"],
+    memory: ["长期记忆与日志", "直接检视和编辑 MEMORY.md 长期事实，追溯 HISTORY.md 事件流水"],
+    cron: ["后台定时任务", "按每日时间或固定间隔自动唤醒 Agent 执行任务并回报结果"],
+    notify: ["心跳巡检与通知", "零 Token 健康巡检、外部手机推送通道与后台任务实时收件箱"],
+  };
+
   function openAiSettingsModal(tab = "model") {
     $("#ai-settings-modal")?.classList.remove("hidden");
     switchAiSettingsTab(tab);
@@ -1458,14 +3275,23 @@
     $("#ai-settings-modal")?.classList.add("hidden");
   }
   function switchAiSettingsTab(tab) {
-    $$("#ai-settings-tabs .lt-tab").forEach((b) => b.classList.toggle("active", b.dataset.aisTab === tab));
-    $$(".ais-panel").forEach((p) => p.classList.toggle("hidden", p.id !== `ais-panel-${tab}`));
-    if (tab === "memory") loadAiMemory();
-    if (tab === "skills") loadAiSkills();
-    if (tab === "cron") loadAiCrons();
+    const valid = AIS_STAGE_META[tab] ? tab : "model";
+    $$("#ai-settings-tabs .ais-nav-item").forEach((b) => b.classList.toggle("active", b.dataset.aisTab === valid));
+    $$(".ais-panel").forEach((p) => p.classList.toggle("hidden", p.id !== `ais-panel-${valid}`));
+    const [title, sub] = AIS_STAGE_META[valid];
+    if ($("#ais-stage-title")) $("#ais-stage-title").textContent = title;
+    if ($("#ais-stage-sub")) $("#ais-stage-sub").textContent = sub;
+    if (valid === "model") { loadAiConfig(); renderAiQuickModelChips(); }
+    if (valid === "core") loadAiCoreAutonomyPanel();
+    if (valid === "skills") loadAiSkills();
+    if (valid === "mcp") loadAiMcpServers();
+    if (valid === "memory") loadAiMemory();
+    if (valid === "cron") loadAiCrons();
+    if (valid === "notify") loadAiNotifyPanel();
   }
   $("#btn-ai-settings")?.addEventListener("click", () => openAiSettingsModal("model"));
-  $("#btn-close-ai-settings")?.addEventListener("click", closeAiSettingsModal);
+  $("#btn-ai-inbox")?.addEventListener("click", () => openAiSettingsModal("notify"));
+  $$("[data-ais-close]").forEach((b) => b.addEventListener("click", closeAiSettingsModal));
   const openAiHistoryModal = () => {
     renderAiSessionSelect();
     $("#ai-history-modal")?.classList.remove("hidden");
@@ -1484,7 +3310,7 @@
   $("#ai-settings-modal")?.addEventListener("click", (e) => {
     if (e.target === $("#ai-settings-modal")) closeAiSettingsModal();
   });
-  $$("#ai-settings-tabs .lt-tab").forEach((b) => {
+  $$("#ai-settings-tabs .ais-nav-item").forEach((b) => {
     b.addEventListener("click", () => switchAiSettingsTab(b.dataset.aisTab || "model"));
   });
 
@@ -1541,12 +3367,16 @@
   });
 
   // 3. Home Launchpad Pin & Category Filter (Synced to NovaNAS Server)
+  function normalizePinnedApps(ids) {
+    return [...new Set(ids.map((id) => id === "drama" ? "anime" : id))];
+  }
+
   let pinnedApps = [];
   let hasLocalPinned = false;
   try {
     const raw = JSON.parse(localStorage.getItem(PINNED_APPS_KEY) || "null");
     if (Array.isArray(raw)) {
-      pinnedApps = raw;
+      pinnedApps = normalizePinnedApps(raw);
       hasLocalPinned = true;
     } else {
       pinnedApps = [...DEFAULT_PINNED_APPS];
@@ -1569,7 +3399,7 @@
     try {
       const res = await api("/api/ui/prefs");
       if (res && Array.isArray(res.pinned_apps)) {
-        pinnedApps = res.pinned_apps;
+        pinnedApps = normalizePinnedApps(res.pinned_apps);
         localStorage.setItem(PINNED_APPS_KEY, JSON.stringify(pinnedApps));
         applyLauncherFilter();
       } else if (hasLocalPinned) {
@@ -1645,10 +3475,13 @@
     { name: "AI 助手", desc: "智能对话、自动记账与控 NAS", kw: "ai chat zhushou", nav: "ai" },
     { name: "相册与影音", desc: "照片墙与电影在线播", kw: "media photo video xiangce dianying", nav: "media" },
     { name: "漫画书架", desc: "本地 CBZ 与 67+ 漫画源", kw: "comics manhua pica", nav: "comics" },
+    { name: "短剧剧场", desc: "红果 / 西饭 / 河马与公开短剧源", kw: "drama duanju hongguo xifan hema shua", nav: "drama" },
     { name: "电视直播", desc: "央视 / 卫视高清 IPTV", kw: "iptv tv dianshi zhibo", nav: "iptv" },
     { name: "云游戏厅", desc: "GBA / NES / SFC 云存档", kw: "games youxi moniqi", nav: "games" },
     { name: "全网下载", desc: "抖音 / B站 / X / YouTube", kw: "ytdlp download xiazai douyin bilibili", nav: "ytdlp" },
     { name: "账单统计", desc: "AI 自动记账与收支分析", kw: "bills zhangdan jizhang", nav: "bills" },
+    { name: "健身与饮食", desc: "居家课表、拍照识餐与 AI 私教", kw: "fitness diet jianshen yinshi jianzhi zengji", nav: "fitness" },
+    { name: "图片工坊", desc: "裁剪压缩、格式互转、GIF 与批量工具", kw: "image img photo compress convert gif watermark stitch exif tupian yasuo zhuanhuan dongtu", nav: "imgstudio" },
     { name: "全网热榜", desc: "B站 / 微博 / 抖音 / GitHub", kw: "hot rebang resou", nav: "hot" },
     { name: "网络隐私", desc: "蹭网检测 / 测速 / 密码箱 & 2FA", kw: "privacy lan speed vault mima", nav: "privacy" },
     { name: "我的电脑", desc: "Fedora 远控 / 电源 / 音量 / 终端", kw: "pc computer diannao fedora yuancheng", nav: "pc" },
@@ -1917,7 +3750,7 @@
   });
   $("#ym-dock-play")?.addEventListener("click", (e) => {
     e.stopPropagation();
-    if (gAudio) { if (gAudio.paused) gAudio.play(); else gAudio.pause(); }
+    toggleMusicPlay();
   });
   $("#ym-dock-next")?.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -1931,6 +3764,46 @@
   $("#ym-cover-wrap")?.addEventListener("click", toggleMobileLyrics);
   $("#ym-seek")?.addEventListener("input", (e) => {
     if (gAudio && gAudio.duration) gAudio.currentTime = (Number(e.target.value) / 1000) * gAudio.duration;
+  });
+
+  // Music volume & mute control (persisted in localStorage)
+  const SVG_VOL_ON = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
+  const SVG_VOL_MUTE = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`;
+  let musicLastVol = 0.8;
+  function applyMusicVolume(vol01, save = true) {
+    const v = Math.max(0, Math.min(1, Number(vol01)));
+    if (gAudio) {
+      gAudio.volume = v;
+      gAudio.muted = v === 0;
+    }
+    if (v > 0) musicLastVol = v;
+    const pct = Math.round(v * 100);
+    const slider = $("#ym-volume");
+    const pctEl = $("#ym-vol-pct");
+    const muteBtn = $("#ym-btn-mute");
+    if (slider) slider.value = String(pct);
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (muteBtn) {
+      muteBtn.innerHTML = pct === 0 ? SVG_VOL_MUTE : SVG_VOL_ON;
+      muteBtn.classList.toggle("muted", pct === 0);
+    }
+    if (save) {
+      try { localStorage.setItem("novanas_music_vol", String(pct)); } catch {}
+    }
+  }
+  try {
+    const savedVol = Number(localStorage.getItem("novanas_music_vol"));
+    applyMusicVolume(Number.isFinite(savedVol) && savedVol >= 0 && savedVol <= 100 ? savedVol / 100 : 0.8, false);
+  } catch {
+    applyMusicVolume(0.8, false);
+  }
+  $("#ym-volume")?.addEventListener("input", (e) => {
+    applyMusicVolume((Number(e.target.value) || 0) / 100, true);
+  });
+  $("#ym-btn-mute")?.addEventListener("click", () => {
+    const cur = gAudio ? (gAudio.muted ? 0 : gAudio.volume) : 0.8;
+    if (cur > 0) applyMusicVolume(0, true);
+    else applyMusicVolume(musicLastVol > 0 ? musicLastVol : 0.8, true);
   });
   $("#mini-m-close")?.addEventListener("click", () => {
     if (gAudio) { gAudio.pause(); gAudio.src = ""; }
@@ -2180,48 +4053,1756 @@
   });
 
   // ================= 2. Retro Cloud Gaming (/Games + EmulatorJS) =================
-  async function loadGames() {
+  const gamesState = {
+    all: [],
+    filter: "all",
+    search: "",
+    sort: "recent",
+    settings: { cdn_source: "local", auto_save_interval: 120 },
+    cores: {},
+    ejsCache: { files: 0, size: 0 },
+    managingId: "",
+    filteredList: [],
+    page: 1,
+    pageSize: 24,
+    batchMode: false,
+    selectedIds: new Set(),
+  };
+
+  async function purgeBrowserRomCache(paths) {
+    if (!window.indexedDB || !paths?.length) return;
+    const keys = paths.map((p) => `raw?path=${encodeURIComponent(p)}`);
+    try {
+      const req = indexedDB.open("EmulatorJS-rom");
+      req.onsuccess = () => {
+        const db = req.result;
+        try {
+          if (db.objectStoreNames.contains("rom")) {
+            const tx = db.transaction("rom", "readwrite");
+            const store = tx.objectStore("rom");
+            for (const k of keys) store.delete(k);
+          }
+        } catch {}
+        db.close();
+      };
+    } catch {}
+  }
+
+  function updateGamesBatchUI() {
+    const bar = $("#games-batch-bar");
+    const cntEl = $("#games-batch-count");
+    const delBtn = $("#btn-games-batch-del");
+    const toggleBtn = $("#btn-games-batch");
+    if (bar) bar.classList.toggle("hidden", !gamesState.batchMode);
+    if (toggleBtn) toggleBtn.classList.toggle("btn-primary", gamesState.batchMode);
+    const n = gamesState.selectedIds.size;
+    if (cntEl) cntEl.textContent = `已选 ${n} 款`;
+    if (delBtn) {
+      delBtn.disabled = n === 0;
+      delBtn.textContent = n > 0 ? `🗑️ 删除所选 (${n})` : "🗑️ 删除所选";
+    }
+  }
+
+  function fmtPlayTime(sec) {
+    const s = Number(sec || 0);
+    if (s < 60) return s > 0 ? `${s}秒` : "";
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m}分钟`;
+    const h = (m / 60).toFixed(1).replace(/\.0$/, "");
+    return `${h}小时`;
+  }
+
+  function fmtRelativeTime(ts) {
+    if (!ts) return "";
+    const diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(ts));
+    if (diff < 60) return "刚刚";
+    if (diff < 3600) return `${Math.floor(diff / 60)}分钟前`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}小时前`;
+    if (diff < 86400 * 30) return `${Math.floor(diff / 86400)}天前`;
+    const d = new Date(Number(ts) * 1000);
+    return `${d.getMonth() + 1}/${d.getDate()}`;
+  }
+
+  function buildPlayUrl(g) {
+    const cdn = gamesState.settings?.cdn_source || "local";
+    const autoSave = gamesState.settings?.auto_save_interval ?? 120;
+    return `/play?id=${encodeURIComponent(g.id)}&path=${encodeURIComponent(g.path)}&core=${encodeURIComponent(g.core)}&name=${encodeURIComponent(g.name)}&cdn=${encodeURIComponent(cdn)}&autosave=${encodeURIComponent(autoSave)}`;
+  }
+
+  function renderGamesStatsAndSettings() {
+    const badge = $("#games-stats-badge");
+    const totalSaves = gamesState.all.reduce((acc, g) => acc + (g.save_count || 0), 0);
+    if (badge) {
+      badge.textContent = `${gamesState.all.length} 款 ROM · ${totalSaves} 个云存档`;
+    }
+    const cdnSel = $("#games-cdn-select");
+    if (cdnSel && gamesState.settings?.cdn_source) cdnSel.value = gamesState.settings.cdn_source;
+    const autoSel = $("#games-autosave-select");
+    if (autoSel && gamesState.settings?.auto_save_interval !== undefined) {
+      autoSel.value = String(gamesState.settings.auto_save_interval);
+    }
+    const cacheInfo = $("#games-cache-info");
+    if (cacheInfo) {
+      const c = gamesState.ejsCache || { files: 0, size: 0 };
+      cacheInfo.textContent = `${c.files || 0} 个文件 · ${fmtBytes(c.size || 0)}`;
+    }
+  }
+
+  function renderGamesFilters() {
+    const bar = $("#games-filter-bar");
+    if (!bar) return;
+    const all = gamesState.all;
+    const favCnt = all.filter((g) => g.favorite).length;
+    const recentCnt = all.filter((g) => g.last_played > 0).length;
+    const saveCnt = all.filter((g) => g.has_save).length;
+    const platformMap = new Map();
+    const catMap = new Map();
+    for (const g of all) {
+      const key = g.platform || g.core.toUpperCase();
+      platformMap.set(key, (platformMap.get(key) || 0) + 1);
+      if (g.category) {
+        catMap.set(g.category, (catMap.get(g.category) || 0) + 1);
+      }
+    }
+
+    const pills = [
+      { id: "all", label: `全部 (${all.length})` },
+      ...(favCnt ? [{ id: "fav", label: `★ 收藏 (${favCnt})` }] : []),
+      ...(recentCnt ? [{ id: "recent", label: `🕒 最近 (${recentCnt})` }] : []),
+      ...(saveCnt ? [{ id: "saved", label: `☁ 有存档 (${saveCnt})` }] : []),
+      ...Array.from(platformMap.entries())
+        .sort((a, b) => b[1] - a[1])
+        .map(([plat, cnt]) => ({ id: `plat:${plat}`, label: `${plat} (${cnt})` })),
+      ...Array.from(catMap.entries())
+        .sort((a, b) => a[0].localeCompare(b[0], "zh-CN"))
+        .map(([cat, cnt]) => ({ id: `cat:${cat}`, label: `📂 ${cat} (${cnt})` })),
+    ];
+
+    if (!pills.some((p) => p.id === gamesState.filter)) gamesState.filter = "all";
+    bar.innerHTML = "";
+    for (const p of pills) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `game-pill${gamesState.filter === p.id ? " active" : ""}`;
+      btn.textContent = p.label;
+      btn.addEventListener("click", () => {
+        gamesState.filter = p.id;
+        gamesState.page = 1;
+        renderGamesFilters();
+        renderGamesView();
+      });
+      bar.appendChild(btn);
+    }
+  }
+
+  function renderGamesRecentStrip() {
+    const strip = $("#games-recent-strip");
+    if (!strip) return;
+    const showRecent = gamesState.filter === "all" && !gamesState.search.trim();
+    const recents = gamesState.all
+      .filter((g) => g.last_played > 0)
+      .sort((a, b) => b.last_played - a.last_played)
+      .slice(0, 3);
+    if (!showRecent || !recents.length) {
+      strip.classList.add("hidden");
+      strip.innerHTML = "";
+      return;
+    }
+    strip.classList.remove("hidden");
+    strip.innerHTML = `
+      <div class="games-recent-label">🕒 继续游玩</div>
+      <div class="games-recent-list">
+        ${recents
+          .map((g) => {
+            const pt = fmtPlayTime(g.play_seconds);
+            const meta = [g.platform, fmtRelativeTime(g.last_played), pt ? `已玩 ${pt}` : ""].filter(Boolean).join(" · ");
+            return `
+              <a class="game-recent-item" href="${buildPlayUrl(g)}">
+                <div class="game-recent-info">
+                  <div class="game-recent-name">${escapeHtml(g.name)}</div>
+                  <div class="game-recent-meta">${escapeHtml(meta)}</div>
+                </div>
+                <span class="game-recent-play">▶ 继续</span>
+              </a>
+            `;
+          })
+          .join("")}
+      </div>
+    `;
+  }
+
+  function createGameCardEl(g) {
+    const card = document.createElement("div");
+    const isSel = gamesState.batchMode && gamesState.selectedIds.has(g.id);
+    card.className = `game-card${gamesState.batchMode ? " batch-mode" : ""}${isSel ? " is-selected" : ""}`;
+    card.dataset.gid = g.id;
+    const playUrl = buildPlayUrl(g);
+    const pt = fmtPlayTime(g.play_seconds);
+    const rightMeta = pt ? `⏱ ${pt}` : g.last_played ? fmtRelativeTime(g.last_played) : (g.category || g.ext);
+    card.innerHTML = `
+      <div class="game-cover">
+        ${g.cover ? `<img src="${g.cover}" alt="" loading="lazy" />` : `🕹️<span class="game-cover-watermark">${escapeHtml(g.platform)}</span>`}
+        ${
+          gamesState.batchMode
+            ? `<span class="game-select-check">${isSel ? "✓" : ""}</span>`
+            : `<button type="button" class="game-fav-btn${g.favorite ? " is-fav" : ""}" title="${g.favorite ? "取消收藏" : "收藏"}">${g.favorite ? "★" : "☆"}</button>`
+        }
+        <span class="game-core-tag">${escapeHtml(g.platform)}</span>
+        ${g.has_save ? `<span class="game-save-tag">☁ ${g.save_count || 1} 档</span>` : ""}
+      </div>
+      <div class="game-body">
+        <div class="game-title" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}</div>
+        <div class="game-meta-row">
+          <span>${fmtBytes(g.size)}</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%;">${escapeHtml(rightMeta)}</span>
+        </div>
+        <div class="game-card-actions">
+          <a class="btn btn-xs game-play-btn" href="${playUrl}">▶ 游玩</a>
+          <button type="button" class="btn btn-xs btn-soft game-more-btn" title="管理游戏 / 封面 / 存档">⋯</button>
+          <button type="button" class="btn btn-xs btn-soft game-del-btn" title="删除此 ROM">🗑</button>
+        </div>
+      </div>
+    `;
+    if (gamesState.batchMode) {
+      card.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        if (gamesState.selectedIds.has(g.id)) {
+          gamesState.selectedIds.delete(g.id);
+          card.classList.remove("is-selected");
+          const chk = card.querySelector(".game-select-check");
+          if (chk) chk.textContent = "";
+        } else {
+          gamesState.selectedIds.add(g.id);
+          card.classList.add("is-selected");
+          const chk = card.querySelector(".game-select-check");
+          if (chk) chk.textContent = "✓";
+        }
+        updateGamesBatchUI();
+      });
+    } else {
+      card.querySelector(".game-fav-btn")?.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        const nextFav = !g.favorite;
+        g.favorite = nextFav;
+        renderGamesFilters();
+        renderGamesView();
+        try {
+          await api("/api/games/meta", {
+            method: "POST",
+            body: JSON.stringify({ id: g.id, favorite: nextFav }),
+          });
+        } catch (err) {
+          g.favorite = !nextFav;
+          toast("更新收藏失败：" + err.message);
+          renderGamesFilters();
+          renderGamesView();
+        }
+      });
+      card.querySelector(".game-more-btn")?.addEventListener("click", () => openGameManageModal(g));
+      card.querySelector(".game-del-btn")?.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        if (!confirm(`确定彻底删除「${g.name}」（包括 ROM、封面、云存档与本地缓存）吗？此操作不可撤销。`)) return;
+        try {
+          await api("/api/games/delete", {
+            method: "POST",
+            body: JSON.stringify({ id: g.id, delete_saves: true }),
+          });
+          purgeBrowserRomCache([g.path]);
+          gamesState.all = gamesState.all.filter((x) => x.id !== g.id);
+          toast(`已彻底删除 ${g.name}`);
+          renderGamesStatsAndSettings();
+          renderGamesFilters();
+          renderGamesView();
+        } catch (err) {
+          toast("删除失败：" + err.message);
+        }
+      });
+    }
+    return card;
+  }
+
+  function renderGamesPage(scrollTop = false) {
+    const grid = $("#games-grid");
+    const pager = $("#games-pagination");
+    if (!grid) return;
+    const list = gamesState.filteredList;
+    const totalPages = Math.max(1, Math.ceil(list.length / gamesState.pageSize));
+    if (gamesState.page > totalPages) gamesState.page = totalPages;
+    if (gamesState.page < 1) gamesState.page = 1;
+
+    const start = (gamesState.page - 1) * gamesState.pageSize;
+    const end = Math.min(list.length, start + gamesState.pageSize);
+    grid.innerHTML = "";
+    const frag = document.createDocumentFragment();
+    for (let i = start; i < end; i++) {
+      frag.appendChild(createGameCardEl(list[i]));
+    }
+    grid.appendChild(frag);
+
+    if (pager) {
+      if (totalPages <= 1) {
+        pager.classList.add("hidden");
+        pager.innerHTML = "";
+      } else {
+        pager.classList.remove("hidden");
+        pager.innerHTML = `
+          <button type="button" class="btn btn-xs btn-soft" id="gm-pg-first" ${gamesState.page <= 1 ? "disabled" : ""}>« 首页</button>
+          <button type="button" class="btn btn-xs btn-soft" id="gm-pg-prev" ${gamesState.page <= 1 ? "disabled" : ""}>‹ 上一页</button>
+          <span class="games-page-info">第 <strong>${gamesState.page}</strong> / ${totalPages} 页 · 共 ${list.length} 款</span>
+          <button type="button" class="btn btn-xs btn-soft" id="gm-pg-next" ${gamesState.page >= totalPages ? "disabled" : ""}>下一页 ›</button>
+          <button type="button" class="btn btn-xs btn-soft" id="gm-pg-last" ${gamesState.page >= totalPages ? "disabled" : ""}>末页 »</button>
+          <select id="gm-pg-size" class="select-pill" style="height:28px;font-size:11.5px;">
+            <option value="24" ${gamesState.pageSize === 24 ? "selected" : ""}>24 / 页</option>
+            <option value="48" ${gamesState.pageSize === 48 ? "selected" : ""}>48 / 页</option>
+          </select>
+        `;
+        $("#gm-pg-first")?.addEventListener("click", () => { gamesState.page = 1; renderGamesPage(true); });
+        $("#gm-pg-prev")?.addEventListener("click", () => { gamesState.page--; renderGamesPage(true); });
+        $("#gm-pg-next")?.addEventListener("click", () => { gamesState.page++; renderGamesPage(true); });
+        $("#gm-pg-last")?.addEventListener("click", () => { gamesState.page = totalPages; renderGamesPage(true); });
+        $("#gm-pg-size")?.addEventListener("change", (e) => {
+          gamesState.pageSize = Number(e.target.value) || 24;
+          gamesState.page = 1;
+          renderGamesPage(true);
+        });
+      }
+    }
+    if (scrollTop) {
+      $("#page-games")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  function renderGamesView() {
+    const grid = $("#games-grid");
+    const pager = $("#games-pagination");
+    if (!grid) return;
+    renderGamesRecentStrip();
+
+    const kw = gamesState.search.trim().toLowerCase();
+    let list = gamesState.all.filter((g) => {
+      if (gamesState.filter === "fav" && !g.favorite) return false;
+      if (gamesState.filter === "recent" && !(g.last_played > 0)) return false;
+      if (gamesState.filter === "saved" && !g.has_save) return false;
+      if (gamesState.filter.startsWith("plat:")) {
+        const plat = gamesState.filter.slice(5);
+        if ((g.platform || g.core.toUpperCase()) !== plat) return false;
+      }
+      if (gamesState.filter.startsWith("cat:")) {
+        const cat = gamesState.filter.slice(4);
+        if (g.category !== cat) return false;
+      }
+      if (kw) {
+        const hay = `${g.name} ${g.raw_name || ""} ${g.filename} ${g.platform} ${g.core} ${g.category || ""}`.toLowerCase();
+        if (!hay.includes(kw)) return false;
+      }
+      return true;
+    });
+
+    const sortMode = gamesState.sort;
+    list.sort((a, b) => {
+      if (sortMode === "recent") {
+        if ((b.last_played || 0) !== (a.last_played || 0)) return (b.last_played || 0) - (a.last_played || 0);
+        if (b.favorite !== a.favorite) return b.favorite ? 1 : -1;
+        return a.name.localeCompare(b.name, "zh-CN");
+      }
+      if (sortMode === "favorite") {
+        if (b.favorite !== a.favorite) return b.favorite ? 1 : -1;
+        return (b.last_played || 0) - (a.last_played || 0) || a.name.localeCompare(b.name, "zh-CN");
+      }
+      if (sortMode === "save") {
+        return (b.save_mtime || 0) - (a.save_mtime || 0) || a.name.localeCompare(b.name, "zh-CN");
+      }
+      if (sortMode === "size") {
+        return (b.size || 0) - (a.size || 0);
+      }
+      return a.name.localeCompare(b.name, "zh-CN");
+    });
+
+    if (!gamesState.all.length) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">/Games 目录为空。点击上方「＋ 上传 ROM」或直接拖入 .gba / .nds / .nes / .sfc / 街机 .zip 即可网页游玩与云存档</div>`;
+      pager?.classList.add("hidden");
+      return;
+    }
+    if (!list.length) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">当前筛选条件下暂无匹配游戏</div>`;
+      pager?.classList.add("hidden");
+      return;
+    }
+
+    gamesState.filteredList = list;
+    renderGamesPage(false);
+  }
+
+  async function loadGames(forceRefresh = false) {
     const grid = $("#games-grid");
     if (!grid) return;
     try {
-      const data = await api("/api/games/list");
-      const games = data.games || [];
-      if (!games.length) {
-        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">/Games 目录为空。点击上方「上传 ROM」放入 .gba / .nes / .sfc / .nds / .md 游戏文件即可直接网页游玩（支持手机虚拟手柄与云存档）</div>`;
+      const data = await api(forceRefresh ? "/api/games/list?refresh=1" : "/api/games/list");
+      gamesState.all = data.games || [];
+      if (data.settings) gamesState.settings = data.settings;
+      if (data.cores) gamesState.cores = data.cores;
+      if (data.ejs_cache) gamesState.ejsCache = data.ejs_cache;
+      renderGamesStatsAndSettings();
+      renderGamesFilters();
+      renderGamesView();
+    } catch (e) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">加载失败：${escapeHtml(e.message)}</div>`;
+    }
+  }
+
+  async function openGameManageModal(g) {
+    gamesState.managingId = g.id;
+    const modal = $("#game-manage-modal");
+    if (!modal) return;
+    $("#gm-modal-title").textContent = `管理 · ${g.name}`;
+    $("#gm-file-info").textContent = `路径：${g.path} · 大小：${fmtBytes(g.size)}${g.play_count ? ` · 启动 ${g.play_count} 次` : ""}`;
+    $("#gm-name-input").value = g.name === g.raw_name ? "" : g.name;
+    $("#gm-del-saves").checked = true;
+
+    const coreSel = $("#gm-core-select");
+    coreSel.innerHTML = `<option value="">自动识别 (${escapeHtml(gamesState.cores[g.detected_core] || g.detected_core)})</option>`;
+    for (const [ck, label] of Object.entries(gamesState.cores || {})) {
+      const opt = document.createElement("option");
+      opt.value = ck;
+      opt.textContent = `${label} (${ck})`;
+      coreSel.appendChild(opt);
+    }
+    coreSel.value = g.core !== g.detected_core ? g.core : "";
+
+    modal.classList.remove("hidden");
+    await refreshManageSavesList(g.id);
+  }
+
+  async function refreshManageSavesList(gid) {
+    const box = $("#gm-saves-list");
+    if (!box) return;
+    box.innerHTML = `<div class="muted-text" style="font-size:12px;">正在读取云存档槽位...</div>`;
+    try {
+      const data = await api(`/api/games/saves?id=${encodeURIComponent(gid)}`);
+      const saves = data.saves || [];
+      box.innerHTML = "";
+      for (const s of saves) {
+        const row = document.createElement("div");
+        row.className = "gm-save-row";
+        const thumbHtml = s.has_thumb
+          ? `<img class="gm-save-thumb" src="${s.thumb_url}" alt="" />`
+          : `<div class="gm-save-thumb">${s.exists ? "💾" : "—"}</div>`;
+        const metaText = s.exists
+          ? `${fmtBytes(s.size)} · ${fmtRelativeTime(s.mtime)}`
+          : "空槽位";
+        row.innerHTML = `
+          ${thumbHtml}
+          <div class="gm-save-info">
+            <div class="gm-save-name">${escapeHtml(s.label)}</div>
+            <div class="gm-save-meta">${escapeHtml(metaText)}</div>
+          </div>
+          ${s.exists ? `<button type="button" class="btn btn-xs btn-ghost gm-del-slot">删除</button>` : ""}
+        `;
+        row.querySelector(".gm-del-slot")?.addEventListener("click", async () => {
+          if (!confirm(`确定删除「${s.label}」吗？`)) return;
+          try {
+            await api("/api/games/save_delete", {
+              method: "POST",
+              body: JSON.stringify({ id: gid, slot: s.slot }),
+            });
+            toast(`已删除 ${s.label}`);
+            await refreshManageSavesList(gid);
+            loadGames();
+          } catch (e) {
+            toast("删除存档失败：" + e.message);
+          }
+        });
+        box.appendChild(row);
+      }
+    } catch (e) {
+      box.innerHTML = `<div class="muted-text" style="font-size:12px;">读取失败：${escapeHtml(e.message)}</div>`;
+    }
+  }
+
+  function closeGameManageModal() {
+    $("#game-manage-modal")?.classList.add("hidden");
+    gamesState.managingId = "";
+  }
+
+  $("#btn-gm-close")?.addEventListener("click", closeGameManageModal);
+  $("#game-manage-modal")?.addEventListener("click", (e) => {
+    if (e.target === e.currentTarget) closeGameManageModal();
+  });
+
+  $("#btn-gm-save-meta")?.addEventListener("click", async () => {
+    const gid = gamesState.managingId;
+    if (!gid) return;
+    try {
+      await api("/api/games/meta", {
+        method: "POST",
+        body: JSON.stringify({
+          id: gid,
+          display_name: ($("#gm-name-input")?.value || "").trim(),
+          core_override: $("#gm-core-select")?.value || "",
+        }),
+      });
+      toast("游戏信息已保存");
+      closeGameManageModal();
+      loadGames();
+    } catch (e) {
+      toast("保存失败：" + e.message);
+    }
+  });
+
+  $("#btn-gm-cover")?.addEventListener("click", () => $("#games-cover-input")?.click());
+  $("#games-cover-input")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    const gid = gamesState.managingId;
+    e.target.value = "";
+    if (!file || !gid) return;
+    try {
+      toast("正在上传游戏封面...");
+      const res = await fetch(`/api/games/cover?id=${encodeURIComponent(gid)}`, {
+        method: "POST",
+        headers: { "Content-Type": file.type || "image/jpeg" },
+        body: file,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "上传失败");
+      toast("封面已更新");
+      loadGames();
+    } catch (err) {
+      toast("封面上传失败：" + err.message);
+    }
+  });
+
+  $("#btn-gm-delete")?.addEventListener("click", async () => {
+    const gid = gamesState.managingId;
+    if (!gid) return;
+    const g = gamesState.all.find((x) => x.id === gid);
+    const delSaves = !!$("#gm-del-saves")?.checked;
+    if (!confirm(`确定永久删除 ROM「${g?.name || gid}」${delSaves ? "及其所有云存档" : ""}吗？`)) return;
+    try {
+      await api("/api/games/delete", {
+        method: "POST",
+        body: JSON.stringify({ id: gid, delete_saves: delSaves }),
+      });
+      if (g?.path) purgeBrowserRomCache([g.path]);
+      toast("已彻底删除游戏");
+      closeGameManageModal();
+      loadGames();
+    } catch (e) {
+      toast("删除失败：" + e.message);
+    }
+  });
+
+  async function uploadGameFiles(files) {
+    const arr = Array.from(files || []);
+    if (!arr.length) return;
+    const panel = $("#games-upload-panel");
+    const prog = $("#games-upload-progress");
+    const fnameEl = $("#games-upload-fname");
+    const pctEl = $("#games-upload-pct");
+    const fillEl = $("#games-upload-fill");
+    const folder = $("#games-upload-folder")?.value || "auto";
+    panel?.classList.remove("hidden");
+    prog?.classList.remove("hidden");
+
+    let okCount = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const f = arr[i];
+      fnameEl.textContent = `[${i + 1}/${arr.length}] 上传 ${f.name} (${fmtBytes(f.size)})`;
+      pctEl.textContent = "0%";
+      fillEl.style.width = "0%";
+      try {
+        await new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("POST", `/api/games/upload?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(f.name)}`);
+          xhr.upload.onprogress = (ev) => {
+            if (ev.lengthComputable) {
+              const p = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+              pctEl.textContent = `${p}%`;
+              fillEl.style.width = `${p}%`;
+            }
+          };
+          xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300) resolve();
+            else {
+              try {
+                const j = JSON.parse(xhr.responseText || "{}");
+                reject(new Error(j.error || `HTTP ${xhr.status}`));
+              } catch {
+                reject(new Error(`HTTP ${xhr.status}`));
+              }
+            }
+          };
+          xhr.onerror = () => reject(new Error("网络错误"));
+          xhr.send(f);
+        });
+        okCount++;
+      } catch (err) {
+        toast(`上传 ${f.name} 失败：${err.message}`);
+      }
+    }
+    prog?.classList.add("hidden");
+    if (okCount > 0) {
+      toast(`成功上传 ${okCount} 个 ROM`);
+      loadGames();
+    }
+  }
+
+  $("#btn-games-refresh")?.addEventListener("click", () => loadGames(true));
+  $("#btn-games-batch")?.addEventListener("click", () => {
+    gamesState.batchMode = !gamesState.batchMode;
+    if (!gamesState.batchMode) gamesState.selectedIds.clear();
+    updateGamesBatchUI();
+    renderGamesView();
+  });
+  $("#btn-games-batch-exit")?.addEventListener("click", () => {
+    gamesState.batchMode = false;
+    gamesState.selectedIds.clear();
+    updateGamesBatchUI();
+    renderGamesView();
+  });
+  $("#btn-games-sel-all")?.addEventListener("click", () => {
+    for (const g of gamesState.filteredList) gamesState.selectedIds.add(g.id);
+    updateGamesBatchUI();
+    renderGamesView();
+  });
+  $("#btn-games-sel-none")?.addEventListener("click", () => {
+    gamesState.selectedIds.clear();
+    updateGamesBatchUI();
+    renderGamesView();
+  });
+  $("#btn-games-batch-del")?.addEventListener("click", async () => {
+    const ids = Array.from(gamesState.selectedIds);
+    if (!ids.length) return;
+    const delSaves = !!$("#games-batch-del-saves")?.checked;
+    if (!confirm(`确定永久删除已选中的 ${ids.length} 款 ROM${delSaves ? "及其所有云存档" : ""}吗？此操作不可撤销。`)) return;
+    try {
+      const delSet = new Set(ids);
+      const delPaths = gamesState.all.filter((g) => delSet.has(g.id)).map((g) => g.path);
+      const res = await api("/api/games/delete", {
+        method: "POST",
+        body: JSON.stringify({ ids, delete_saves: delSaves }),
+      });
+      purgeBrowserRomCache(delPaths);
+      gamesState.all = gamesState.all.filter((g) => !delSet.has(g.id));
+      gamesState.selectedIds.clear();
+      toast(`已彻底删除 ${res.count || ids.length} 款游戏`);
+      updateGamesBatchUI();
+      renderGamesStatsAndSettings();
+      renderGamesFilters();
+      renderGamesView();
+    } catch (err) {
+      toast("批量删除失败：" + err.message);
+    }
+  });
+  $("#btn-games-upload")?.addEventListener("click", () => {
+    $("#games-settings-panel")?.classList.add("hidden");
+    $("#games-upload-panel")?.classList.toggle("hidden");
+  });
+  $("#btn-games-settings")?.addEventListener("click", () => {
+    $("#games-upload-panel")?.classList.add("hidden");
+    $("#games-settings-panel")?.classList.toggle("hidden");
+  });
+  $("#btn-games-pick-files")?.addEventListener("click", () => $("#games-upload-input")?.click());
+  $("#games-upload-input")?.addEventListener("change", async (e) => {
+    const files = e.target.files;
+    await uploadGameFiles(files);
+    e.target.value = "";
+  });
+
+  $("#games-search-input")?.addEventListener("input", (e) => {
+    gamesState.search = e.target.value || "";
+    gamesState.page = 1;
+    renderGamesView();
+  });
+  $("#games-sort-select")?.addEventListener("change", (e) => {
+    gamesState.sort = e.target.value || "recent";
+    gamesState.page = 1;
+    renderGamesView();
+  });
+
+  async function saveGamesGlobalSettings() {
+    const cdn_source = $("#games-cdn-select")?.value || "local";
+    const auto_save_interval = Number($("#games-autosave-select")?.value || 120);
+    try {
+      const res = await api("/api/games/meta", {
+        method: "POST",
+        body: JSON.stringify({ action: "settings", cdn_source, auto_save_interval }),
+      });
+      if (res.settings) gamesState.settings = res.settings;
+      renderGamesView();
+      toast("云游戏厅设置已保存");
+    } catch (e) {
+      toast("保存设置失败：" + e.message);
+    }
+  }
+  $("#games-cdn-select")?.addEventListener("change", saveGamesGlobalSettings);
+  $("#games-autosave-select")?.addEventListener("change", saveGamesGlobalSettings);
+  $("#btn-games-clear-cache")?.addEventListener("click", async () => {
+    if (!confirm("确定清空手机 NAS 上的 EmulatorJS 本地核心缓存吗？（下次游玩时会自动重新缓存）")) return;
+    try {
+      const res = await api("/api/games/ejs/clear", { method: "POST", body: "{}" });
+      if (res.ejs_cache) gamesState.ejsCache = res.ejs_cache;
+      renderGamesStatsAndSettings();
+      toast("本地核心缓存已清空");
+    } catch (e) {
+      toast("清空缓存失败：" + e.message);
+    }
+  });
+
+  // Drag & drop ROMs into Games hub
+  const gamesDrop = $("#games-dropzone");
+  if (gamesDrop) {
+    gamesDrop.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      gamesDrop.classList.add("drag-over");
+    });
+    gamesDrop.addEventListener("dragleave", (e) => {
+      if (!gamesDrop.contains(e.relatedTarget)) gamesDrop.classList.remove("drag-over");
+    });
+    gamesDrop.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      gamesDrop.classList.remove("drag-over");
+      if (e.dataTransfer?.files?.length) {
+        await uploadGameFiles(e.dataTransfer.files);
+      }
+    });
+  }
+
+  // ================= 2b. Kazumi-Powered Media & Anime Center =================
+  const BGM_TAGS = ["全部", "奇幻", "科幻", "恋爱", "搞笑", "悬疑", "战斗", "日常", "治愈", "校园", "异世界", "剧场版"];
+  const animeState = {
+    loaded: false,
+    tab: "trending", // trending | calendar | browse | latest | favorites | history | search
+    sources: [],
+    config: { dandan_appid: "", dandan_secret: "", danmaku_enabled: true },
+    trendingItems: [],
+    browseTag: "全部",
+    browseSort: "rank",
+    browsePage: 1,
+    browsePageCount: 1,
+    browseItems: [],
+    latestSource: "modu",
+    latestPage: 1,
+    latestPageCount: 1,
+    latestItems: [],
+    searchItems: [],
+    searchKw: "",
+    calendarDays: [],
+    calendarDayIdx: (new Date().getDay() + 6) % 7,
+    userdata: { favorites: [], history: [] },
+    curBgmSubject: null,
+    curDetail: null,
+    curLineIdx: 0,
+    curEpIdx: 0,
+    hls: null,
+    progressTimer: null,
+    // Danmaku engine state
+    dmEnabled: true,
+    dmOpacity: 0.85,
+    dmComments: [],
+    dmCursor: 0,
+    dmLastTime: 0,
+    dmTrackBusyUntil: new Array(10).fill(0),
+    dmTopBusyUntil: new Array(4).fill(0),
+    dmBotBusyUntil: new Array(4).fill(0),
+  };
+
+  function animeImgUrl(pic) {
+    if (!pic) return "";
+    return `/api/anime/img?url=${encodeURIComponent(pic)}`;
+  }
+
+  function clearDanmakuLayer() {
+    const layer = $("#anime-dm-layer");
+    if (layer) layer.innerHTML = "";
+    animeState.dmTrackBusyUntil.fill(0);
+    animeState.dmTopBusyUntil.fill(0);
+    animeState.dmBotBusyUntil.fill(0);
+  }
+
+  function spawnDanmakuItem(dm) {
+    const layer = $("#anime-dm-layer");
+    if (!layer || !animeState.dmEnabled) return;
+    const now = performance.now();
+    const h = layer.clientHeight || 300;
+    const rowH = window.innerWidth <= 768 ? 22 : 28;
+    const maxScrollRows = Math.max(3, Math.min(10, Math.floor((h * 0.72) / rowH)));
+    const el = document.createElement("span");
+    el.className = "anime-dm-item";
+    el.textContent = dm.s;
+    el.style.color = dm.c || "#ffffff";
+    el.style.opacity = String(animeState.dmOpacity);
+
+    if (dm.m === 5 || dm.m === 4) {
+      const arr = dm.m === 5 ? animeState.dmTopBusyUntil : animeState.dmBotBusyUntil;
+      const track = arr.findIndex((t) => t <= now);
+      if (track < 0) return;
+      arr[track] = now + 3600;
+      el.classList.add("dm-fixed");
+      if (dm.m === 5) el.style.top = `${8 + track * rowH}px`;
+      else el.style.bottom = `${10 + track * rowH}px`;
+      layer.appendChild(el);
+      setTimeout(() => el.remove(), 3800);
+    } else {
+      let track = -1;
+      for (let i = 0; i < maxScrollRows; i++) {
+        if (animeState.dmTrackBusyUntil[i] <= now) { track = i; break; }
+      }
+      if (track < 0) return;
+      const dur = Math.max(6.2, Math.min(9.5, 7.6 - (dm.s.length * 0.04)));
+      animeState.dmTrackBusyUntil[track] = now + Math.max(1200, dm.s.length * 140);
+      el.classList.add("dm-scroll");
+      el.style.top = `${8 + track * rowH}px`;
+      el.style.animationDuration = `${dur}s`;
+      el.addEventListener("animationend", () => el.remove());
+      layer.appendChild(el);
+    }
+  }
+
+  function syncDanmakuTick(curTime) {
+    if (!animeState.dmEnabled || !animeState.dmComments.length) return;
+    if (Math.abs(curTime - animeState.dmLastTime) > 1.8) {
+      clearDanmakuLayer();
+      // Binary-like jump to current playback time
+      let idx = 0;
+      while (idx < animeState.dmComments.length && animeState.dmComments[idx].t < curTime - 0.3) idx++;
+      animeState.dmCursor = idx;
+    }
+    animeState.dmLastTime = curTime;
+    let emitted = 0;
+    while (animeState.dmCursor < animeState.dmComments.length) {
+      const dm = animeState.dmComments[animeState.dmCursor];
+      if (dm.t > curTime + 0.15) break;
+      animeState.dmCursor++;
+      if (curTime - dm.t <= 1.2 && emitted < 6) {
+        spawnDanmakuItem(dm);
+        emitted++;
+      }
+    }
+  }
+
+  async function loadDanmakuForEpisode(title, epNum) {
+    animeState.dmComments = [];
+    animeState.dmCursor = 0;
+    clearDanmakuLayer();
+    const st = $("#ap-dm-status");
+    if (st) st.textContent = "💬 匹配弹幕中...";
+    try {
+      const res = await api(`/api/anime/danmaku?title=${encodeURIComponent(title)}&ep=${encodeURIComponent(epNum)}`);
+      animeState.dmComments = res.comments || [];
+      animeState.dmCursor = 0;
+      animeState.dmLastTime = -99;
+      if (st) {
+        st.textContent = animeState.dmComments.length
+          ? `💬 ${res.source || "弹幕"} (${animeState.dmComments.length} 条)`
+          : "💬 暂无匹配弹幕（可点🔍换词）";
+      }
+    } catch {
+      if (st) st.textContent = "💬 弹幕加载失败";
+    }
+  }
+
+  function stopAnimePlayer() {
+    clearInterval(animeState.progressTimer);
+    animeState.progressTimer = null;
+    clearDanmakuLayer();
+    if (animeState.hls) {
+      try { animeState.hls.destroy(); } catch {}
+      animeState.hls = null;
+    }
+    const v = $("#anime-video");
+    if (v) {
+      try { v.pause(); v.removeAttribute("src"); v.load(); } catch {}
+    }
+    const ifr = $("#anime-iframe");
+    if (ifr) {
+      ifr.src = "about:blank";
+      ifr.classList.add("hidden");
+    }
+    v?.classList.remove("hidden");
+  }
+
+  function renderAnimeSourcesUI() {
+    const sel = $("#anime-source-select");
+    if (sel) {
+      const prev = sel.value || "all";
+      sel.innerHTML = `<option value="all">🌐 全网多源聚合</option>` + animeState.sources
+        .map((s) => `<option value="${escapeHtml(s.key)}">${escapeHtml(s.name)}</option>`)
+        .join("");
+      sel.value = Array.from(sel.options).some((o) => o.value === prev) ? prev : "all";
+    }
+    const list = $("#anime-sources-list");
+    if (list) {
+      list.innerHTML = animeState.sources.map((s) => `
+        <span class="anime-src-chip" title="${escapeHtml(s.api || s.kind || "")}">
+          <span>${s.kind === "kazumi" ? "🧩 " : ""}${escapeHtml(s.name)}</span>
+          <button type="button" class="anime-src-del" data-del-src="${escapeHtml(s.key)}" title="删除源">✕</button>
+        </span>
+      `).join("");
+      list.querySelectorAll(".anime-src-del").forEach((b) => {
+        b.addEventListener("click", async () => {
+          if (!confirm("确定删除该播放源吗？")) return;
+          try {
+            const res = await api("/api/anime/sources", {
+              method: "POST",
+              body: JSON.stringify({ action: "delete", key: b.dataset.delSrc }),
+            });
+            animeState.sources = res.sources || [];
+            renderAnimeSourcesUI();
+            toast("已删除播放源");
+          } catch (e) { toast("删除失败：" + e.message); }
+        });
+      });
+    }
+    if ($("#anime-dd-appid")) $("#anime-dd-appid").value = animeState.config?.dandan_appid || "";
+  }
+
+  async function loadKazumiShop(force = false) {
+    const box = $("#kazumi-shop-list");
+    if (!box) return;
+    box.innerHTML = `<span class="muted-text" style="font-size:12px;">正在从 GitHub Predidit/KazumiRules 同步规则...</span>`;
+    try {
+      const res = await api(`/api/anime/shop?refresh=${force ? "1" : "0"}`);
+      const rules = res.rules || [];
+      if (!rules.length) {
+        box.innerHTML = `<span class="muted-text" style="font-size:12px;">规则仓库为空</span>`;
+        return;
+      }
+      box.innerHTML = "";
+      for (const r of rules) {
+        const card = document.createElement("div");
+        card.className = "kz-rule-card";
+        card.innerHTML = `
+          <div style="min-width:0;">
+            <div class="kz-rule-name">${escapeHtml(r.name)} <span class="kz-rule-ver">v${escapeHtml(r.version)}</span></div>
+            <div class="kz-rule-ver" style="color:${r.tier === "recommended" ? "#86efac" : (r.tier === "iframe" ? "#ebd4a8" : "rgba(246,243,236,0.48)")};">${escapeHtml(r.badge || "")}</div>
+          </div>
+          <button type="button" class="btn btn-xs ${r.installed ? "btn-soft" : "btn-primary"} kz-inst-btn">${r.installed ? "已安装" : "＋ 安装"}</button>
+        `;
+        card.querySelector(".kz-inst-btn")?.addEventListener("click", async (ev) => {
+          const btn = ev.currentTarget;
+          btn.disabled = true;
+          btn.textContent = "安装中...";
+          try {
+            const ir = await api("/api/anime/shop/install", {
+              method: "POST",
+              body: JSON.stringify({ name: r.name }),
+            });
+            animeState.sources = ir.sources || [];
+            renderAnimeSourcesUI();
+            btn.className = "btn btn-xs btn-soft kz-inst-btn";
+            btn.textContent = "已安装";
+            toast(`已安装 Kazumi 规则：${r.name}`);
+          } catch (err) {
+            btn.textContent = "＋ 安装";
+            toast("安装失败：" + err.message);
+          } finally {
+            btn.disabled = false;
+          }
+        });
+        box.appendChild(card);
+      }
+    } catch (e) {
+      box.innerHTML = `<span class="muted-text" style="font-size:12px;">同步失败：${escapeHtml(e.message)}</span>`;
+    }
+  }
+
+  async function openBgmSubjectView(bgmItem) {
+    animeState.curBgmSubject = bgmItem;
+    $("#anime-lobby-view")?.classList.add("hidden");
+    $("#anime-player-view")?.classList.add("hidden");
+    $("#anime-bgm-view")?.classList.remove("hidden");
+    stopAnimePlayer();
+
+    $("#bgm-det-poster").src = bgmItem.pic ? animeImgUrl(bgmItem.pic) : "";
+    $("#bgm-det-title").textContent = bgmItem.name || "加载中...";
+    $("#bgm-det-sub").textContent = [bgmItem.name_jp, bgmItem.date || bgmItem.air_date || bgmItem.info].filter(Boolean).join(" · ");
+    $("#bgm-rank-pill").textContent = bgmItem.score ? `★ ${Number(bgmItem.score).toFixed(1)}${bgmItem.rank ? " · #" + bgmItem.rank : ""}` : "Bangumi";
+    $("#bgm-det-tags").innerHTML = "";
+    $("#bgm-det-summary").textContent = "正在加载 Bangumi 详细简介...";
+    const matchBox = $("#bgm-matched-sources");
+    matchBox.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在并发搜索全网播放源（GiriGiri爱 / 魔都 / 暴风 / 量子 / 极速）...</div>`;
+
+    // 1. Parallel fetch Bangumi subject details + multi-source playable matches
+    if (bgmItem.bgm_id) {
+      api(`/api/anime/subject?id=${encodeURIComponent(bgmItem.bgm_id)}`).then((sub) => {
+        if (animeState.curBgmSubject?.bgm_id !== bgmItem.bgm_id) return;
+        if (sub.pic) $("#bgm-det-poster").src = animeImgUrl(sub.pic);
+        $("#bgm-det-title").textContent = sub.name || bgmItem.name;
+        $("#bgm-det-sub").textContent = [sub.name_jp, sub.date, sub.eps ? `共 ${sub.eps} 话` : ""].filter(Boolean).join(" · ");
+        $("#bgm-rank-pill").textContent = sub.score
+          ? `★ ${Number(sub.score).toFixed(1)}${sub.rank ? " · Bangumi #" + sub.rank : ""}`
+          : "Bangumi";
+        $("#bgm-det-tags").innerHTML = (sub.tags || []).map((t) => `<span class="anime-src-chip">${escapeHtml(t)}</span>`).join("");
+        $("#bgm-det-summary").textContent = sub.summary || "暂无简介";
+      }).catch(() => {
+        $("#bgm-det-summary").textContent = "暂无简介";
+      });
+    } else {
+      $("#bgm-det-summary").textContent = "";
+    }
+
+    try {
+      const sr = await api(`/api/anime/search?q=${encodeURIComponent(bgmItem.name)}&source=all`);
+      const hits = sr.items || [];
+      if (!hits.length) {
+        matchBox.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">暂未自动匹配到片源，可点右上角「自定义关键词搜源」尝试简短番名</div>`;
+        return;
+      }
+      matchBox.innerHTML = "";
+      for (const it of hits.slice(0, 18)) {
+        const card = document.createElement("div");
+        card.className = "anime-card";
+        card.innerHTML = `
+          <div class="anime-poster">
+            ${it.pic ? `<img src="${animeImgUrl(it.pic)}" alt="" loading="lazy" />` : (bgmItem.pic ? `<img src="${animeImgUrl(bgmItem.pic)}" alt="" loading="lazy" />` : "🎬")}
+            <span class="anime-badge-tl">${escapeHtml(it.source_name || it.source_key)}</span>
+            ${it.remarks ? `<span class="anime-badge-br">${escapeHtml(it.remarks)}</span>` : ""}
+          </div>
+          <div class="anime-card-body">
+            <div class="anime-card-title" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</div>
+            <div class="anime-card-meta">${escapeHtml([it.year, it.type_name, it.ep_count ? it.ep_count + "集" : ""].filter(Boolean).join(" · "))}</div>
+          </div>
+        `;
+        card.addEventListener("click", () => openAnimeDetail(it.source_key, it.vod_id, it));
+        matchBox.appendChild(card);
+      }
+    } catch (e) {
+      matchBox.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">搜源失败：${escapeHtml(e.message)}</div>`;
+    }
+  }
+
+  function renderAnimeGrid() {
+    const grid = $("#anime-grid");
+    const wdBar = $("#anime-weekday-bar");
+    const tagBar = $("#anime-tag-bar");
+    const pager = $("#anime-pager");
+    if (!grid) return;
+
+    $$("#anime-tabs .game-pill").forEach((b) => b.classList.toggle("active", b.dataset.atab === animeState.tab));
+    wdBar?.classList.toggle("hidden", animeState.tab !== "calendar");
+    tagBar?.classList.toggle("hidden", animeState.tab !== "browse");
+    pager?.classList.toggle("hidden", !["latest", "browse"].includes(animeState.tab));
+
+    // 1. Trending (Bangumi)
+    if (animeState.tab === "trending") {
+      if (!animeState.trendingItems.length) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在加载 Bangumi 热门趋势榜...</div>`;
         return;
       }
       grid.innerHTML = "";
-      for (const g of games) {
+      for (const it of animeState.trendingItems) {
         const card = document.createElement("div");
-        card.className = "game-card";
-        const playUrl = `/play?id=${encodeURIComponent(g.id)}&path=${encodeURIComponent(g.path)}&core=${encodeURIComponent(g.core)}&name=${encodeURIComponent(g.name)}`;
+        card.className = "anime-card";
         card.innerHTML = `
-          <div class="game-cover">
-            ${g.cover ? `<img src="${g.cover}" alt="" />` : "🕹️"}
-            ${g.has_save ? `<span class="game-save-tag">☁ 有云存档</span>` : ""}
-            <span class="game-core-tag">${escapeHtml(g.ext)}</span>
+          <div class="anime-poster">
+            ${it.pic ? `<img src="${animeImgUrl(it.pic)}" alt="" loading="lazy" />` : "🔥"}
+            ${it.score ? `<span class="anime-badge-tl">★ ${Number(it.score).toFixed(1)}</span>` : ""}
+            ${it.rank ? `<span class="anime-badge-br">Rank #${it.rank}</span>` : `<span class="anime-badge-br">热播</span>`}
           </div>
-          <div class="game-body">
-            <div class="game-title" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}</div>
-            <div class="muted-text" style="font-size:11px;">${fmtBytes(g.size)}</div>
-            <a class="btn btn-xs btn-primary btn-full" href="${playUrl}" style="text-decoration:none;justify-content:center;">▶ 开始游玩</a>
+          <div class="anime-card-body">
+            <div class="anime-card-title" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</div>
+            <div class="anime-card-meta">${escapeHtml(it.info || it.name_jp || "")}</div>
           </div>
         `;
+        card.addEventListener("click", () => openBgmSubjectView(it));
         grid.appendChild(card);
       }
-    } catch (e) { grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">加载失败：${escapeHtml(e.message)}</div>`; }
-  }
-  $("#btn-games-refresh")?.addEventListener("click", loadGames);
-  $("#btn-games-upload")?.addEventListener("click", () => $("#games-upload-input")?.click());
-  $("#games-upload-input")?.addEventListener("change", async (e) => {
-    const files = Array.from(e.target.files || []);
-    for (const f of files) {
-      toast(`正在上传 ROM 到 /Games：${f.name}`);
-      await fetch(`/api/files/upload?dir=${encodeURIComponent("/Games")}&name=${encodeURIComponent(f.name)}`, { method: "POST", body: f });
+      return;
     }
+
+    // 2. Daily Calendar (Bangumi)
+    if (animeState.tab === "calendar") {
+      if (!animeState.calendarDays.length) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在加载 Bangumi 每日新番表...</div>`;
+        return;
+      }
+      if (wdBar) {
+        wdBar.innerHTML = "";
+        animeState.calendarDays.forEach((d, idx) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = `game-pill${animeState.calendarDayIdx === idx ? " active" : ""}`;
+          b.textContent = `${d.weekday} (${(d.items || []).length})`;
+          b.addEventListener("click", () => { animeState.calendarDayIdx = idx; renderAnimeGrid(); });
+          wdBar.appendChild(b);
+        });
+      }
+      const dayItems = animeState.calendarDays[animeState.calendarDayIdx]?.items || [];
+      grid.innerHTML = "";
+      for (const it of dayItems) {
+        const card = document.createElement("div");
+        card.className = "anime-card";
+        card.innerHTML = `
+          <div class="anime-poster">
+            ${it.pic ? `<img src="${animeImgUrl(it.pic)}" alt="" loading="lazy" />` : "🌸"}
+            ${it.score ? `<span class="anime-badge-tl">★ ${Number(it.score).toFixed(1)}</span>` : ""}
+            <span class="anime-badge-br">查看与选源</span>
+          </div>
+          <div class="anime-card-body">
+            <div class="anime-card-title" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</div>
+            <div class="anime-card-meta">${escapeHtml(it.air_date || it.name_jp || "")}</div>
+          </div>
+        `;
+        card.addEventListener("click", () => openBgmSubjectView(it));
+        grid.appendChild(card);
+      }
+      return;
+    }
+
+    // 3. Browse / High-score Hall of Fame (Bangumi)
+    if (animeState.tab === "browse") {
+      if (tagBar) {
+        tagBar.innerHTML = "";
+        for (const t of BGM_TAGS) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = `game-pill${animeState.browseTag === t ? " active" : ""}`;
+          b.textContent = t;
+          b.addEventListener("click", () => {
+            animeState.browseTag = t;
+            loadAnimeBrowse(1);
+          });
+          tagBar.appendChild(b);
+        }
+      }
+      if (!animeState.browseItems.length) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在加载 Bangumi 高分殿堂...</div>`;
+        return;
+      }
+      grid.innerHTML = "";
+      for (const it of animeState.browseItems) {
+        const card = document.createElement("div");
+        card.className = "anime-card";
+        card.innerHTML = `
+          <div class="anime-poster">
+            ${it.pic ? `<img src="${animeImgUrl(it.pic)}" alt="" loading="lazy" />` : "🏆"}
+            ${it.score ? `<span class="anime-badge-tl">★ ${Number(it.score).toFixed(1)}</span>` : ""}
+            ${it.rank ? `<span class="anime-badge-br">#${it.rank}</span>` : ""}
+          </div>
+          <div class="anime-card-body">
+            <div class="anime-card-title" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</div>
+            <div class="anime-card-meta">${escapeHtml([it.date, ...(it.tags || []).slice(0, 2)].filter(Boolean).join(" · "))}</div>
+          </div>
+        `;
+        card.addEventListener("click", () => openBgmSubjectView(it));
+        grid.appendChild(card);
+      }
+      if (pager) {
+        pager.innerHTML = `
+          <button type="button" class="btn btn-xs btn-soft" id="an-pg-prev" ${animeState.browsePage <= 1 ? "disabled" : ""}>‹ 上一页</button>
+          <span class="games-page-info">第 <strong>${animeState.browsePage}</strong> / ${animeState.browsePageCount} 页</span>
+          <button type="button" class="btn btn-xs btn-soft" id="an-pg-next" ${animeState.browsePage >= animeState.browsePageCount ? "disabled" : ""}>下一页 ›</button>
+        `;
+        $("#an-pg-prev")?.addEventListener("click", () => loadAnimeBrowse(animeState.browsePage - 1));
+        $("#an-pg-next")?.addEventListener("click", () => loadAnimeBrowse(animeState.browsePage + 1));
+      }
+      return;
+    }
+
+    // 4. Latest / Search / Favorites / History (Playable VOD items)
+    let items = [];
+    if (animeState.tab === "latest") items = animeState.latestItems;
+    else if (animeState.tab === "search") items = animeState.searchItems;
+    else if (animeState.tab === "favorites") items = animeState.userdata.favorites || [];
+    else if (animeState.tab === "history") items = animeState.userdata.history || [];
+
+    if (!items.length) {
+      const msg = animeState.tab === "favorites"
+        ? "暂无追番收藏，打开任意番剧点击「☆ 追番」即可加入"
+        : animeState.tab === "history"
+          ? "暂无观看记录"
+          : animeState.tab === "search"
+            ? `未搜索到「${escapeHtml(animeState.searchKw)}」相关影视/动漫`
+            : "暂无片源数据，请点击「刷新」重试";
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">${msg}</div>`;
+      return;
+    }
+
+    grid.innerHTML = "";
+    for (const it of items) {
+      const card = document.createElement("div");
+      card.className = "anime-card";
+      const sub = animeState.tab === "history"
+        ? `看到 ${it.ep_title || "第" + (Number(it.ep_index || 0) + 1) + "集"}`
+        : [it.type_name, it.year, it.area].filter(Boolean).join(" · ") || it.source_name || "";
+      card.innerHTML = `
+        <div class="anime-poster">
+          ${it.pic ? `<img src="${animeImgUrl(it.pic)}" alt="" loading="lazy" />` : "🎬"}
+          <span class="anime-badge-tl">${escapeHtml(it.source_name || it.source_key || "影视")}</span>
+          ${it.remarks ? `<span class="anime-badge-br">${escapeHtml(it.remarks)}</span>` : ""}
+        </div>
+        <div class="anime-card-body">
+          <div class="anime-card-title" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</div>
+          <div class="anime-card-meta">${escapeHtml(sub)}</div>
+        </div>
+      `;
+      card.addEventListener("click", () => openAnimeDetail(it.source_key, it.vod_id, it));
+      grid.appendChild(card);
+    }
+
+    if (animeState.tab === "latest" && pager) {
+      pager.innerHTML = `
+        <button type="button" class="btn btn-xs btn-soft" id="an-pg-prev" ${animeState.latestPage <= 1 ? "disabled" : ""}>‹ 上一页</button>
+        <span class="games-page-info">第 <strong>${animeState.latestPage}</strong> / ${animeState.latestPageCount} 页</span>
+        <button type="button" class="btn btn-xs btn-soft" id="an-pg-next" ${animeState.latestPage >= animeState.latestPageCount ? "disabled" : ""}>下一页 ›</button>
+      `;
+      $("#an-pg-prev")?.addEventListener("click", () => loadAnimeLatest(animeState.latestPage - 1));
+      $("#an-pg-next")?.addEventListener("click", () => loadAnimeLatest(animeState.latestPage + 1));
+    }
+  }
+
+  async function loadAnimeTrending(force = false) {
+    if (animeState.trendingItems.length && !force) { renderAnimeGrid(); return; }
+    const grid = $("#anime-grid");
+    if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在获取 Bangumi 实时热门番剧...</div>`;
+    try {
+      const data = await api("/api/anime/trending");
+      animeState.trendingItems = data.items || [];
+      renderAnimeGrid();
+    } catch (e) {
+      // Fallback to latest playable sources if Bangumi trending fails
+      animeState.tab = "latest";
+      loadAnimeHome(true);
+    }
+  }
+
+  async function loadAnimeBrowse(page = 1) {
+    animeState.browsePage = Math.max(1, page);
+    const grid = $("#anime-grid");
+    if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在加载高分殿堂 (${escapeHtml(animeState.browseTag)})...</div>`;
+    try {
+      const data = await api(`/api/anime/browse?tag=${encodeURIComponent(animeState.browseTag)}&sort=${encodeURIComponent(animeState.browseSort)}&page=${animeState.browsePage}`);
+      animeState.browseItems = data.items || [];
+      animeState.browsePage = data.page || animeState.browsePage;
+      animeState.browsePageCount = data.pagecount || 1;
+      renderAnimeGrid();
+    } catch (e) {
+      if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">加载失败：${escapeHtml(e.message)}</div>`;
+    }
+  }
+
+  async function loadAnimeHome(force = false) {
+    if (animeState.loaded && !force) {
+      if (animeState.tab === "trending" && !animeState.trendingItems.length) loadAnimeTrending(false);
+      else renderAnimeGrid();
+      return;
+    }
+    try {
+      const data = await api(`/api/anime/home?source=${encodeURIComponent(animeState.latestSource)}&page=${animeState.latestPage}`);
+      animeState.sources = data.sources || [];
+      animeState.userdata = data.userdata || { favorites: [], history: [] };
+      if (data.config) {
+        animeState.config = data.config;
+        animeState.dmEnabled = data.config.danmaku_enabled !== false;
+        syncDanmakuToggleBtn();
+      }
+      const lt = data.latest || {};
+      animeState.latestItems = lt.items || [];
+      animeState.latestPage = lt.page || 1;
+      animeState.latestPageCount = lt.pagecount || 1;
+      animeState.loaded = true;
+      renderAnimeSourcesUI();
+      if (animeState.tab === "trending") await loadAnimeTrending(force);
+      else renderAnimeGrid();
+    } catch (e) {
+      const grid = $("#anime-grid");
+      if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">加载失败：${escapeHtml(e.message)}</div>`;
+    }
+  }
+
+  async function loadAnimeLatest(page = 1) {
+    animeState.latestPage = Math.max(1, page);
+    const grid = $("#anime-grid");
+    if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在加载第 ${animeState.latestPage} 页...</div>`;
+    try {
+      const lt = await api(`/api/anime/latest?source=${encodeURIComponent(animeState.latestSource)}&page=${animeState.latestPage}`);
+      animeState.latestItems = lt.items || [];
+      animeState.latestPage = lt.page || animeState.latestPage;
+      animeState.latestPageCount = lt.pagecount || 1;
+      renderAnimeGrid();
+      $("#page-anime")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (e) { toast("加载失败：" + e.message); }
+  }
+
+  async function loadAnimeCalendar() {
+    if (animeState.calendarDays.length) { renderAnimeGrid(); return; }
+    const grid = $("#anime-grid");
+    if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在获取 Bangumi 每日新番表...</div>`;
+    try {
+      const data = await api("/api/anime/calendar");
+      animeState.calendarDays = data.days || [];
+      renderAnimeGrid();
+    } catch (e) {
+      if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">获取新番表失败：${escapeHtml(e.message)}</div>`;
+    }
+  }
+
+  async function runAnimeSearch(kw, srcKey = "all") {
+    const q = (kw || "").trim();
+    if (!q) return;
+    animeState.tab = "search";
+    animeState.searchKw = q;
+    $("#anime-bgm-view")?.classList.add("hidden");
+    $("#anime-player-view")?.classList.add("hidden");
+    $("#anime-lobby-view")?.classList.remove("hidden");
+    stopAnimePlayer();
+    const grid = $("#anime-grid");
+    if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在全网多源并发搜索「${escapeHtml(q)}」...</div>`;
+    try {
+      const data = await api(`/api/anime/search?q=${encodeURIComponent(q)}&source=${encodeURIComponent(srcKey)}`);
+      animeState.searchItems = data.items || [];
+      renderAnimeGrid();
+    } catch (e) {
+      if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">搜索失败：${escapeHtml(e.message)}</div>`;
+    }
+  }
+
+  function syncAnimeFavBtn() {
+    const btn = $("#btn-ap-fav");
+    const d = animeState.curDetail;
+    if (!btn || !d) return;
+    const uid = `${d.source_key}:${d.vod_id}`;
+    const isFav = (animeState.userdata.favorites || []).some((x) => `${x.source_key}:${x.vod_id}` === uid);
+    btn.textContent = isFav ? "★ 已追番" : "☆ 追番";
+    btn.classList.toggle("btn-primary", isFav);
+  }
+
+  function syncDanmakuToggleBtn() {
+    const btn = $("#btn-ap-dm-toggle");
+    if (!btn) return;
+    btn.textContent = animeState.dmEnabled ? "💬 弹幕开" : "💬 弹幕关";
+    btn.classList.toggle("btn-primary", animeState.dmEnabled);
+    btn.classList.toggle("btn-soft", !animeState.dmEnabled);
+    if (!animeState.dmEnabled) clearDanmakuLayer();
+  }
+
+  async function playAnimeEpisode(lineIdx, epIdx, resumeSec = 0) {
+    const d = animeState.curDetail;
+    if (!d || !d.lines || !d.lines.length) {
+      toast("该番剧暂无可用播放线路");
+      return;
+    }
+    const li = Math.max(0, Math.min(lineIdx, d.lines.length - 1));
+    const line = d.lines[li];
+    const eps = line.episodes || [];
+    if (!eps.length) return;
+    const ei = Math.max(0, Math.min(epIdx, eps.length - 1));
+    animeState.curLineIdx = li;
+    animeState.curEpIdx = ei;
+    const ep = eps[ei];
+
+    $("#ap-now-ep").textContent = `正在播放：${ep.title} (${line.name})`;
+    $$("#ap-lines .game-pill").forEach((b, i) => b.classList.toggle("active", i === li));
+    $$("#ap-episodes .anime-ep-btn").forEach((b, i) => b.classList.toggle("active", i === ei));
+    if ($("#btn-ap-prev")) $("#btn-ap-prev").disabled = ei <= 0;
+    if ($("#btn-ap-next")) $("#btn-ap-next").disabled = ei >= eps.length - 1;
+
+    stopAnimePlayer();
+    let mediaUrl = ep.url;
+    let playMode = "direct";
+    if (ep.need_resolve || (!mediaUrl.toLowerCase().includes(".m3u8") && !mediaUrl.toLowerCase().includes(".mp4"))) {
+      $("#ap-now-ep").textContent = `正在解析视频地址：${ep.title}...`;
+      try {
+        const rr = await api(`/api/anime/resolve?url=${encodeURIComponent(ep.url)}`);
+        mediaUrl = rr.url;
+        playMode = rr.mode || "direct";
+        $("#ap-now-ep").textContent = `正在播放：${ep.title} (${line.name}${playMode === "iframe" ? " · 网页播放器" : ""})`;
+      } catch (err) {
+        $("#ap-now-ep").textContent = `解析失败，请点击右上角「⇄ 换源搜索」`;
+        toast(err.message || "解析失败");
+        return;
+      }
+    }
+
+    const epNumMatch = String(ep.title || "").match(/(\d+)/);
+    const epNum = epNumMatch ? parseInt(epNumMatch[1], 10) : (ei + 1);
+    const video = $("#anime-video");
+    const ifr = $("#anime-iframe");
+    if (playMode === "iframe" && ifr) {
+      video?.classList.add("hidden");
+      ifr.classList.remove("hidden");
+      ifr.src = mediaUrl;
+      if ($("#ap-dm-status")) $("#ap-dm-status").textContent = "💬 网页内嵌播放模式（切直链源可开实时弹幕）";
+      return;
+    }
+    loadDanmakuForEpisode(d.name, epNum);
+    if (!video) return;
+    const streamUrl = `/api/anime/stream?url=${encodeURIComponent(mediaUrl)}`;
+    const speed = Number($("#ap-speed")?.value || 1);
+
+    const onReady = () => {
+      video.playbackRate = speed;
+      if (resumeSec > 5 && (!video.duration || resumeSec < video.duration - 10)) {
+        try { video.currentTime = resumeSec; } catch {}
+      }
+      video.play().catch(() => {});
+    };
+
+    if (mediaUrl.toLowerCase().includes(".m3u8") && window.Hls && window.Hls.isSupported()) {
+      const hls = new window.Hls({ maxBufferLength: 30, enableWorker: true });
+      animeState.hls = hls;
+      hls.loadSource(streamUrl);
+      hls.attachMedia(video);
+      hls.on(window.Hls.Events.MANIFEST_PARSED, onReady);
+      hls.on(window.Hls.Events.ERROR, (_, errData) => {
+        if (errData?.fatal) toast("当前线路加载异常，可切换其他线路或点「⇄ 换源搜索」");
+      });
+    } else {
+      video.src = streamUrl;
+      video.onloadedmetadata = onReady;
+    }
+
+    const dmLayer = $("#anime-dm-layer");
+    video.onpause = () => dmLayer?.classList.add("paused");
+    video.onplay = () => dmLayer?.classList.remove("paused");
+    video.ontimeupdate = () => syncDanmakuTick(video.currentTime || 0);
+    video.onended = () => {
+      if (animeState.curEpIdx + 1 < eps.length) {
+        toast("自动播放下一集...");
+        playAnimeEpisode(li, ei + 1, 0);
+      }
+    };
+
+    const saveProg = () => {
+      if (!animeState.curDetail) return;
+      api("/api/anime/progress", {
+        method: "POST",
+        body: JSON.stringify({
+          source_key: d.source_key,
+          source_name: d.source_name,
+          vod_id: d.vod_id,
+          name: d.name,
+          pic: d.pic,
+          ep_index: ei,
+          ep_title: ep.title,
+          line_index: li,
+          position: video.currentTime || 0,
+          duration: video.duration || 0,
+        }),
+      }).then((res) => {
+        if (res.history) animeState.userdata.history = res.history;
+      }).catch(() => {});
+    };
+    saveProg();
+    animeState.progressTimer = setInterval(() => {
+      if (!video.paused && video.currentTime > 3) saveProg();
+    }, 10000);
+  }
+
+  function renderAnimeLinesAndEpisodes() {
+    const d = animeState.curDetail;
+    const linesBox = $("#ap-lines");
+    const epsBox = $("#ap-episodes");
+    if (!d || !linesBox || !epsBox) return;
+    linesBox.innerHTML = "";
+    (d.lines || []).forEach((ln, idx) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `game-pill${idx === animeState.curLineIdx ? " active" : ""}`;
+      b.textContent = `${ln.is_m3u8 ? "⚡ " : ""}${ln.name} (${ln.episodes.length}集)`;
+      b.addEventListener("click", () => {
+        animeState.curLineIdx = idx;
+        renderAnimeLinesAndEpisodes();
+        playAnimeEpisode(idx, Math.min(animeState.curEpIdx, ln.episodes.length - 1), 0);
+      });
+      linesBox.appendChild(b);
+    });
+    const curLine = (d.lines || [])[animeState.curLineIdx];
+    epsBox.innerHTML = "";
+    if (curLine) {
+      curLine.episodes.forEach((ep, idx) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `anime-ep-btn${idx === animeState.curEpIdx ? " active" : ""}`;
+        b.textContent = ep.title;
+        b.title = ep.title;
+        b.addEventListener("click", () => playAnimeEpisode(animeState.curLineIdx, idx, 0));
+        epsBox.appendChild(b);
+      });
+    }
+  }
+
+  async function openAnimeDetail(sourceKey, vodId, hintItem = null) {
+    $("#anime-lobby-view")?.classList.add("hidden");
+    $("#anime-bgm-view")?.classList.add("hidden");
+    $("#anime-player-view")?.classList.remove("hidden");
+    $("#ap-title").textContent = hintItem?.name || "正在加载详情...";
+    $("#ap-source-badge").textContent = hintItem?.source_name || sourceKey;
+    $("#ap-now-ep").textContent = "正在解析播放线路...";
+    $("#ap-lines").innerHTML = "";
+    $("#ap-episodes").innerHTML = "";
+    $("#ap-desc").textContent = "";
+    try {
+      const detail = await api(`/api/anime/detail?source=${encodeURIComponent(sourceKey)}&id=${encodeURIComponent(vodId)}`);
+      animeState.curDetail = detail;
+      $("#ap-title").textContent = detail.name;
+      $("#ap-source-badge").textContent = detail.source_name || sourceKey;
+      $("#ap-desc").textContent = [detail.year, detail.area, detail.type_name, detail.content].filter(Boolean).join(" · ");
+      syncAnimeFavBtn();
+      syncDanmakuToggleBtn();
+
+      const uid = `${detail.source_key}:${detail.vod_id}`;
+      const hist = (animeState.userdata.history || []).find((x) => `${x.source_key}:${x.vod_id}` === uid);
+      animeState.curLineIdx = hist ? Math.min(hist.line_index || 0, Math.max(0, (detail.lines || []).length - 1)) : 0;
+      animeState.curEpIdx = hist ? (hist.ep_index || 0) : 0;
+      const resumeSec = hist ? Number(hist.position || 0) : 0;
+
+      renderAnimeLinesAndEpisodes();
+      if ((detail.lines || []).length) {
+        playAnimeEpisode(animeState.curLineIdx, animeState.curEpIdx, resumeSec);
+      } else {
+        $("#ap-now-ep").textContent = "该源暂未解析到可播线路，请点击右上角「⇄ 换源搜索」";
+      }
+    } catch (e) {
+      toast("加载详情失败：" + e.message);
+      $("#ap-now-ep").textContent = "加载失败：" + e.message;
+    }
+  }
+
+  $$("#page-anime .drama-chip-row").forEach((row) => {
+    let dragged = false;
+    row.addEventListener("pointerdown", (down) => {
+      dragged = false;
+      if (down.pointerType !== "mouse" || down.button !== 0 || row.scrollWidth <= row.clientWidth) return;
+      if (down.clientY >= row.getBoundingClientRect().top + row.clientHeight) return;
+
+      const startScroll = row.scrollLeft;
+      const tracking = new AbortController();
+      const options = { signal: tracking.signal };
+      const finish = () => {
+        row.classList.remove("is-dragging");
+        tracking.abort();
+      };
+      window.addEventListener("pointermove", (move) => {
+        if (move.pointerId !== down.pointerId) return;
+        if (!(move.buttons & 1)) return finish();
+        const distance = move.clientX - down.clientX;
+        if (!dragged) {
+          if (Math.abs(distance) < 5) return;
+          dragged = true;
+          row.setPointerCapture(down.pointerId);
+          row.classList.add("is-dragging");
+        }
+        row.scrollLeft = startScroll - distance;
+      }, options);
+      const endPointer = (event) => {
+        if (event.pointerId === down.pointerId) finish();
+      };
+      window.addEventListener("pointerup", endPointer, options);
+      window.addEventListener("pointercancel", endPointer, options);
+      window.addEventListener("blur", finish, options);
+    });
+    row.addEventListener("click", (event) => {
+      if (dragged && event.detail > 0) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
+  });
+
+  let mediaHubMode = "vod";
+  function setMediaHubMode(mode) {
+    mediaHubMode = mode;
+    $$(".media-hub-tab").forEach((b) => b.classList.toggle("active", b.dataset.hubMode === mode));
+    $("#anime-vod-slot").classList.toggle("hidden", mode !== "vod");
+    $("#anime-sources-slot").classList.toggle("hidden", mode !== "sources");
+    $("#anime-drama-slot").classList.toggle("hidden", mode !== "drama");
+    const liveSlot = $("#anime-iptv-slot");
+    liveSlot.classList.toggle("hidden", mode !== "live");
+
+    if (mode !== "live") stopIptvPlayer();
+    if (mode !== "vod") stopAnimePlayer();
+    if (mode !== "drama") stopDramaPlayer();
+    if (mode !== "sources") stopSourcesPlayer();
+    if (mode === "live") {
+      const card = $("#page-iptv > .surface-card");
+      if (card) liveSlot.appendChild(card);
+      loadIptv(false);
+    } else if (mode === "sources") {
+      initSourcesHub();
+    } else if (mode === "drama") {
+      initDramaPage();
+    } else {
+      $("#anime-player-view")?.classList.add("hidden");
+      $("#anime-bgm-view")?.classList.add("hidden");
+      $("#anime-lobby-view")?.classList.remove("hidden");
+      loadAnimeHome();
+    }
+  }
+  $$(".media-hub-tab").forEach((b) => b.addEventListener("click", () => setMediaHubMode(b.dataset.hubMode)));
+
+  // Bind Kazumi Media Center events
+  $$("#anime-tabs .game-pill").forEach((b) => {
+    b.addEventListener("click", () => {
+      animeState.tab = b.dataset.atab;
+      if (animeState.tab === "trending") loadAnimeTrending(false);
+      else if (animeState.tab === "calendar") loadAnimeCalendar();
+      else if (animeState.tab === "browse") loadAnimeBrowse(1);
+      else renderAnimeGrid();
+    });
+  });
+  $("#anime-search-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    runAnimeSearch($("#anime-search-input")?.value || "", $("#anime-source-select")?.value || "all");
+  });
+  $("#btn-anime-refresh")?.addEventListener("click", () => {
+    if (animeState.tab === "trending") loadAnimeTrending(true);
+    else if (animeState.tab === "calendar") { animeState.calendarDays = []; loadAnimeCalendar(); }
+    else if (animeState.tab === "browse") loadAnimeBrowse(animeState.browsePage);
+    else loadAnimeHome(true);
+  });
+  $("#btn-anime-sources")?.addEventListener("click", () => {
+    $("#anime-trace-panel")?.classList.add("hidden");
+    $("#anime-sources-panel")?.classList.toggle("hidden");
+  });
+  $("#btn-kazumi-shop-load")?.addEventListener("click", () => loadKazumiShop(true));
+  $("#anime-add-source-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = ($("#anime-src-name")?.value || "").trim();
+    const apiUrl = ($("#anime-src-api")?.value || "").trim();
+    if (!name || !apiUrl) return;
+    try {
+      const res = await api("/api/anime/sources", {
+        method: "POST",
+        body: JSON.stringify({ action: "add", name, api: apiUrl }),
+      });
+      animeState.sources = res.sources || [];
+      renderAnimeSourcesUI();
+      $("#anime-src-name").value = "";
+      $("#anime-src-api").value = "";
+      toast(`已添加播放源：${name}`);
+    } catch (err) { toast("添加失败：" + err.message); }
+  });
+  $("#btn-anime-save-dd")?.addEventListener("click", async () => {
+    try {
+      const res = await api("/api/anime/config", {
+        method: "POST",
+        body: JSON.stringify({
+          dandan_appid: ($("#anime-dd-appid")?.value || "").trim(),
+          dandan_secret: ($("#anime-dd-secret")?.value || "").trim(),
+        }),
+      });
+      if (res.config) animeState.config = res.config;
+      toast("弹幕源配置已保存");
+    } catch (e) { toast("保存失败：" + e.message); }
+  });
+
+  // trace.moe Image-to-Anime Search
+  $("#btn-anime-trace")?.addEventListener("click", () => $("#anime-trace-input")?.click());
+  $("#btn-trace-close")?.addEventListener("click", () => $("#anime-trace-panel")?.classList.add("hidden"));
+  $("#anime-trace-input")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
     e.target.value = "";
-    toast("ROM 上传完成");
-    loadGames();
+    if (!file) return;
+    const panel = $("#anime-trace-panel");
+    const box = $("#anime-trace-results");
+    $("#anime-sources-panel")?.classList.add("hidden");
+    panel?.classList.remove("hidden");
+    box.innerHTML = `<div class="muted-text" style="font-size:12px;">正在调用 trace.moe 识别画面，请稍候...</div>`;
+    try {
+      const res = await fetch("/api/anime/trace", {
+        method: "POST",
+        headers: { "Content-Type": file.type || "image/jpeg" },
+        body: file,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "识别失败");
+      const items = data.results || [];
+      if (!items.length) {
+        box.innerHTML = `<div class="muted-text" style="font-size:12px;">未识别到匹配番剧，请尝试更清晰的原始动画截图</div>`;
+        return;
+      }
+      box.innerHTML = "";
+      for (const r of items) {
+        const card = document.createElement("div");
+        card.className = "trace-card";
+        card.innerHTML = `
+          ${r.image ? `<img class="trace-thumb" src="${animeImgUrl(r.image)}" alt="" />` : ""}
+          <div class="anime-card-title" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</div>
+          <div class="anime-card-meta">相似度 ${r.similarity}% · 第 ${r.episode} 话 · ${r.time_str}</div>
+        `;
+        card.addEventListener("click", () => {
+          const kw = r.name || r.romaji || r.english;
+          if ($("#anime-search-input")) $("#anime-search-input").value = kw;
+          panel.classList.add("hidden");
+          runAnimeSearch(kw, "all");
+        });
+        box.appendChild(card);
+      }
+    } catch (err) {
+      box.innerHTML = `<div class="muted-text" style="font-size:12px;">以图搜番失败：${escapeHtml(err.message)}</div>`;
+    }
+  });
+
+  // Bangumi detail view navigation
+  $("#btn-bgm-back")?.addEventListener("click", () => {
+    $("#anime-bgm-view")?.classList.add("hidden");
+    $("#anime-lobby-view")?.classList.remove("hidden");
+    renderAnimeGrid();
+  });
+  $("#btn-bgm-manual-search")?.addEventListener("click", () => {
+    const def = animeState.curBgmSubject?.name || "";
+    const kw = prompt("输入要搜索的番剧关键词：", def);
+    if (!kw || !kw.trim()) return;
+    if ($("#anime-search-input")) $("#anime-search-input").value = kw.trim();
+    runAnimeSearch(kw.trim(), "all");
+  });
+
+  // Player controls & danmaku controls
+  $("#btn-anime-back")?.addEventListener("click", () => {
+    stopAnimePlayer();
+    $("#anime-player-view")?.classList.add("hidden");
+    $("#anime-lobby-view")?.classList.remove("hidden");
+    renderAnimeGrid();
+  });
+  $("#btn-ap-fav")?.addEventListener("click", async () => {
+    const d = animeState.curDetail;
+    if (!d) return;
+    try {
+      const res = await api("/api/anime/favorite", {
+        method: "POST",
+        body: JSON.stringify({
+          source_key: d.source_key,
+          source_name: d.source_name,
+          vod_id: d.vod_id,
+          name: d.name,
+          pic: d.pic,
+          remarks: d.remarks,
+          year: d.year,
+        }),
+      });
+      animeState.userdata.favorites = res.favorites || [];
+      syncAnimeFavBtn();
+      toast(res.is_fav ? "已加入追番列表" : "已取消追番");
+    } catch (err) { toast("操作失败：" + err.message); }
+  });
+  $("#btn-ap-switch-src")?.addEventListener("click", () => {
+    const name = animeState.curDetail?.name || "";
+    if (!name) return;
+    if ($("#anime-search-input")) $("#anime-search-input").value = name;
+    runAnimeSearch(name, "all");
+  });
+  $("#btn-ap-dm-toggle")?.addEventListener("click", () => {
+    animeState.dmEnabled = !animeState.dmEnabled;
+    syncDanmakuToggleBtn();
+    api("/api/anime/config", { method: "POST", body: JSON.stringify({ danmaku_enabled: animeState.dmEnabled }) }).catch(() => {});
+  });
+  $("#btn-ap-dm-search")?.addEventListener("click", () => {
+    const def = animeState.curDetail?.name || "";
+    const kw = prompt("输入番剧名称重新匹配弹幕：", def);
+    if (!kw || !kw.trim()) return;
+    const ep = animeState.curEpIdx + 1;
+    loadDanmakuForEpisode(kw.trim(), ep);
+  });
+  $("#ap-dm-opacity")?.addEventListener("input", (e) => {
+    animeState.dmOpacity = Math.max(0.2, Math.min(1, (Number(e.target.value) || 85) / 100));
+    $$("#anime-dm-layer .anime-dm-item").forEach((el) => { el.style.opacity = String(animeState.dmOpacity); });
+  });
+  $("#btn-ap-prev")?.addEventListener("click", () => playAnimeEpisode(animeState.curLineIdx, animeState.curEpIdx - 1, 0));
+  $("#btn-ap-next")?.addEventListener("click", () => playAnimeEpisode(animeState.curLineIdx, animeState.curEpIdx + 1, 0));
+  $("#ap-speed")?.addEventListener("change", (e) => {
+    const v = $("#anime-video");
+    if (v) v.playbackRate = Number(e.target.value) || 1;
   });
 
   // ================= 3. yt-dlp Online Media Downloader =================
@@ -2295,12 +5876,377 @@
   });
 
   // ============================================================
-  // 账单统计系统 (Bills & AI Auto-Bookkeeping)
+  // 账单统计系统 v2 (旗舰账本：今日汇总 / SVG 图表 / 消费日历 / 默认折叠按日分组)
   // ============================================================
   const esc = (s) => escapeHtml(s);
   let billsCurrentMonth = "";
+  const billsState = {
+    data: null,
+    viz: "trend",
+    filterDay: "",
+    filterCat: "",
+    filterType: "",
+    search: "",
+  };
+  const BILL_PALETTE = ["#d4b483", "#60a5fa", "#34d399", "#f472b6", "#fbbf24", "#a78bfa", "#fb7185", "#2dd4bf", "#94a3b8"];
+  const WEEKDAYS_ZH = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+
+  function billFormatDayLabel(iso, todayIso) {
+    if (!iso) return "未知日期";
+    const [y, m, d] = iso.split("-").map(Number);
+    const dt = new Date(y, (m || 1) - 1, d || 1);
+    const wd = WEEKDAYS_ZH[dt.getDay()] || "";
+    const tag = iso === todayIso ? " · 今天" : "";
+    return `${iso} ${wd}${tag}`;
+  }
+
+  function billsOpenAndFilter({ day = null, cat = null } = {}) {
+    if (day !== null) billsState.filterDay = day;
+    if (cat !== null) {
+      billsState.filterCat = cat;
+      const fc = $("#bills-filter-cat");
+      if (fc) fc.value = cat;
+    }
+    const det = $("#bills-ledger-details");
+    if (det) {
+      det.open = true;
+      det.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    renderBillsLedger();
+  }
+
+  function openBillEditModal(rec, allCats) {
+    const box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.64);backdrop-filter:blur(8px);padding:18px";
+    const panel = document.createElement("div");
+    panel.style.cssText = "width:min(420px,94vw);border-radius:18px;background:rgba(18,20,27,.97);border:1px solid rgba(212,180,131,.32);box-shadow:0 24px 70px rgba(0,0,0,.72);color:#f5f2eb;padding:18px 20px;display:flex;flex-direction:column;gap:12px";
+    const opts = (allCats.includes(rec.category) ? allCats : [rec.category, ...allCats])
+      .map((c) => `<option value="${esc(c)}"${c === rec.category ? " selected" : ""}>${esc(c)}</option>`).join("");
+    panel.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <div style="font-size:15px;font-weight:600;color:#f0d9ab;">编辑账单记录</div>
+        <button type="button" class="icon-btn be-close">✕</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div style="display:flex;flex-direction:column;gap:5px;">
+          <label style="font-size:12px;color:rgba(245,242,235,.7);">收支类型</label>
+          <select class="input-field be-type">
+            <option value="expense"${rec.type !== "income" ? " selected" : ""}>支出</option>
+            <option value="income"${rec.type === "income" ? " selected" : ""}>收入</option>
+          </select>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:5px;">
+          <label style="font-size:12px;color:rgba(245,242,235,.7);">金额 (元)</label>
+          <input type="number" step="0.01" min="0.01" class="input-field be-amt" value="${Number(rec.amount || 0).toFixed(2)}" />
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div style="display:flex;flex-direction:column;gap:5px;">
+          <label style="font-size:12px;color:rgba(245,242,235,.7);">分类</label>
+          <select class="input-field be-cat">${opts}</select>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:5px;">
+          <label style="font-size:12px;color:rgba(245,242,235,.7);">日期</label>
+          <input type="date" class="input-field be-date" value="${esc(rec.date || "")}" />
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:5px;">
+        <label style="font-size:12px;color:rgba(245,242,235,.7);">备注</label>
+        <input type="text" class="input-field be-note" value="${esc(rec.note || "")}" placeholder="备注内容" />
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px;">
+        <button type="button" class="btn btn-sm btn-soft be-cancel">取消</button>
+        <button type="button" class="btn btn-sm btn-primary be-save">保存修改</button>
+      </div>`;
+    const close = () => box.remove();
+    panel.querySelector(".be-close").onclick = close;
+    panel.querySelector(".be-cancel").onclick = close;
+    box.onclick = (e) => { if (e.target === box) close(); };
+    panel.querySelector(".be-save").onclick = async () => {
+      const amt = parseFloat(panel.querySelector(".be-amt").value || "0");
+      if (!amt || amt <= 0) return toast("请输入有效金额");
+      try {
+        const res = await api("/api/bills/update", {
+          method: "POST",
+          body: JSON.stringify({
+            id: rec.id,
+            type: panel.querySelector(".be-type").value,
+            amount: amt,
+            category: panel.querySelector(".be-cat").value,
+            date: panel.querySelector(".be-date").value,
+            note: panel.querySelector(".be-note").value,
+            month: billsCurrentMonth,
+          }),
+        });
+        close();
+        renderBills(res.summary);
+        toast("账单已更新");
+      } catch (err) { toast(err.message || "更新失败"); }
+    };
+    box.appendChild(panel);
+    document.body.appendChild(box);
+  }
+
+  function renderBillsDonut(cats, totalExpense) {
+    const wrap = $("#bills-donut-wrap");
+    if (!wrap) return;
+    if (!cats.length || totalExpense <= 0) {
+      wrap.innerHTML = `<div class="muted-text" style="font-size:12px;">暂无支出</div>`;
+      return;
+    }
+    const r = 56, cx = 73, cy = 73, circ = 2 * Math.PI * r;
+    let offset = 0;
+    const segs = cats.map((c, idx) => {
+      const frac = Math.max(0.008, (c.amount || 0) / totalExpense);
+      const len = frac * circ;
+      const color = BILL_PALETTE[idx % BILL_PALETTE.length];
+      const svg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="18" stroke-dasharray="${len.toFixed(2)} ${(circ - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})" />`;
+      offset += len;
+      return svg;
+    }).join("");
+    wrap.innerHTML = `
+      <svg viewBox="0 0 146 146" width="146" height="146">
+        <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="18" />
+        ${segs}
+      </svg>
+      <div class="bills-donut-center">
+        <strong>¥${Number(totalExpense).toFixed(0)}</strong>
+        <span>总支出</span>
+      </div>`;
+  }
+
+  function renderBillsTrend(data) {
+    const box = $("#bills-viz-trend");
+    if (!box) return;
+    const rows = (data.daily_trend || []).filter((x) => x.expense > 0 || x.income > 0).slice(-14);
+    if (!rows.length) {
+      box.innerHTML = `<div class="muted-text" style="padding:36px 0;text-align:center;font-size:12.5px;">本周期暂无每日消费趋势</div>`;
+      return;
+    }
+    const W = 460, H = 185, padL = 12, padR = 12, padT = 22, padB = 26;
+    const maxV = Math.max(10, ...rows.map((r) => r.expense || 0), data.daily_avg || 0);
+    const step = (W - padL - padR) / rows.length;
+    const bw = Math.min(24, Math.max(10, step * 0.56));
+    const plotH = H - padT - padB;
+    const avgY = data.daily_avg > 0 ? (padT + plotH * (1 - data.daily_avg / maxV)) : null;
+
+    const bars = rows.map((r, idx) => {
+      const val = r.expense || 0;
+      const bh = Math.max(val > 0 ? 4 : 0, (val / maxV) * plotH);
+      const x = padL + idx * step + (step - bw) / 2;
+      const y = padT + plotH - bh;
+      const isToday = r.day === data.today_date;
+      const lbl = (r.day || "").slice(5);
+      return `
+        <g class="bills-bar-g" data-bday="${esc(r.day)}" style="cursor:pointer;">
+          <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="${isToday ? "#f0d9ab" : "rgba(212,180,131,0.58)"}" />
+          ${val > 0 ? `<text x="${(x + bw / 2).toFixed(1)}" y="${(y - 5).toFixed(1)}" text-anchor="middle" fill="#e6cca0" font-size="9.5">${val >= 100 ? Math.round(val) : val.toFixed(0)}</text>` : ""}
+          <text x="${(x + bw / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="rgba(245,242,235,0.55)" font-size="9.5">${esc(lbl)}</text>
+        </g>`;
+    }).join("");
+
+    const avgLine = avgY != null
+      ? `<line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${W - padR}" y2="${avgY.toFixed(1)}" stroke="rgba(96,165,250,0.65)" stroke-dasharray="4 3" stroke-width="1.2" />
+         <text x="${W - padR}" y="${(avgY - 4).toFixed(1)}" text-anchor="end" fill="#93c5fd" font-size="9.5">日均 ¥${Number(data.daily_avg).toFixed(0)}</text>`
+      : "";
+
+    box.innerHTML = `<svg class="bills-trend-svg" viewBox="0 0 ${W} ${H}">${avgLine}${bars}</svg>`;
+    box.querySelectorAll(".bills-bar-g").forEach((g) => {
+      g.addEventListener("click", () => billsOpenAndFilter({ day: g.dataset.bday }));
+    });
+  }
+
+  function renderBillsCalendar(data) {
+    const box = $("#bills-viz-calendar");
+    if (!box) return;
+    const monthStr = data.month && /^\d{4}-\d{2}$/.test(data.month) ? data.month : (data.today_date || "").slice(0, 7);
+    if (!monthStr) {
+      box.innerHTML = `<div class="muted-text" style="padding:24px 0;text-align:center;">请选择具体月份查看日历</div>`;
+      return;
+    }
+    const [y, m] = monthStr.split("-").map(Number);
+    const firstWd = new Date(y, m - 1, 1).getDay(); // 0=Sun
+    const offset = (firstWd + 6) % 7; // Monday-first
+    const daysTotal = new Date(y, m, 0).getDate();
+    const calMap = data.calendar_days || {};
+    const avg = Math.max(20, data.daily_avg || 50);
+
+    let cells = "";
+    for (let i = 0; i < offset; i++) cells += `<div class="bills-cal-cell empty"></div>`;
+    for (let d = 1; d <= daysTotal; d++) {
+      const iso = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      const info = calMap[iso];
+      const exp = info ? (info.expense || 0) : 0;
+      let lv = "";
+      if (exp > 0) {
+        if (exp >= avg * 2.2) lv = "lv4";
+        else if (exp >= avg * 1.2) lv = "lv3";
+        else if (exp >= avg * 0.5) lv = "lv2";
+        else lv = "lv1";
+      }
+      const isToday = iso === data.today_date;
+      cells += `
+        <div class="bills-cal-cell ${lv} ${isToday ? "today" : ""}" data-calday="${iso}" title="${iso}${exp > 0 ? ` 支出 ¥${exp.toFixed(2)}` : " 无支出"}">
+          <span class="bills-cal-day">${d}</span>
+          <span class="bills-cal-amt">${exp > 0 ? (exp >= 1000 ? (exp / 1000).toFixed(1) + "k" : "¥" + Math.round(exp)) : ""}</span>
+        </div>`;
+    }
+    box.innerHTML = `
+      <div class="bills-cal-head"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+      <div class="bills-cal-grid">${cells}</div>`;
+    box.querySelectorAll("[data-calday]").forEach((cell) => {
+      cell.addEventListener("click", () => billsOpenAndFilter({ day: cell.dataset.calday }));
+    });
+  }
+
+  function renderBillsTop(data) {
+    const box = $("#bills-viz-top");
+    if (!box) return;
+    const tops = data.top_expenses || [];
+    if (!tops.length) {
+      box.innerHTML = `<div class="muted-text" style="padding:28px 0;text-align:center;font-size:12.5px;">暂无支出记录</div>`;
+      return;
+    }
+    box.innerHTML = `<div class="bills-top-list">${tops.map((r, i) => `
+      <div class="bills-top-row">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+          <span class="bills-top-rank">${i + 1}</span>
+          <span class="lt-pill">${esc(r.category)}</span>
+          <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(r.note || r.category)}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+          <span class="muted-text" style="font-size:11px;">${esc((r.date || "").slice(5))}</span>
+          <b class="lt-red">¥${Number(r.amount || 0).toFixed(2)}</b>
+        </div>
+      </div>`).join("")}</div>`;
+  }
+
+  function renderBillsLedger() {
+    const data = billsState.data;
+    const listBox = $("#bills-list");
+    const activeBar = $("#bills-filter-active-bar");
+    const clearBtn = $("#bills-filter-clear");
+    if (!data || !listBox) return;
+
+    const allCats = (data.categories && data.categories.length)
+      ? data.categories
+      : ["餐饮", "零食饮品", "烟酒茶", "交通", "居住", "会员订阅", "数码云服务", "礼品鲜花", "购物", "娱乐", "运动健身", "医疗", "社交", "其他", "工资", "兼职", "理财", "退款"];
+    let recs = data.records || [];
+    const kw = (billsState.search || "").trim().toLowerCase();
+    if (billsState.filterDay) recs = recs.filter((r) => r.date === billsState.filterDay);
+    if (billsState.filterCat) recs = recs.filter((r) => r.category === billsState.filterCat);
+    if (billsState.filterType) recs = recs.filter((r) => (r.type || "expense") === billsState.filterType);
+    if (kw) recs = recs.filter((r) => (`${r.note || ""} ${r.category || ""} ${r.date || ""}`).toLowerCase().includes(kw));
+
+    const hasFilter = !!(billsState.filterDay || billsState.filterCat || billsState.filterType || kw);
+    clearBtn?.classList.toggle("hidden", !hasFilter);
+    if (activeBar) {
+      if (hasFilter) {
+        const tags = [];
+        if (billsState.filterDay) tags.push(`日期: ${billsState.filterDay}`);
+        if (billsState.filterCat) tags.push(`分类: ${billsState.filterCat}`);
+        if (billsState.filterType) tags.push(billsState.filterType === "income" ? "仅收入" : "仅支出");
+        if (kw) tags.push(`搜索: ${kw}`);
+        const fltExp = recs.filter((r) => r.type !== "income").reduce((s, r) => s + Number(r.amount || 0), 0);
+        activeBar.innerHTML = `<span>已筛选 ${recs.length} 笔（支出 ¥${fltExp.toFixed(2)}）· ${esc(tags.join(" · "))}</span>`;
+        activeBar.classList.remove("hidden");
+      } else {
+        activeBar.classList.add("hidden");
+      }
+    }
+
+    if (!recs.length) {
+      listBox.innerHTML = `<div class="muted-text" style="padding:18px 0;text-align:center;">${hasFilter ? "当前筛选条件下没有账单记录" : "本月还没有账单记录，在上方发给 AI 或手动记一笔吧！"}</div>`;
+      return;
+    }
+
+    // Group records by date
+    const groups = [];
+    const gmap = new Map();
+    for (const r of recs) {
+      const d = r.date || "未知日期";
+      if (!gmap.has(d)) {
+        const g = { date: d, items: [], expense: 0, income: 0 };
+        gmap.set(d, g);
+        groups.push(g);
+      }
+      const g = gmap.get(d);
+      g.items.push(r);
+      if (r.type === "income") g.income += Number(r.amount || 0);
+      else g.expense += Number(r.amount || 0);
+    }
+
+    listBox.innerHTML = groups.map((g) => {
+      const rows = g.items.map((r) => {
+        const catOpts = (allCats.includes(r.category) ? allCats : [r.category, ...allCats])
+          .map((c) => `<option value="${esc(c)}"${c === r.category ? " selected" : ""}>${esc(c)}</option>`).join("");
+        return `
+          <div class="lt-rec-item">
+            <div class="lt-rec-main">
+              <div class="lt-rec-title">
+                <select class="lt-cat-sel" data-edit-bill-cat="${esc(r.id)}" title="点击修改分类">${catOpts}</select>
+                ${r.source === "ai" ? `<span class="lt-pill lt-pill-ai">AI入账</span>` : ""}
+                <span>${esc(r.note || r.category)}</span>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+              <b class="${r.type === "income" ? "lt-green" : "lt-red"}" style="font-size:14.5px;font-variant-numeric:tabular-nums;">
+                ${r.type === "income" ? "+" : "-"}¥${Number(r.amount).toFixed(2)}
+              </b>
+              <button type="button" class="btn btn-xs btn-ghost" data-edit-bill="${esc(r.id)}" title="编辑">改</button>
+              <button type="button" class="btn btn-xs btn-ghost" data-del-bill="${esc(r.id)}" title="删除">✕</button>
+            </div>
+          </div>`;
+      }).join("");
+      return `
+        <div class="bills-day-group">
+          <div class="bills-day-hdr">
+            <span class="bills-day-date">${esc(billFormatDayLabel(g.date, data.today_date))}</span>
+            <span class="bills-day-totals">
+              ${g.expense > 0 ? `<span>支 <b class="lt-red">¥${g.expense.toFixed(2)}</b></span>` : ""}
+              ${g.income > 0 ? `<span>收 <b class="lt-green">¥${g.income.toFixed(2)}</b></span>` : ""}
+              <span>${g.items.length} 笔</span>
+            </span>
+          </div>
+          ${rows}
+        </div>`;
+    }).join("");
+
+    listBox.querySelectorAll("[data-edit-bill-cat]").forEach((sel) => {
+      sel.addEventListener("change", async () => {
+        try {
+          const res = await api("/api/bills/update", {
+            method: "POST",
+            body: JSON.stringify({ id: sel.dataset.editBillCat, category: sel.value, month: billsCurrentMonth }),
+          });
+          renderBills(res.summary);
+          toast(`已改归类为「${sel.value}」`);
+        } catch (err) { toast(err.message || "修改分类失败"); }
+      });
+    });
+    listBox.querySelectorAll("[data-edit-bill]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const rec = (data.records || []).find((x) => x.id === btn.dataset.editBill);
+        if (rec) openBillEditModal(rec, allCats);
+      });
+    });
+    listBox.querySelectorAll("[data-del-bill]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          const res = await api("/api/bills/delete", {
+            method: "POST",
+            body: JSON.stringify({ id: btn.dataset.delBill, month: billsCurrentMonth }),
+          });
+          renderBills(res.summary);
+          toast("已删除该笔账单");
+        } catch (err) { toast(err.message || "删除失败"); }
+      });
+    });
+  }
+
   function renderBills(data) {
     if (!data) return;
+    billsState.data = data;
     billsCurrentMonth = data.month || "";
     const sel = $("#bills-month-select");
     if (sel) {
@@ -2309,78 +6255,102 @@
       sel.innerHTML = opts;
       sel.value = data.month || "";
     }
+    const fltCat = $("#bills-filter-cat");
+    if (fltCat) {
+      const cats = data.categories || [];
+      const curVal = billsState.filterCat || "";
+      fltCat.innerHTML = `<option value="">全部分类</option>` + cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+      fltCat.value = curVal;
+    }
+
     const fmt = (n) => "¥" + Number(n || 0).toFixed(2);
+    // Today & Week KPIs
+    const td = data.today || { expense: 0, income: 0, count: 0, yesterday_expense: 0 };
+    const wk = data.week || { expense: 0, count: 0 };
+    if ($("#bills-kpi-today")) $("#bills-kpi-today").textContent = fmt(td.expense);
+    if ($("#bills-today-cnt")) $("#bills-today-cnt").textContent = `${td.count || 0} 笔`;
+    if ($("#bills-kpi-today-sub")) {
+      const diffTxt = td.income > 0 ? `今日入账 +¥${Number(td.income).toFixed(0)} · ` : "";
+      $("#bills-kpi-today-sub").textContent = `${diffTxt}昨日 ¥${Number(td.yesterday_expense || 0).toFixed(2)}`;
+    }
+    if ($("#bills-ledger-today-pill")) {
+      $("#bills-ledger-today-pill").textContent = `今日 ${td.count || 0} 笔 · ¥${Number(td.expense || 0).toFixed(2)}`;
+    }
+    if ($("#bills-kpi-week")) $("#bills-kpi-week").textContent = fmt(wk.expense);
+    if ($("#bills-week-cnt")) $("#bills-week-cnt").textContent = `${wk.count || 0} 笔`;
+
+    // Month Expense / Prev Month Delta / Daily Avg
     if ($("#bills-kpi-expense")) $("#bills-kpi-expense").textContent = fmt(data.total_expense);
+    if ($("#bills-kpi-exp-sub")) $("#bills-kpi-exp-sub").textContent = `日均 ¥${Number(data.daily_avg || 0).toFixed(2)}`;
+    const prevBadge = $("#bills-prev-delta");
+    if (prevBadge) {
+      const dp = data.prev_month?.delta_pct;
+      if (dp != null) {
+        prevBadge.textContent = `${dp >= 0 ? "+" : ""}${dp}% 环比`;
+        prevBadge.className = "bills-mini-pill " + (dp > 0 ? "up" : "down");
+        prevBadge.classList.remove("hidden");
+      } else {
+        prevBadge.classList.add("hidden");
+      }
+    }
+
+    // Income & Net
     if ($("#bills-kpi-income")) $("#bills-kpi-income").textContent = fmt(data.total_income);
     const netEl = $("#bills-kpi-net");
     if (netEl) {
       netEl.textContent = (data.net >= 0 ? "+" : "") + fmt(data.net);
-      netEl.className = "lt-kpi-val " + (data.net >= 0 ? "lt-green" : "lt-red");
+      netEl.className = "bills-kpi-val " + (data.net >= 0 ? "lt-green" : "lt-red");
     }
+
+    // Budget & Daily Allowance
     if ($("#bills-kpi-budget")) $("#bills-kpi-budget").textContent = `¥${Number(data.budget || 0).toFixed(0)} (${data.budget_pct || 0}%)`;
     const bar = $("#bills-budget-bar");
     if (bar) {
       bar.style.width = Math.min(100, Number(data.budget_pct || 0)) + "%";
       bar.classList.toggle("over", Number(data.budget_pct || 0) >= 90);
     }
+    const allowEl = $("#bills-kpi-allow");
+    if (allowEl) {
+      const rem = Number(data.budget_remaining ?? (Number(data.budget || 0) - Number(data.total_expense || 0)));
+      if (rem < 0) {
+        allowEl.textContent = `已超支 ¥${Math.abs(rem).toFixed(0)}`;
+      } else if (data.remaining_days > 0) {
+        allowEl.textContent = `剩 ¥${rem.toFixed(0)} · 日均可花 ¥${Number(data.daily_allowance || 0).toFixed(0)}`;
+      } else {
+        allowEl.textContent = `预算结余 ¥${rem.toFixed(0)}`;
+      }
+    }
     if ($("#bills-count-badge")) $("#bills-count-badge").textContent = `${data.count || 0} 笔`;
 
+    // Donut + Category bars (clickable to filter)
+    const cats = data.by_category || [];
+    renderBillsDonut(cats, data.total_expense || 0);
     const catBox = $("#bills-cat-chart");
     if (catBox) {
-      const cats = data.by_category || [];
       if (!cats.length) {
         catBox.innerHTML = `<div class="muted-text" style="font-size:12.5px;">暂无支出记录</div>`;
       } else {
-        catBox.innerHTML = cats.map((c) => `
-          <div class="lt-cat-row">
+        catBox.innerHTML = cats.map((c, idx) => {
+          const col = BILL_PALETTE[idx % BILL_PALETTE.length];
+          return `
+          <div class="lt-cat-row bills-cat-click" data-bcat="${esc(c.category)}" title="点击筛选「${esc(c.category)}」明细">
             <div class="lt-cat-head">
-              <span>${esc(c.category)} <span class="muted-text">(${c.count}笔)</span></span>
+              <span><i class="bills-cat-dot" style="background:${col};"></i>${esc(c.category)} <span class="muted-text">(${c.count}笔)</span></span>
               <span><b>¥${Number(c.amount).toFixed(2)}</b> <span class="muted-text">${c.pct}%</span></span>
             </div>
-            <div class="lt-bar-track" style="margin-top:2px;"><div class="lt-bar-fill" style="width:${Math.min(100, c.pct)}%"></div></div>
-          </div>
-        `).join("");
-      }
-    }
-
-    const listBox = $("#bills-list");
-    if (listBox) {
-      const recs = data.records || [];
-      if (!recs.length) {
-        listBox.innerHTML = `<div class="muted-text" style="padding:14px 0;text-align:center;">本月还没有账单记录，在上方发给 AI 或手动记一笔吧！</div>`;
-      } else {
-        listBox.innerHTML = recs.map((r) => `
-          <div class="lt-rec-item">
-            <div class="lt-rec-main">
-              <div class="lt-rec-title">
-                <span class="lt-pill">${esc(r.category)}</span>
-                ${r.source === "ai" ? `<span class="lt-pill lt-pill-ai">🤖 AI入账</span>` : ""}
-                <span>${esc(r.note || r.category)}</span>
-              </div>
-              <div class="lt-rec-sub">${esc(r.date)}</div>
-            </div>
-            <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
-              <b class="${r.type === "income" ? "lt-green" : "lt-red"}" style="font-size:15px;">
-                ${r.type === "income" ? "+" : "-"}¥${Number(r.amount).toFixed(2)}
-              </b>
-              <button class="btn btn-xs btn-ghost" data-del-bill="${esc(r.id)}" title="删除">✕</button>
-            </div>
-          </div>
-        `).join("");
-        listBox.querySelectorAll("[data-del-bill]").forEach((btn) => {
-          btn.addEventListener("click", async () => {
-            try {
-              const res = await api("/api/bills/delete", {
-                method: "POST",
-                body: JSON.stringify({ id: btn.dataset.delBill, month: billsCurrentMonth }),
-              });
-              renderBills(res.summary);
-              toast("已删除该笔账单");
-            } catch (err) { toast(err.message || "删除失败"); }
-          });
+            <div class="lt-bar-track" style="margin-top:2px;"><div class="lt-bar-fill" style="width:${Math.min(100, c.pct)}%;background:${col};"></div></div>
+          </div>`;
+        }).join("");
+        catBox.querySelectorAll("[data-bcat]").forEach((row) => {
+          row.addEventListener("click", () => billsOpenAndFilter({ cat: row.dataset.bcat }));
         });
       }
     }
+
+    renderBillsTrend(data);
+    renderBillsCalendar(data);
+    renderBillsTop(data);
+    renderBillsLedger();
   }
 
   async function loadBills(month = "") {
@@ -2393,9 +6363,1836 @@
     } catch (err) { toast(err.message || "加载账单失败"); }
   }
 
-  $("#bills-month-select")?.addEventListener("change", (e) => loadBills(e.target.value));
+  // Bills v2 Event Bindings
+  $("#bills-month-select")?.addEventListener("change", (e) => {
+    billsState.filterDay = "";
+    loadBills(e.target.value);
+  });
   $("#btn-bills-export")?.addEventListener("click", () => {
     window.open("/api/bills/export?month=" + encodeURIComponent(billsCurrentMonth || ""), "_blank");
+  });
+  $("#bills-today-card")?.addEventListener("click", () => {
+    const td = billsState.data?.today_date || new Date().toISOString().slice(0, 10);
+    billsOpenAndFilter({ day: td });
+  });
+  $$("#bills-viz-tabs .img-seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      billsState.viz = btn.dataset.bviz || "trend";
+      $$("#bills-viz-tabs .img-seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      $$("#page-bills .bills-viz-pane").forEach((p) => p.classList.toggle("active", p.id === `bills-viz-${billsState.viz}`));
+    });
+  });
+  $$("#bills-quick-tpls .img-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const [tp, cat, amt, note] = (chip.dataset.btpl || "").split("|");
+      if ($("#bill-type")) $("#bill-type").value = tp || "expense";
+      if ($("#bill-category")) $("#bill-category").value = cat || "餐饮";
+      if ($("#bill-amount")) $("#bill-amount").value = amt || "";
+      if ($("#bill-note")) $("#bill-note").value = note || "";
+      $("#bill-amount")?.focus();
+      $("#bill-amount")?.select();
+    });
+  });
+  $("#bill-type")?.addEventListener("change", (e) => {
+    const catSel = $("#bill-category");
+    if (!catSel) return;
+    if (e.target.value === "income" && !["工资", "兼职", "理财", "退款"].includes(catSel.value)) {
+      catSel.value = "工资";
+    } else if (e.target.value === "expense" && ["工资", "兼职", "理财", "退款"].includes(catSel.value)) {
+      catSel.value = "餐饮";
+    }
+  });
+  $("#bills-search")?.addEventListener("input", (e) => {
+    billsState.search = e.target.value;
+    renderBillsLedger();
+  });
+  $("#bills-filter-cat")?.addEventListener("change", (e) => {
+    billsState.filterCat = e.target.value;
+    renderBillsLedger();
+  });
+  $("#bills-filter-type")?.addEventListener("change", (e) => {
+    billsState.filterType = e.target.value;
+    renderBillsLedger();
+  });
+  $("#bills-filter-clear")?.addEventListener("click", () => {
+    billsState.filterDay = "";
+    billsState.filterCat = "";
+    billsState.filterType = "";
+    billsState.search = "";
+    if ($("#bills-search")) $("#bills-search").value = "";
+    if ($("#bills-filter-cat")) $("#bills-filter-cat").value = "";
+    if ($("#bills-filter-type")) $("#bills-filter-type").value = "";
+    renderBillsLedger();
+  });
+  $("#btn-bills-insight")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const box = $("#bills-insight-box");
+    btn.disabled = true;
+    btn.textContent = "分析中...";
+    try {
+      const res = await api("/api/bills/ai-insight", {
+        method: "POST",
+        body: JSON.stringify({ month: billsCurrentMonth }),
+      });
+      if (box) {
+        box.textContent = res.reply || "暂无分析结果";
+        box.classList.remove("hidden");
+      }
+    } catch (err) {
+      toast(err.message || "AI 消费分析失败");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "AI 消费分析";
+    }
+  });
+
+  // =====================================================================
+  // Fitness & Diet Center (Home Beginner Coach + Photo Scan + Pro Tracker)
+  // =====================================================================
+  const fitState = {
+    date: "",
+    tab: "overview",
+    dash: null,
+    mealType: "lunch",
+    foodCat: "全部",
+    aiHint: "auto",
+    photoDataUrl: "",
+    pendingParsed: null,
+    restEndAt: 0,
+    restTotalSec: 60,
+    restTimer: null,
+    profileOpenedOnce: false,
+  };
+
+  function fitTodayISO() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function fitShiftDate(iso, deltaDays) {
+    const [y, m, day] = (iso || fitTodayISO()).split("-").map(Number);
+    const dt = new Date(y, (m || 1) - 1, (day || 1) + deltaDays);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+  }
+
+  function playFitRestBeep() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      const now = ctx.currentTime;
+      [587.3, 880].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + i * 0.16);
+        g.gain.setValueAtTime(0.001, now + i * 0.16);
+        g.gain.exponentialRampToValueAtTime(0.16, now + i * 0.16 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.22);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(now + i * 0.16);
+        osc.stop(now + i * 0.16 + 0.24);
+      });
+      setTimeout(() => ctx.close().catch(() => {}), 800);
+    } catch {}
+  }
+
+  function stopFitRestTimer() {
+    if (fitState.restTimer) {
+      clearInterval(fitState.restTimer);
+      fitState.restTimer = null;
+    }
+    fitState.restEndAt = 0;
+    $("#fit-rest-bar")?.classList.add("hidden");
+  }
+
+  function startFitRestTimer(sec = 60, label = "组间休息倒计时") {
+    const total = Math.max(10, Math.min(300, Number(sec) || 60));
+    fitState.restTotalSec = total;
+    fitState.restEndAt = Date.now() + total * 1000;
+    if ($("#fit-rest-label")) $("#fit-rest-label").textContent = label;
+    $("#fit-rest-bar")?.classList.remove("hidden");
+    if (fitState.restTimer) clearInterval(fitState.restTimer);
+    const tick = () => {
+      const remMs = fitState.restEndAt - Date.now();
+      if (remMs <= 0) {
+        stopFitRestTimer();
+        try { navigator.vibrate?.([180, 80, 180]); } catch {}
+        playFitRestBeep();
+        toast("休息结束，开始下一组！");
+        return;
+      }
+      const remSec = Math.ceil(remMs / 1000);
+      const mm = String(Math.floor(remSec / 60)).padStart(2, "0");
+      const ss = String(remSec % 60).padStart(2, "0");
+      if ($("#fit-rest-clock")) $("#fit-rest-clock").textContent = `${mm}:${ss}`;
+      const pct = Math.max(0, Math.min(100, (remMs / (fitState.restTotalSec * 1000)) * 100));
+      if ($("#fit-rest-fill")) $("#fit-rest-fill").style.width = `${pct}%`;
+    };
+    tick();
+    fitState.restTimer = setInterval(tick, 200);
+  }
+
+  function compressMealPhoto(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("读取图片失败"));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("无法解码图片"));
+        img.onload = () => {
+          const maxSide = 1024;
+          let w = img.width;
+          let h = img.height;
+          if (w > maxSide || h > maxSide) {
+            if (w >= h) { h = Math.round((h * maxSide) / w); w = maxSide; }
+            else { w = Math.round((w * maxSide) / h); h = maxSide; }
+          }
+          const cv = document.createElement("canvas");
+          cv.width = w;
+          cv.height = h;
+          cv.getContext("2d").drawImage(img, 0, 0, w, h);
+          resolve({ dataUrl: cv.toDataURL("image/jpeg", 0.82), w, h });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function switchFitTab(tab) {
+    fitState.tab = ["overview", "diet", "workout", "trend"].includes(tab) ? tab : "overview";
+    $$("#fit-tabs .lt-tab").forEach((b) => b.classList.toggle("active", b.dataset.fitTab === fitState.tab));
+    $$(".fit-tab-pane").forEach((p) => p.classList.toggle("hidden", p.id !== `fit-tab-${fitState.tab}`));
+    if (fitState.tab === "trend" && fitState.dash) renderFitnessCharts(fitState.dash);
+  }
+
+  function fillFitProfileForm(prof, targets) {
+    if (!prof) return;
+    if ($("#fit-p-gender")) $("#fit-p-gender").value = prof.gender || "male";
+    if ($("#fit-p-age")) $("#fit-p-age").value = prof.age || 25;
+    if ($("#fit-p-height")) $("#fit-p-height").value = prof.height_cm || 175;
+    if ($("#fit-p-weight")) $("#fit-p-weight").value = prof.weight_kg || 70;
+    if ($("#fit-p-goal")) $("#fit-p-goal").value = prof.goal || "cut";
+    if ($("#fit-p-activity")) $("#fit-p-activity").value = prof.activity || "light";
+    if ($("#fit-p-days")) $("#fit-p-days").value = prof.weekly_days || 3;
+    const isCustom = !!prof.custom_targets;
+    if ($("#fit-p-custom")) $("#fit-p-custom").checked = isCustom;
+    $("#fit-p-custom-row")?.classList.toggle("hidden", !isCustom);
+    if (targets) {
+      if ($("#fit-p-cal")) $("#fit-p-cal").value = targets.calorie_target;
+      if ($("#fit-p-pro")) $("#fit-p-pro").value = targets.protein_g;
+      if ($("#fit-p-carb")) $("#fit-p-carb").value = targets.carbs_g;
+      if ($("#fit-p-fat")) $("#fit-p-fat").value = targets.fat_g;
+      if ($("#fit-p-water")) $("#fit-p-water").value = targets.water_ml;
+      if ($("#fit-p-bmr-hint")) {
+        $("#fit-p-bmr-hint").textContent = `估算基础代谢 ${targets.bmr} kcal · 每日总消耗约 ${targets.tdee} kcal · 当前推荐摄入 ${targets.calorie_target} kcal`;
+      }
+    }
+  }
+
+  function renderFitnessFoodLib() {
+    const box = $("#fit-foodlib-grid");
+    const dash = fitState.dash;
+    if (!box || !dash) return;
+    const q = ($("#fit-food-search")?.value || "").trim().toLowerCase();
+    const mult = parseFloat($("#fit-food-mult")?.value || "1") || 1;
+    const list = (dash.food_library || []).filter((f) => {
+      if (fitState.foodCat === "自定义") {
+        if (!f.custom) return false;
+      } else if (fitState.foodCat !== "全部" && f.cat !== fitState.foodCat) {
+        return false;
+      }
+      if (q && !`${f.name} ${f.unit} ${f.cat}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    if (!list.length) {
+      box.innerHTML = `<div class="muted-text" style="grid-column:1/-1;padding:12px;text-align:center;font-size:12px;">没有匹配的食物</div>`;
+      return;
+    }
+    box.innerHTML = list.map((f) => {
+      const kcal = Math.round((f.kcal || 0) * mult);
+      const pro = Math.round((f.protein || 0) * mult * 10) / 10;
+      const unitTxt = mult === 1 ? f.unit : `${mult} × ${f.unit}`;
+      const lt = f.light || "green";
+      const ltTitle = lt === "green" ? "绿灯推荐" : (lt === "red" ? "红灯控量" : "黄灯适量");
+      return `
+        <button type="button" class="fit-food-tile" data-fid="${escapeHtml(f.id)}">
+          <div class="fit-food-tile-name">
+            <span><i class="fit-light-dot ${lt}" title="${ltTitle}"></i>${escapeHtml(f.name)}</span>
+            <span style="color:#f3dfb8;">${kcal}</span>
+          </div>
+          <div class="fit-food-tile-sub">${escapeHtml(unitTxt)} · 蛋白 ${pro}g</div>
+        </button>
+      `;
+    }).join("");
+    box.querySelectorAll(".fit-food-tile").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const f = (dash.food_library || []).find((x) => x.id === btn.dataset.fid);
+        if (!f) return;
+        const m = parseFloat($("#fit-food-mult")?.value || "1") || 1;
+        try {
+          const res = await api("/api/fitness/meal", {
+            method: "POST",
+            body: JSON.stringify({
+              action: "add",
+              date: fitState.date,
+              items: [{
+                meal_type: fitState.mealType,
+                name: f.name,
+                portion: m === 1 ? f.unit : `${m}×${f.unit}`,
+                kcal: Math.round((f.kcal || 0) * m),
+                protein: Math.round((f.protein || 0) * m * 10) / 10,
+                carbs: Math.round((f.carbs || 0) * m * 10) / 10,
+                fat: Math.round((f.fat || 0) * m * 10) / 10,
+              }],
+            }),
+          });
+          if (res.dashboard) renderFitnessDashboard(res.dashboard);
+          toast(`已添加「${f.name}」`);
+        } catch (ex) { toast(ex.message); }
+      });
+    });
+  }
+
+  function renderFitnessMeals(dash) {
+    const box = $("#fit-meals-groups");
+    if (!box) return;
+    const labels = [
+      ["breakfast", "早餐"],
+      ["lunch", "午餐"],
+      ["dinner", "晚餐"],
+      ["snack", "加餐 / 饮品"],
+    ];
+    const meals = dash.meals || [];
+    box.innerHTML = labels.map(([key, title]) => {
+      const items = meals.filter((m) => (m.meal_type || "lunch") === key);
+      const sumKcal = Math.round(items.reduce((a, x) => a + (Number(x.kcal) || 0), 0));
+      const sumPro = Math.round(items.reduce((a, x) => a + (Number(x.protein) || 0), 0) * 10) / 10;
+      const rows = items.length ? items.map((m) => `
+        <div class="fit-meal-row">
+          <div class="fit-meal-row-l">
+            <div class="fit-meal-name"><i class="fit-light-dot ${escapeHtml(m.light || "green")}"></i>${escapeHtml(m.name)} <span class="fit-dim">${escapeHtml(m.portion || "")}</span></div>
+            <div class="fit-meal-meta">${Math.round(m.kcal || 0)} kcal · 蛋白 ${m.protein || 0}g · 碳水 ${m.carbs || 0}g · 脂肪 ${m.fat || 0}g</div>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn btn-xs btn-ghost fit-meal-edit" data-mid="${escapeHtml(m.id)}">改</button>
+            <button type="button" class="btn btn-xs btn-ghost fit-meal-fav" data-mid="${escapeHtml(m.id)}" title="收藏到常用食物库">收藏</button>
+            <button type="button" class="btn btn-xs btn-ghost fit-meal-del" data-mid="${escapeHtml(m.id)}">删</button>
+          </div>
+        </div>
+      `).join("") : `<div class="muted-text" style="font-size:12px;padding:8px 0;">暂无记录</div>`;
+      return `
+        <div class="fit-meal-group">
+          <div class="fit-card-head" style="margin-bottom:4px;">
+            <div class="fit-card-title">${title}</div>
+            <span class="ais-mono" style="font-size:11.5px;color:#f3dfb8;">${sumKcal} kcal · 蛋白 ${sumPro}g</span>
+          </div>
+          ${rows}
+        </div>
+      `;
+    }).join("");
+
+    box.querySelectorAll(".fit-meal-edit").forEach((b) => {
+      b.addEventListener("click", () => {
+        const m = meals.find((x) => x.id === b.dataset.mid);
+        if (!m) return;
+        fitState.mealType = m.meal_type || "lunch";
+        $$("#fit-meal-type-seg .ais-seg-btn").forEach((x) => x.classList.toggle("active", x.dataset.mtype === fitState.mealType));
+        if ($("#fit-mm-id")) $("#fit-mm-id").value = m.id;
+        if ($("#fit-mm-title")) $("#fit-mm-title").textContent = `修改饮食条目 · ${m.name}`;
+        if ($("#btn-fit-mm-submit")) $("#btn-fit-mm-submit").textContent = "保存修改";
+        $("#fit-mm-name").value = m.name || "";
+        $("#fit-mm-portion").value = m.portion || "1份";
+        $("#fit-mm-kcal").value = m.kcal ?? 0;
+        $("#fit-mm-pro").value = m.protein ?? 0;
+        $("#fit-mm-carb").value = m.carbs ?? 0;
+        $("#fit-mm-fat").value = m.fat ?? 0;
+        $("#fit-manual-meal-form")?.classList.remove("hidden");
+        $("#fit-manual-meal-form")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+    });
+    box.querySelectorAll(".fit-meal-del").forEach((b) => {
+      b.addEventListener("click", async () => {
+        try {
+          const res = await api("/api/fitness/meal", {
+            method: "POST",
+            body: JSON.stringify({ action: "delete", date: fitState.date, id: b.dataset.mid }),
+          });
+          if (res.dashboard) renderFitnessDashboard(res.dashboard);
+        } catch (ex) { toast(ex.message); }
+      });
+    });
+    box.querySelectorAll(".fit-meal-fav").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const m = meals.find((x) => x.id === b.dataset.mid);
+        if (!m) return;
+        try {
+          const res = await api("/api/fitness/meal", {
+            method: "POST",
+            body: JSON.stringify({ action: "save_food", food: { name: m.name, unit: m.portion || "1份", kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat } }),
+          });
+          if (res.food_library && fitState.dash) {
+            fitState.dash.food_library = res.food_library;
+            renderFitnessFoodLib();
+          }
+          toast(`已将「${m.name}」收藏到常用食物库`);
+        } catch (ex) { toast(ex.message); }
+      });
+    });
+  }
+
+  function renderFitnessWorkouts(dash) {
+    const planBox = $("#fit-plans-grid");
+    const wkBox = $("#fit-workouts-list");
+    const guides = dash.exercise_guides || {};
+    const prs = dash.prs || {};
+
+    if (planBox) {
+      planBox.innerHTML = (dash.plans || []).map((pl) => {
+        const exNames = (pl.exercises || []).map((e) => e.name).slice(0, 5).join(" · ");
+        return `
+          <div class="fit-plan-card">
+            <div class="fit-card-head" style="margin:0;">
+              <div class="fit-card-title">${escapeHtml(pl.name)}</div>
+              <span class="ais-gold-tag">${escapeHtml(pl.level || "居家课表")}</span>
+            </div>
+            <div class="fit-card-sub" style="margin:0;">${escapeHtml(pl.desc || "")}</div>
+            <div class="ais-mono-sub" style="margin:0;">约 ${pl.duration_min || 25} 分钟 · 约消耗 ${pl.est_kcal || 180} kcal</div>
+            <div class="fit-meal-meta">${escapeHtml(exNames)}${(pl.exercises || []).length > 5 ? " ..." : ""}</div>
+            <div class="btn-group" style="margin-top:auto;padding-top:4px;justify-content:flex-end;">
+              ${pl.custom ? `<button type="button" class="btn btn-xs btn-ghost fit-plan-del" data-plid="${escapeHtml(pl.id)}">删</button>` : ""}
+              <button type="button" class="btn btn-xs btn-soft fit-plan-start" data-plid="${escapeHtml(pl.id)}">加入列表</button>
+              <button type="button" class="btn btn-xs btn-primary fit-plan-guided" data-plid="${escapeHtml(pl.id)}">▶ 沉浸跟练</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      planBox.querySelectorAll(".fit-plan-guided").forEach((btn) => {
+        btn.addEventListener("click", () => startPlanWithGuidedPlayer(btn.dataset.plid));
+      });
+      planBox.querySelectorAll(".fit-plan-start").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const pl = (dash.plans || []).find((x) => x.id === btn.dataset.plid);
+          if (!pl) return;
+          try {
+            const res = await api("/api/fitness/workout", {
+              method: "POST",
+              body: JSON.stringify({
+                action: "save",
+                date: fitState.date,
+                source: "plan",
+                workout: {
+                  title: pl.name,
+                  kind: "strength",
+                  duration_min: pl.duration_min || 25,
+                  est_kcal: pl.est_kcal || 180,
+                  exercises: JSON.parse(JSON.stringify(pl.exercises || [])),
+                },
+              }),
+            });
+            if (res.dashboard) renderFitnessDashboard(res.dashboard);
+            toast(`已开启「${pl.name}」，完成每组后点 ✓ 自动倒计时休息！`);
+            $("#fit-workouts-list")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          } catch (ex) { toast(ex.message); }
+        });
+      });
+      planBox.querySelectorAll(".fit-plan-del").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          if (!confirm("确定删除这套自定义课表吗？")) return;
+          await api("/api/fitness/workout", { method: "POST", body: JSON.stringify({ action: "delete_template", id: btn.dataset.plid }) });
+          loadFitnessDashboard(fitState.date);
+        });
+      });
+    }
+
+    if (!wkBox) return;
+    const list = dash.workouts || [];
+    if ($("#fit-wk-today-meta")) {
+      const s = dash.summary || {};
+      $("#fit-wk-today-meta").textContent = list.length
+        ? `今日 ${list.length} 次训练 · 已完成 ${s.done_sets}/${s.total_sets} 组 · 估算消耗 ${s.kcal_out} kcal${s.total_volume > 0 ? ` · 总容量 ${s.total_volume} kg` : ""}`
+        : "还没有今日训练，点上方课表「一键开始跟练」或下方记录有氧即可开始";
+    }
+    if (!list.length) {
+      wkBox.innerHTML = `<div class="ais-empty">今日尚未开始训练。小白建议先点上方「居家零器械 · 全身激活」，25 分钟即可完成全身打卡。</div>`;
+      return;
+    }
+
+    wkBox.innerHTML = list.map((wk) => {
+      const cardioHtml = (wk.cardio || []).length ? `
+        <div class="fit-ex-block">
+          <div class="fit-ex-head"><span class="fit-card-title" style="font-size:13px;">有氧 / 跟练项目</span></div>
+          ${(wk.cardio || []).map((c) => `
+            <div class="fit-meal-row">
+              <div class="fit-meal-name">${escapeHtml(c.name)}</div>
+              <span class="ais-gold-tag">${c.minutes} 分钟 · ${c.kcal || 0} kcal</span>
+            </div>
+          `).join("")}
+        </div>
+      ` : "";
+
+      const lastMap = dash.last_exercise_map || {};
+      const exHtml = (wk.exercises || []).map((ex, ei) => {
+        const g = guides[ex.name] || (ex.cue ? { cue: ex.cue, breath: ex.breath || "" } : null);
+        const pr = prs[ex.name];
+        const prev = lastMap[ex.name];
+        const prTxt = pr ? (pr.max_weight > 0 ? `PR ${pr.max_weight}kg` : `最多 ${pr.max_reps}次`) : "";
+        const prevTxt = prev ? `上次 ${prev.weight > 0 ? `${prev.weight}kg×` : ""}${prev.reps}${ex.timed ? "秒" : "次"}` : "";
+        const setsHtml = (ex.sets || []).map((s, si) => `
+          <div class="fit-set-row" data-wkid="${escapeHtml(wk.id)}" data-ei="${ei}" data-si="${si}">
+            <span class="fit-set-idx">第 ${si + 1} 组</span>
+            <input type="number" step="0.5" min="0" class="field-input fit-set-inp fit-set-w" value="${s.weight || 0}" title="重量 kg（徒手为 0）" />
+            <input type="number" step="1" min="0" class="field-input fit-set-inp fit-set-r" value="${s.reps || 0}" title="次数或秒数" />
+            <button type="button" class="fit-set-chk ${s.done ? "done" : ""}">${s.done ? "✓ 完成" : "打勾"}</button>
+          </div>
+        `).join("");
+        return `
+          <div class="fit-ex-block">
+            <div class="fit-ex-head">
+              <div class="ais-card-left">
+                <span class="fit-card-title" style="font-size:13px;">${escapeHtml(ex.name)}</span>
+                <span class="ais-soft-tag">${escapeHtml(ex.group || "全身")}</span>
+                ${prTxt ? `<span class="ais-soft-tag ok">${escapeHtml(prTxt)}</span>` : ""}
+                ${prevTxt ? `<span class="fit-prev-hint">${escapeHtml(prevTxt)}</span>` : ""}
+              </div>
+              <div class="btn-group">
+                ${g ? `<button type="button" class="btn btn-xs btn-soft fit-cue-btn" data-cue-target="cue_${escapeHtml(wk.id)}_${ei}">动作要领</button>` : ""}
+                <button type="button" class="btn btn-xs btn-ghost fit-add-set-btn" data-wkid="${escapeHtml(wk.id)}" data-ei="${ei}">＋ 加一组</button>
+              </div>
+            </div>
+            ${g ? `<div id="cue_${escapeHtml(wk.id)}_${ei}" class="fit-ex-cue hidden"><strong>要点：</strong>${escapeHtml(g.cue)}<br/><strong>呼吸：</strong>${escapeHtml(g.breath)}</div>` : ""}
+            <div class="fit-set-row" style="margin-bottom:4px;opacity:0.55;font-size:10.5px;">
+              <span style="text-align:center;">组次</span>
+              <span style="text-align:center;">重量 (kg / 0徒手)</span>
+              <span style="text-align:center;">次数 / 秒</span>
+              <span style="text-align:center;">打卡</span>
+            </div>
+            ${setsHtml}
+          </div>
+        `;
+      }).join("");
+
+      return `
+        <div class="fit-wk-card" data-wk-card="${escapeHtml(wk.id)}">
+          <div class="fit-card-head" style="margin-bottom:4px;">
+            <div>
+              <div class="fit-card-title">${escapeHtml(wk.title || "居家训练")}</div>
+              <div class="fit-card-sub">约 ${wk.duration_min || 0} 分钟 · 估算消耗 ${wk.est_kcal || 0} kcal</div>
+            </div>
+            <div class="btn-group">
+              ${(wk.exercises || []).length ? `<button type="button" class="btn btn-xs btn-primary fit-wk-play" data-wkid="${escapeHtml(wk.id)}">▶ 跟练</button>` : ""}
+              ${(wk.exercises || []).length ? `<button type="button" class="btn btn-xs btn-soft fit-wk-save-tpl" data-wkid="${escapeHtml(wk.id)}">存为课表</button>` : ""}
+              <button type="button" class="btn btn-xs btn-ghost fit-wk-del" data-wkid="${escapeHtml(wk.id)}">删</button>
+            </div>
+          </div>
+          ${exHtml}
+          ${cardioHtml}
+        </div>
+      `;
+    }).join("");
+
+    const persistWorkoutMut = async (wkObj, triggerRestSec = 0, restTitle = "") => {
+      try {
+        const res = await api("/api/fitness/workout", {
+          method: "POST",
+          body: JSON.stringify({ action: "save", date: fitState.date, workout: wkObj }),
+        });
+        if (res.new_prs && res.new_prs.length) {
+          toast(`突破个人最佳记录（PR）：${res.new_prs.join("、")}！`);
+        }
+        if (triggerRestSec > 0) startFitRestTimer(triggerRestSec, restTitle);
+        if (res.dashboard) renderFitnessDashboard(res.dashboard);
+      } catch (ex) { toast(ex.message); }
+    };
+
+    wkBox.querySelectorAll(".fit-cue-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        const el = document.getElementById(b.dataset.cueTarget);
+        if (el) el.classList.toggle("hidden");
+      });
+    });
+
+    wkBox.querySelectorAll(".fit-set-chk").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const row = btn.closest(".fit-set-row");
+        const wk = list.find((x) => x.id === row.dataset.wkid);
+        if (!wk) return;
+        const ei = Number(row.dataset.ei);
+        const si = Number(row.dataset.si);
+        const clone = JSON.parse(JSON.stringify(wk));
+        const ex = clone.exercises[ei];
+        const setObj = ex.sets[si];
+        setObj.weight = parseFloat(row.querySelector(".fit-set-w").value || "0") || 0;
+        setObj.reps = parseInt(row.querySelector(".fit-set-r").value || "0", 10) || 0;
+        setObj.done = !setObj.done;
+        persistWorkoutMut(clone, setObj.done ? (ex.rest_sec || 60) : 0, `${ex.name} · 组间休息`);
+      });
+    });
+
+    wkBox.querySelectorAll(".fit-set-w, .fit-set-r").forEach((inp) => {
+      inp.addEventListener("change", () => {
+        const row = inp.closest(".fit-set-row");
+        const wk = list.find((x) => x.id === row.dataset.wkid);
+        if (!wk) return;
+        const clone = JSON.parse(JSON.stringify(wk));
+        const setObj = clone.exercises[Number(row.dataset.ei)].sets[Number(row.dataset.si)];
+        setObj.weight = parseFloat(row.querySelector(".fit-set-w").value || "0") || 0;
+        setObj.reps = parseInt(row.querySelector(".fit-set-r").value || "0", 10) || 0;
+        persistWorkoutMut(clone, 0);
+      });
+    });
+
+    wkBox.querySelectorAll(".fit-add-set-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const wk = list.find((x) => x.id === btn.dataset.wkid);
+        if (!wk) return;
+        const clone = JSON.parse(JSON.stringify(wk));
+        const ex = clone.exercises[Number(btn.dataset.ei)];
+        const last = ex.sets[ex.sets.length - 1] || { weight: 0, reps: 12 };
+        ex.sets.push({ weight: last.weight || 0, reps: last.reps || 12, done: false });
+        persistWorkoutMut(clone, 0);
+      });
+    });
+
+    wkBox.querySelectorAll(".fit-wk-play").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const wk = list.find((x) => x.id === btn.dataset.wkid);
+        if (wk) openFitGuidedPlayer(wk);
+      });
+    });
+
+    wkBox.querySelectorAll(".fit-wk-save-tpl").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const wk = list.find((x) => x.id === btn.dataset.wkid);
+        if (!wk) return;
+        const name = prompt("给这套自定义课表起个名字：", wk.title || "我的居家课表");
+        if (!name || !name.trim()) return;
+        try {
+          await api("/api/fitness/workout", {
+            method: "POST",
+            body: JSON.stringify({ action: "save_template", plan: { name: name.trim(), duration_min: wk.duration_min, est_kcal: wk.est_kcal, exercises: wk.exercises } }),
+          });
+          toast(`已保存课表模板「${name.trim()}」`);
+          loadFitnessDashboard(fitState.date);
+        } catch (ex) { toast(ex.message); }
+      });
+    });
+
+    wkBox.querySelectorAll(".fit-wk-del").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!confirm("确定删除这条训练记录吗？")) return;
+        try {
+          const res = await api("/api/fitness/workout", {
+            method: "POST",
+            body: JSON.stringify({ action: "delete", date: fitState.date, id: btn.dataset.wkid }),
+          });
+          if (res.dashboard) renderFitnessDashboard(res.dashboard);
+        } catch (ex) { toast(ex.message); }
+      });
+    });
+  }
+
+  function renderFitnessCharts(dash) {
+    const wtBox = $("#fit-weight-chart");
+    const calBox = $("#fit-cal-chart");
+    const trend = dash.trend || [];
+
+    if (wtBox) {
+      const pts = trend.map((t, i) => ({ i, ...t })).filter((t) => t.weight_kg !== null);
+      const deltaEl = $("#fit-trend-wt-delta");
+      if (pts.length >= 2 && deltaEl) {
+        const diff = Math.round((pts[pts.length - 1].weight_kg - pts[0].weight_kg) * 10) / 10;
+        deltaEl.textContent = `${diff > 0 ? "+" : ""}${diff} kg（${pts[0].label} → ${pts[pts.length - 1].label}）`;
+      } else if (deltaEl) {
+        deltaEl.textContent = pts.length === 1 ? `当前 ${pts[0].weight_kg} kg` : "记录 2 天起显示趋势";
+      }
+      if (!pts.length) {
+        wtBox.innerHTML = `<div class="ais-empty" style="padding:24px;">还没有体重记录，在下方或「今日概览」登记一次体重即可生成趋势曲线。</div>`;
+      } else {
+        const W = 640, H = 180, padL = 42, padR = 16, padT = 18, padB = 26;
+        const vals = pts.map((p) => p.weight_kg);
+        const minV = Math.floor(Math.min(...vals) - 1);
+        const maxV = Math.ceil(Math.max(...vals) + 1);
+        const spanV = Math.max(2, maxV - minV);
+        const xOf = (idx) => padL + (idx / Math.max(1, trend.length - 1)) * (W - padL - padR);
+        const yOf = (v) => padT + ((maxV - v) / spanV) * (H - padT - padB);
+
+        const rawPath = pts.map((p, k) => `${k === 0 ? "M" : "L"}${xOf(p.i).toFixed(1)},${yOf(p.weight_kg).toFixed(1)}`).join(" ");
+        const maPts = pts.filter((p) => p.ma7 !== null);
+        const maPath = maPts.map((p, k) => `${k === 0 ? "M" : "L"}${xOf(p.i).toFixed(1)},${yOf(p.ma7).toFixed(1)}`).join(" ");
+        const gridLines = [0, 0.5, 1].map((r) => {
+          const val = (maxV - spanV * r).toFixed(1);
+          const y = (padT + (H - padT - padB) * r).toFixed(1);
+          return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="rgba(255,255,255,0.07)" stroke-dasharray="3 3"/><text x="${padL - 6}" y="${Number(y) + 4}" text-anchor="end" fill="rgba(245,242,235,0.45)" font-size="10">${val}</text>`;
+        }).join("");
+        const circles = pts.map((p) => `<circle cx="${xOf(p.i).toFixed(1)}" cy="${yOf(p.weight_kg).toFixed(1)}" r="3.5" fill="#93c5fd"><title>${p.date}: ${p.weight_kg} kg</title></circle>`).join("");
+        const xLabels = [0, 7, 14, 21, trend.length - 1].filter((i) => trend[i]).map((i) =>
+          `<text x="${xOf(i).toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="rgba(245,242,235,0.42)" font-size="10">${trend[i].label}</text>`
+        ).join("");
+        wtBox.innerHTML = `
+          <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+            ${gridLines}
+            <path d="${rawPath}" fill="none" stroke="rgba(147,197,253,0.45)" stroke-width="1.6"/>
+            ${maPts.length >= 2 ? `<path d="${maPath}" fill="none" stroke="#d4b483" stroke-width="2.6" stroke-linecap="round"/>` : ""}
+            ${circles}
+            ${xLabels}
+          </svg>
+        `;
+      }
+    }
+
+    if (calBox) {
+      const slice = trend.slice(-14);
+      const target = dash.targets?.calorie_target || 1950;
+      const maxCal = Math.max(target * 1.25, ...slice.map((x) => x.kcal_in || 0), 1500);
+      const W = 640, H = 180, padL = 44, padR = 14, padT = 18, padB = 26;
+      const bw = (W - padL - padR) / Math.max(1, slice.length);
+      const yOf = (v) => padT + ((maxCal - v) / maxCal) * (H - padT - padB);
+      const tgtY = yOf(target).toFixed(1);
+      const bars = slice.map((x, i) => {
+        const cx = padL + i * bw + bw * 0.18;
+        const w = Math.max(8, bw * 0.64);
+        const h = Math.max(2, (H - padB) - yOf(x.kcal_in || 0));
+        const y = (H - padB) - h;
+        const fill = !x.kcal_in ? "rgba(255,255,255,0.06)"
+          : (x.kcal_in > target * 1.1 ? "rgba(251,113,133,0.72)"
+            : (x.kcal_in >= target * 0.78 ? "rgba(52,211,153,0.75)" : "rgba(212,180,131,0.72)"));
+        const star = x.trained ? `<circle cx="${(cx + w / 2).toFixed(1)}" cy="${Math.max(8, y - 6).toFixed(1)}" r="3.2" fill="#f3dfb8"><title>${x.date} 已完成训练</title></circle>` : "";
+        return `
+          <rect x="${cx.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="${fill}"><title>${x.date}: ${x.kcal_in} kcal${x.trained ? " · 已训练" : ""}</title></rect>
+          ${star}
+          <text x="${(cx + w / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="rgba(245,242,235,0.44)" font-size="9.5">${x.label.slice(3)}</text>
+        `;
+      }).join("");
+      calBox.innerHTML = `
+        <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+          <line x1="${padL}" y1="${tgtY}" x2="${W - padR}" y2="${tgtY}" stroke="#d4b483" stroke-width="1.2" stroke-dasharray="4 4"/>
+          <text x="${padL - 5}" y="${Number(tgtY) + 3}" text-anchor="end" fill="#f3dfb8" font-size="10">${target}</text>
+          ${bars}
+        </svg>
+      `;
+    }
+  }
+
+  function renderFitnessDashboard(dash) {
+    fitState.dash = dash;
+    fitState.date = dash.date || fitTodayISO();
+    if ($("#fit-date-input")) $("#fit-date-input").value = fitState.date;
+
+    const s = dash.summary || {};
+    const t = dash.targets || {};
+    const p = dash.profile || {};
+
+    if ($("#fit-goal-pill")) $("#fit-goal-pill").textContent = t.goal_label || "减脂塑形";
+    if ($("#fit-streak-badge")) $("#fit-streak-badge").textContent = `连续打卡 ${s.streak_days || 0} 天`;
+    fillFitProfileForm(p, t);
+    if (!p.onboarded && !fitState.profileOpenedOnce) {
+      fitState.profileOpenedOnce = true;
+      $("#fit-profile-card")?.classList.remove("hidden");
+    }
+
+    // Concentric 3-Ring Apple-Style Gauge (Calories / Exercise / Water)
+    const C_CAL = 402.12, C_EX = 320.44, C_WA = 238.76;
+    const calRatio = Math.min(1.15, (s.kcal_in || 0) / Math.max(1, t.calorie_target || 1950));
+    const exRatio = Math.min(1, (s.exercise_min || 0) / Math.max(1, s.exercise_target_min || 25));
+    const waRatio = Math.min(1, (s.water_ml || 0) / Math.max(1, s.water_target || 2200));
+    const arc = $("#fit-ring-arc");
+    if (arc) {
+      arc.style.strokeDashoffset = String(Math.max(0, C_CAL * (1 - Math.min(1, calRatio))));
+      arc.classList.toggle("over", (s.kcal_left || 0) < -100);
+    }
+    if ($("#fit-ring-ex")) $("#fit-ring-ex").style.strokeDashoffset = String(Math.max(0, C_EX * (1 - exRatio)));
+    if ($("#fit-ring-water")) $("#fit-ring-water").style.strokeDashoffset = String(Math.max(0, C_WA * (1 - waRatio)));
+    if ($("#fit-ring-ex-txt")) $("#fit-ring-ex-txt").textContent = `${s.exercise_min || 0}/${s.exercise_target_min || 25}分`;
+    if ($("#fit-ring-wa-txt")) $("#fit-ring-wa-txt").textContent = `${Math.round(waRatio * 100)}%`;
+    if ($("#fit-week-prog-pill")) $("#fit-week-prog-pill").textContent = `本周已练 ${s.week_trained_days || 0}/${p.weekly_days || 3} 天`;
+
+    if ($("#fit-ring-lbl")) $("#fit-ring-lbl").textContent = (s.kcal_left || 0) >= 0 ? "剩余可吃" : "超出目标";
+    if ($("#fit-ring-val")) $("#fit-ring-val").textContent = String(Math.abs(s.kcal_left || 0));
+    if ($("#fit-stat-in")) $("#fit-stat-in").textContent = String(s.kcal_in || 0);
+    if ($("#fit-stat-out")) $("#fit-stat-out").textContent = String(s.kcal_out || 0);
+    if ($("#fit-stat-target")) $("#fit-stat-target").textContent = String(t.calorie_target || 1950);
+
+    // Today's scheduled plan quick launch bar
+    const todayPlan = (dash.plans || []).find((x) => x.id === dash.today_plan_id) || null;
+    if ($("#fit-today-plan-name")) {
+      $("#fit-today-plan-name").textContent = todayPlan ? todayPlan.name : "今日为休息恢复日（可轻度拉伸 10 分钟）";
+    }
+    if ($("#btn-fit-start-guided-today")) {
+      $("#btn-fit-start-guided-today").textContent = todayPlan ? "▶ 沉浸语音跟练" : "▶ 15分钟体态拉伸";
+      $("#btn-fit-start-guided-today").dataset.planId = todayPlan ? todayPlan.id : "home_posture_office";
+    }
+
+    const setMacro = (idTxt, idBar, val, tgt) => {
+      if ($(idTxt)) $(idTxt).textContent = `${Math.round((val || 0) * 10) / 10} / ${tgt}g`;
+      if ($(idBar)) $(idBar).style.width = `${Math.min(100, Math.round(((val || 0) / Math.max(1, tgt)) * 100))}%`;
+    };
+    setMacro("#fit-m-pro-txt", "#fit-m-pro-bar", s.protein, t.protein_g || 120);
+    setMacro("#fit-m-carb-txt", "#fit-m-carb-bar", s.carbs, t.carbs_g || 200);
+    setMacro("#fit-m-fat-txt", "#fit-m-fat-bar", s.fat, t.fat_g || 60);
+    if ($("#fit-coach-tip")) $("#fit-coach-tip").textContent = s.coach_tip || "";
+
+    if ($("#fit-water-txt")) $("#fit-water-txt").textContent = `${s.water_ml || 0} / ${s.water_target || 2200} ml`;
+    if ($("#fit-water-bar")) $("#fit-water-bar").style.width = `${Math.min(100, Math.round(((s.water_ml || 0) / Math.max(1, s.water_target || 2200)) * 100))}%`;
+    if ($("#fit-quick-wk-badge")) {
+      $("#fit-quick-wk-badge").textContent = s.workout_count ? `今日已练 ${s.workout_count} 次` : "今日未训练";
+      $("#fit-quick-wk-badge").className = `ais-soft-tag ${s.workout_count ? "ok" : ""}`;
+    }
+    const lb = dash.latest_body;
+    if ($("#fit-latest-wt-txt")) {
+      $("#fit-latest-wt-txt").textContent = lb ? `最近记录：${lb.weight_kg} kg（${lb.date}）` : "尚未记录体重";
+    }
+    if (dash.body_today) {
+      if ($("#fit-b-wt")) $("#fit-b-wt").value = dash.body_today.weight_kg ?? "";
+      if ($("#fit-b-fat")) $("#fit-b-fat").value = dash.body_today.body_fat ?? "";
+      if ($("#fit-b-waist")) $("#fit-b-waist").value = dash.body_today.waist_cm ?? "";
+      if ($("#fit-b-note")) $("#fit-b-note").value = dash.body_today.note ?? "";
+    }
+
+    const prBox = $("#fit-pr-list");
+    if (prBox) {
+      const entries = Object.entries(dash.prs || {});
+      prBox.innerHTML = entries.length ? entries.map(([name, pr]) => `
+        <div class="fit-pr-row">
+          <span>${escapeHtml(name)}</span>
+          <span class="ais-gold-tag">${pr.max_weight > 0 ? `${pr.max_weight}kg · 估1RM ${pr.best_e1rm}kg` : `单组最高 ${pr.max_reps} 次`}</span>
+        </div>
+      `).join("") : `<div class="muted-text" style="font-size:12px;">完成力量训练打卡后，这里会自动点亮你的每个动作历史最佳记录。</div>`;
+    }
+
+    if (dash.reminders) {
+      if ($("#fit-rem-daily")) $("#fit-rem-daily").checked = !!dash.reminders.daily_check;
+      if ($("#fit-rem-weekly")) $("#fit-rem-weekly").checked = !!dash.reminders.weekly_review;
+    }
+
+    renderFitnessFoodLib();
+    renderFitnessMeals(dash);
+    renderFitnessWorkouts(dash);
+    renderFitFasting(dash);
+    renderFitCombosAndDist(dash);
+    renderFitWeekSchedule(dash);
+    renderFitExLib();
+    renderFitMuscleMap(dash);
+    renderFitCalendarAndBadges(dash);
+    if (fitState.tab === "trend") renderFitnessCharts(dash);
+  }
+
+  async function loadFitnessDashboard(dateStr = "") {
+    try {
+      const target = dateStr || fitState.date || fitTodayISO();
+      const dash = await api(`/api/fitness/dashboard?date=${encodeURIComponent(target)}`);
+      renderFitnessDashboard(dash);
+    } catch (ex) { toast(`加载健身数据失败：${ex.message}`); }
+  }
+
+  $$("#fit-tabs .lt-tab").forEach((b) => b.addEventListener("click", () => switchFitTab(b.dataset.fitTab)));
+  $("#btn-fit-go-workout")?.addEventListener("click", () => switchFitTab("workout"));
+  $("#btn-fit-prev-day")?.addEventListener("click", () => loadFitnessDashboard(fitShiftDate(fitState.date, -1)));
+  $("#btn-fit-next-day")?.addEventListener("click", () => loadFitnessDashboard(fitShiftDate(fitState.date, 1)));
+  $("#btn-fit-today")?.addEventListener("click", () => loadFitnessDashboard(fitTodayISO()));
+  $("#fit-date-input")?.addEventListener("change", (e) => { if (e.target.value) loadFitnessDashboard(e.target.value); });
+  $("#btn-fit-export")?.addEventListener("click", () => window.open("/api/fitness/export", "_blank"));
+
+  const toggleFitProfile = () => $("#fit-profile-card")?.classList.toggle("hidden");
+  $("#btn-fit-profile-toggle")?.addEventListener("click", toggleFitProfile);
+  $("#fit-goal-pill")?.addEventListener("click", toggleFitProfile);
+  $("#btn-fit-profile-close")?.addEventListener("click", () => $("#fit-profile-card")?.classList.add("hidden"));
+  $("#fit-p-custom")?.addEventListener("change", (e) => $("#fit-p-custom-row")?.classList.toggle("hidden", !e.target.checked));
+  $("#fit-profile-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api("/api/fitness/profile", {
+        method: "POST",
+        body: JSON.stringify({
+          date: fitState.date,
+          gender: $("#fit-p-gender").value,
+          age: $("#fit-p-age").value,
+          height_cm: $("#fit-p-height").value,
+          weight_kg: $("#fit-p-weight").value,
+          goal: $("#fit-p-goal").value,
+          activity: $("#fit-p-activity").value,
+          weekly_days: $("#fit-p-days").value,
+          custom_targets: $("#fit-p-custom").checked,
+          calorie_target: $("#fit-p-cal").value,
+          protein_g: $("#fit-p-pro").value,
+          carbs_g: $("#fit-p-carb").value,
+          fat_g: $("#fit-p-fat").value,
+          water_ml: $("#fit-p-water").value,
+        }),
+      });
+      if (res.dashboard) renderFitnessDashboard(res.dashboard);
+      $("#fit-profile-card")?.classList.add("hidden");
+      toast("身体档案与每日目标已更新");
+    } catch (ex) { toast(ex.message); }
+  });
+
+  $("#btn-fit-manual-rest")?.addEventListener("click", () => startFitRestTimer(60, "手动组间休息"));
+  $("#btn-fit-rest-stop")?.addEventListener("click", stopFitRestTimer);
+  $$("[data-rest-add]").forEach((b) => b.addEventListener("click", () => {
+    if (!fitState.restEndAt) return;
+    const add = Number(b.dataset.restAdd || 15);
+    fitState.restEndAt += add * 1000;
+    fitState.restTotalSec += add;
+  }));
+  $$("[data-rest-set]").forEach((b) => b.addEventListener("click", () => startFitRestTimer(Number(b.dataset.restSet || 60), "组间休息倒计时")));
+
+  $$("[data-water-delta]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      try {
+        const res = await api("/api/fitness/body", {
+          method: "POST",
+          body: JSON.stringify({ action: "water", date: fitState.date, delta_ml: Number(b.dataset.waterDelta || 250) }),
+        });
+        if (res.dashboard) renderFitnessDashboard(res.dashboard);
+      } catch (ex) { toast(ex.message); }
+    });
+  });
+  $("#btn-fit-quick-weight")?.addEventListener("click", async () => {
+    const wt = parseFloat($("#fit-quick-weight")?.value || "");
+    if (!wt || wt < 30) { toast("请输入有效的体重数值"); return; }
+    try {
+      const res = await api("/api/fitness/body", {
+        method: "POST",
+        body: JSON.stringify({ action: "body", date: fitState.date, weight_kg: wt }),
+      });
+      $("#fit-quick-weight").value = "";
+      if (res.dashboard) renderFitnessDashboard(res.dashboard);
+      toast(`已记录今日体重 ${wt} kg`);
+    } catch (ex) { toast(ex.message); }
+  });
+  $("#fit-body-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api("/api/fitness/body", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "body",
+          date: fitState.date,
+          weight_kg: $("#fit-b-wt").value,
+          body_fat: $("#fit-b-fat").value,
+          waist_cm: $("#fit-b-waist").value,
+          note: $("#fit-b-note").value.trim(),
+        }),
+      });
+      if (res.dashboard) renderFitnessDashboard(res.dashboard);
+      toast("体测记录已保存");
+    } catch (ex) { toast(ex.message); }
+  });
+
+  $$("#fit-meal-type-seg .ais-seg-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      fitState.mealType = b.dataset.mtype || "lunch";
+      $$("#fit-meal-type-seg .ais-seg-btn").forEach((x) => x.classList.toggle("active", x === b));
+    });
+  });
+  $$("#fit-food-cats .ais-preset-chip").forEach((b) => {
+    b.addEventListener("click", () => {
+      fitState.foodCat = b.dataset.fcat || "全部";
+      $$("#fit-food-cats .ais-preset-chip").forEach((x) => x.classList.toggle("active", x === b));
+      renderFitnessFoodLib();
+    });
+  });
+  $("#fit-food-search")?.addEventListener("input", renderFitnessFoodLib);
+  $("#fit-food-mult")?.addEventListener("change", renderFitnessFoodLib);
+  $("#btn-fit-toggle-foodlib")?.addEventListener("click", () => $("#fit-foodlib-box")?.classList.toggle("hidden"));
+  $("#btn-fit-toggle-manual-meal")?.addEventListener("click", () => {
+    const f = $("#fit-manual-meal-form");
+    if (!f) return;
+    if (f.classList.contains("hidden")) {
+      if ($("#fit-mm-id")) $("#fit-mm-id").value = "";
+      if ($("#fit-mm-title")) $("#fit-mm-title").textContent = "手动添加饮食条目";
+      if ($("#btn-fit-mm-submit")) $("#btn-fit-mm-submit").textContent = "添加到当前餐次";
+      f.reset();
+      $("#fit-mm-portion").value = "1份";
+    }
+    f.classList.toggle("hidden");
+  });
+  $("#btn-fit-mm-cancel")?.addEventListener("click", () => {
+    if ($("#fit-mm-id")) $("#fit-mm-id").value = "";
+    $("#fit-manual-meal-form")?.classList.add("hidden");
+  });
+  $("#btn-fit-copy-yest")?.addEventListener("click", async () => {
+    try {
+      const res = await api("/api/fitness/meal", {
+        method: "POST",
+        body: JSON.stringify({ action: "copy_yesterday", date: fitState.date, meal_type: fitState.mealType }),
+      });
+      if (res.dashboard) renderFitnessDashboard(res.dashboard);
+      toast(`已复制昨日同餐 ${res.added?.length || 0} 项`);
+    } catch (ex) { toast(ex.message); }
+  });
+  $("#fit-manual-meal-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const editId = ($("#fit-mm-id")?.value || "").trim();
+    const item = {
+      meal_type: fitState.mealType,
+      name: $("#fit-mm-name").value.trim(),
+      portion: $("#fit-mm-portion").value.trim() || "1份",
+      kcal: parseFloat($("#fit-mm-kcal").value || "0") || 0,
+      protein: parseFloat($("#fit-mm-pro").value || "0") || 0,
+      carbs: parseFloat($("#fit-mm-carb").value || "0") || 0,
+      fat: parseFloat($("#fit-mm-fat").value || "0") || 0,
+    };
+    try {
+      let res;
+      if (editId) {
+        res = await api("/api/fitness/meal", {
+          method: "POST",
+          body: JSON.stringify({ action: "update", date: fitState.date, id: editId, ...item }),
+        });
+      } else {
+        res = await api("/api/fitness/meal", {
+          method: "POST",
+          body: JSON.stringify({ action: "add", date: fitState.date, items: [item] }),
+        });
+      }
+      if ($("#fit-mm-fav")?.checked) {
+        await api("/api/fitness/meal", { method: "POST", body: JSON.stringify({ action: "save_food", food: { ...item, unit: item.portion } }) }).catch(() => {});
+      }
+      if ($("#fit-mm-id")) $("#fit-mm-id").value = "";
+      $("#fit-manual-meal-form").reset();
+      $("#fit-mm-portion").value = "1份";
+      $("#fit-manual-meal-form").classList.add("hidden");
+      if (res.dashboard) renderFitnessDashboard(res.dashboard);
+      toast(editId ? `已更新「${item.name}」` : `已记录「${item.name}」`);
+    } catch (ex) { toast(ex.message); }
+  });
+
+  $("#fit-cardio-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const cname = $("#fit-cd-name").value;
+    const mins = parseInt($("#fit-cd-min").value || "20", 10) || 20;
+    try {
+      const res = await api("/api/fitness/workout", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "save",
+          date: fitState.date,
+          workout: { title: `${cname} ${mins}分钟`, kind: "cardio", duration_min: mins, cardio: [{ name: cname, minutes: mins }] },
+        }),
+      });
+      if (res.dashboard) renderFitnessDashboard(res.dashboard);
+      toast(`已记录有氧：${cname} ${mins} 分钟`);
+    } catch (ex) { toast(ex.message); }
+  });
+
+  $("#fit-custom-ex-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const ename = $("#fit-ex-name").value.trim();
+    const w = parseFloat($("#fit-ex-weight").value || "0") || 0;
+    const r = parseInt($("#fit-ex-reps").value || "12", 10) || 12;
+    const cnt = Math.max(1, Math.min(12, parseInt($("#fit-ex-sets").value || "3", 10) || 3));
+    const sets = Array.from({ length: cnt }, () => ({ weight: w, reps: r, done: false }));
+    try {
+      const curWks = fitState.dash?.workouts || [];
+      const targetWk = curWks.find((x) => x.kind !== "cardio");
+      let payloadWk;
+      if (targetWk) {
+        payloadWk = JSON.parse(JSON.stringify(targetWk));
+        payloadWk.exercises = payloadWk.exercises || [];
+        payloadWk.exercises.push({ name: ename, rest_sec: 60, sets });
+      } else {
+        payloadWk = { title: "居家自由力量训练", kind: "strength", exercises: [{ name: ename, rest_sec: 60, sets }] };
+      }
+      const res = await api("/api/fitness/workout", {
+        method: "POST",
+        body: JSON.stringify({ action: "save", date: fitState.date, workout: payloadWk }),
+      });
+      $("#fit-ex-name").value = "";
+      if (res.dashboard) renderFitnessDashboard(res.dashboard);
+      toast(`已加入「${ename}」(${cnt} 组 × ${r})`);
+    } catch (ex) { toast(ex.message); }
+  });
+
+  $$("#fit-ai-hint-seg .ais-seg-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      fitState.aiHint = b.dataset.fhint || "auto";
+      $$("#fit-ai-hint-seg .ais-seg-btn").forEach((x) => x.classList.toggle("active", x === b));
+    });
+  });
+  $("#btn-fit-photo")?.addEventListener("click", () => $("#fit-photo-input")?.click());
+  $("#btn-fit-photo-clear")?.addEventListener("click", () => {
+    fitState.photoDataUrl = "";
+    if ($("#fit-photo-input")) $("#fit-photo-input").value = "";
+    $("#fit-photo-preview-bar")?.classList.add("hidden");
+  });
+  $("#fit-photo-input")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const { dataUrl, w, h } = await compressMealPhoto(file);
+      fitState.photoDataUrl = dataUrl;
+      if ($("#fit-photo-thumb")) $("#fit-photo-thumb").src = dataUrl;
+      if ($("#fit-photo-meta")) $("#fit-photo-meta").textContent = `已压缩至 ${w}×${h}（约 ${Math.round((dataUrl.length * 0.75) / 1024)} KB），点击「AI 智能识别并入库」预览营养估算`;
+      $("#fit-photo-preview-bar")?.classList.remove("hidden");
+    } catch (ex) { toast(ex.message); }
+  });
+
+  function renderFitAiConfirmBox(parsed) {
+    const box = $("#fit-ai-result");
+    if (!box) return;
+    fitState.pendingParsed = parsed;
+    box.classList.remove("hidden");
+    if (parsed.kind === "meal") {
+      const items = parsed.items || [];
+      const mtype = parsed.meal_type || "lunch";
+      const sumK = Math.round(items.reduce((a, x) => a + (Number(x.kcal) || 0), 0));
+      const sumP = Math.round(items.reduce((a, x) => a + (Number(x.protein) || 0), 0) * 10) / 10;
+      box.innerHTML = `
+        <div class="fit-card-head" style="margin-bottom:6px;">
+          <div class="fit-card-title">识别到 ${items.length} 项饮食（共 ${sumK} kcal · 蛋白 ${sumP}g）</div>
+          <select id="fit-ai-mtype" class="fit-mini-sel">
+            <option value="breakfast" ${mtype === "breakfast" ? "selected" : ""}>早餐</option>
+            <option value="lunch" ${mtype === "lunch" ? "selected" : ""}>午餐</option>
+            <option value="dinner" ${mtype === "dinner" ? "selected" : ""}>晚餐</option>
+            <option value="snack" ${mtype === "snack" ? "selected" : ""}>加餐</option>
+          </select>
+        </div>
+        ${items.map((it) => `
+          <div class="fit-preview-item">
+            <span><strong>${escapeHtml(it.name)}</strong> <span class="fit-dim">${escapeHtml(it.portion || "")}</span></span>
+            <span class="ais-mono" style="font-size:11.5px;color:#f3dfb8;">${Math.round(it.kcal || 0)} kcal · P${it.protein || 0} / C${it.carbs || 0} / F${it.fat || 0}</span>
+          </div>
+        `).join("")}
+        ${parsed.coach_note ? `<div class="fit-coach-tip" style="margin-top:8px;">${escapeHtml(parsed.coach_note)}</div>` : ""}
+        <div class="ais-form-actions" style="margin-top:10px;">
+          <button type="button" id="btn-fit-ai-discard" class="btn btn-xs btn-ghost">放弃</button>
+          <button type="button" id="btn-fit-ai-confirm" class="btn btn-xs btn-primary">确认记入今日饮食</button>
+        </div>
+      `;
+    } else {
+      const exs = parsed.exercises || [];
+      const cds = parsed.cardio || [];
+      box.innerHTML = `
+        <div class="fit-card-title" style="margin-bottom:6px;">识别到训练：${escapeHtml(parsed.title || "居家训练")}（约 ${parsed.duration_min || 20} 分钟 · ${parsed.est_kcal || 150} kcal）</div>
+        ${exs.map((e) => `<div class="fit-preview-item"><span><strong>${escapeHtml(e.name)}</strong></span><span class="ais-soft-tag">${(e.sets || []).length} 组</span></div>`).join("")}
+        ${cds.map((c) => `<div class="fit-preview-item"><span><strong>${escapeHtml(c.name)}</strong></span><span class="ais-soft-tag">${c.minutes || 15} 分钟</span></div>`).join("")}
+        ${parsed.coach_note ? `<div class="fit-coach-tip" style="margin-top:8px;">${escapeHtml(parsed.coach_note)}</div>` : ""}
+        <div class="ais-form-actions" style="margin-top:10px;">
+          <button type="button" id="btn-fit-ai-discard" class="btn btn-xs btn-ghost">放弃</button>
+          <button type="button" id="btn-fit-ai-confirm" class="btn btn-xs btn-primary">确认记入今日训练</button>
+        </div>
+      `;
+    }
+    $("#btn-fit-ai-discard")?.addEventListener("click", () => {
+      fitState.pendingParsed = null;
+      box.classList.add("hidden");
+    });
+    $("#btn-fit-ai-confirm")?.addEventListener("click", async () => {
+      const p = fitState.pendingParsed;
+      if (!p) return;
+      try {
+        let res;
+        if (p.kind === "meal") {
+          const mt = $("#fit-ai-mtype")?.value || p.meal_type || "lunch";
+          const items = (p.items || []).map((x) => ({ ...x, meal_type: mt }));
+          res = await api("/api/fitness/meal", { method: "POST", body: JSON.stringify({ action: "add", date: fitState.date, items, source: fitState.photoDataUrl ? "ai_photo" : "ai_text" }) });
+          toast(`已入库 ${items.length} 项饮食`);
+        } else {
+          res = await api("/api/fitness/workout", { method: "POST", body: JSON.stringify({ action: "save", date: fitState.date, workout: p, source: "ai_text" }) });
+          toast(`已入库训练「${p.title || "居家训练"}」`);
+        }
+        fitState.pendingParsed = null;
+        fitState.photoDataUrl = "";
+        if ($("#fit-photo-input")) $("#fit-photo-input").value = "";
+        $("#fit-photo-preview-bar")?.classList.add("hidden");
+        if ($("#fit-ai-input")) $("#fit-ai-input").value = "";
+        box.classList.add("hidden");
+        if (res.dashboard) renderFitnessDashboard(res.dashboard);
+      } catch (ex) { toast(ex.message); }
+    });
+  }
+
+  $("#btn-fit-ai-parse")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const text = ($("#fit-ai-input")?.value || "").trim();
+    if (!text && !fitState.photoDataUrl) { toast("请先输入饮食/训练内容或选择一张餐食照片"); return; }
+    btn.disabled = true;
+    btn.textContent = fitState.photoDataUrl ? "识图中..." : "解析中...";
+    try {
+      const res = await api("/api/fitness/ai-parse", {
+        method: "POST",
+        body: JSON.stringify({
+          text,
+          image: fitState.photoDataUrl,
+          hint: fitState.aiHint,
+          date: fitState.date,
+          auto_save: false,
+        }),
+      });
+      if (res.parsed) renderFitAiConfirmBox(res.parsed);
+    } catch (ex) { toast(ex.message); }
+    finally { btn.disabled = false; btn.textContent = "AI 智能识别并入库"; }
+  });
+
+  $("#btn-fit-next-meal")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const box = $("#fit-ai-result");
+    btn.disabled = true;
+    btn.textContent = "思考搭配中...";
+    try {
+      const res = await api("/api/fitness/ai-suggest", { method: "POST", body: JSON.stringify({ date: fitState.date }) });
+      if (box) {
+        box.classList.remove("hidden");
+        box.innerHTML = `<div class="fit-card-title" style="margin-bottom:6px;">下一顿推荐搭配（基于今日剩余热量与蛋白缺口）</div><div>${renderSimpleMd(res.suggestion || "")}</div>`;
+      }
+    } catch (ex) { toast(ex.message); }
+    finally { btn.disabled = false; btn.textContent = "下顿吃什么？"; }
+  });
+
+  $("#btn-fit-ai-review")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    const box = $("#fit-review-box");
+    btn.disabled = true;
+    btn.textContent = "生成复盘中...";
+    try {
+      const res = await api("/api/fitness/ai-review", { method: "POST", body: JSON.stringify({ days: 7 }) });
+      if (box) {
+        box.classList.remove("hidden");
+        box.innerHTML = renderSimpleMd(res.review || "");
+      }
+    } catch (ex) { toast(ex.message); }
+    finally { btn.disabled = false; btn.textContent = "生成近 7 天 AI 复盘"; }
+  });
+
+  const bindFitReminder = (elId, kind, label) => {
+    $(elId)?.addEventListener("change", async (e) => {
+      try {
+        await api("/api/fitness/reminders", { method: "POST", body: JSON.stringify({ kind, enabled: e.target.checked }) });
+        toast(e.target.checked ? `已开启「${label}」` : `已关闭「${label}」`);
+      } catch (ex) { toast(ex.message); e.target.checked = !e.target.checked; }
+    });
+  };
+  bindFitReminder("#fit-rem-daily", "daily_check", "每日晚间营养与打卡提醒");
+  bindFitReminder("#fit-rem-weekly", "weekly_review", "每周日 AI 健身周报");
+
+  // --- v2 Flagship Features: 16:8 Fasting / Meal Combos / Weekly Schedule / ExLib / Muscle Heatmap / Guided Player ---
+  let fitFastTimerHandle = null;
+  let fitExCat = "全部";
+
+  function renderFitFasting(dash) {
+    const f = dash?.fasting || { active: false, start_ts: 0, plan_hours: 16, completed_count: 0 };
+    if ($("#fit-fast-plan")) $("#fit-fast-plan").value = String(f.plan_hours || 16);
+    const btn = $("#btn-fit-fast-toggle");
+    if (btn) btn.textContent = f.active ? "结束本次断食" : "开始断食";
+    if (fitFastTimerHandle) { clearInterval(fitFastTimerHandle); fitFastTimerHandle = null; }
+    const updateClock = () => {
+      const clk = $("#fit-fast-clock"), stg = $("#fit-fast-stage"), bar = $("#fit-fast-bar"), sub = $("#fit-fast-sub");
+      if (!f.active || !f.start_ts) {
+        if (clk) clk.textContent = "未开始";
+        if (stg) { stg.textContent = `已完成 ${f.completed_count || 0} 次`; stg.className = "ais-soft-tag"; }
+        if (bar) bar.style.width = "0%";
+        if (sub) sub.textContent = "晚饭后点击开始，自动追踪燃脂生理阶段";
+        return;
+      }
+      const elapsedSec = Math.max(0, Math.floor(Date.now() / 1000) - Number(f.start_ts));
+      const targetSec = (Number(f.plan_hours) || 16) * 3600;
+      const h = Math.floor(elapsedSec / 3600);
+      const m = Math.floor((elapsedSec % 3600) / 60);
+      const s = elapsedSec % 60;
+      if (clk) clk.textContent = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+      const pct = Math.min(100, Math.round((elapsedSec / Math.max(1, targetSec)) * 100));
+      if (bar) bar.style.width = `${pct}%`;
+      const hrs = elapsedSec / 3600;
+      let phase = "消化吸收期", cls = "ais-soft-tag";
+      if (hrs >= 16) { phase = "深度燃脂 · 达标"; cls = "ais-soft-tag ok"; }
+      else if (hrs >= 12) { phase = "燃脂启动期"; cls = "ais-gold-tag"; }
+      else if (hrs >= 4) { phase = "血糖平稳回落"; cls = "ais-soft-tag"; }
+      if (stg) { stg.textContent = phase; stg.className = cls; }
+      const endDt = new Date((Number(f.start_ts) + targetSec) * 1000);
+      const endStr = `${String(endDt.getHours()).padStart(2, "0")}:${String(endDt.getMinutes()).padStart(2, "0")}`;
+      if (sub) sub.textContent = hrs >= (f.plan_hours || 16) ? "已达成断食目标！可以开启健康第一餐" : `预计 ${endStr} 开餐（已完成 ${pct}%）`;
+    };
+    updateClock();
+    if (f.active && f.start_ts) fitFastTimerHandle = setInterval(updateClock, 1000);
+  }
+
+  $("#btn-fit-fast-toggle")?.addEventListener("click", async () => {
+    const f = fitState.dash?.fasting || {};
+    const planH = parseInt($("#fit-fast-plan")?.value || "16", 10) || 16;
+    try {
+      const res = await api("/api/fitness/fasting", {
+        method: "POST",
+        body: JSON.stringify({ action: f.active ? "stop" : "start", plan_hours: planH, date: fitState.date }),
+      });
+      if (res.dashboard) renderFitnessDashboard(res.dashboard);
+      toast(f.active ? "已结束本次轻断食" : `已开启 ${planH}:${24 - planH} 轻断食计时`);
+    } catch (ex) { toast(ex.message); }
+  });
+  $("#fit-fast-plan")?.addEventListener("change", async (e) => {
+    try {
+      const res = await api("/api/fitness/fasting", {
+        method: "POST",
+        body: JSON.stringify({ action: "plan", plan_hours: parseInt(e.target.value, 10) || 16, date: fitState.date }),
+      });
+      if (res.dashboard) renderFitnessDashboard(res.dashboard);
+    } catch {}
+  });
+
+  function renderFitCombosAndDist(dash) {
+    const cBox = $("#fit-combos-row");
+    if (cBox) {
+      cBox.innerHTML = (dash.meal_combos || []).map((cb) => {
+        const sumK = Math.round((cb.items || []).reduce((a, x) => a + (x.kcal || 0), 0));
+        const sumP = Math.round((cb.items || []).reduce((a, x) => a + (x.protein || 0), 0));
+        return `
+          <button type="button" class="fit-combo-card" data-cid="${escapeHtml(cb.id)}">
+            <div class="fit-food-tile-name"><span>${escapeHtml(cb.name)}</span><span style="color:#f3dfb8;">${sumK} kcal</span></div>
+            <div class="fit-food-tile-sub">${escapeHtml(cb.desc)} · 蛋白 ${sumP}g</div>
+          </button>
+        `;
+      }).join("");
+      cBox.querySelectorAll(".fit-combo-card").forEach((b) => {
+        b.addEventListener("click", async () => {
+          const cb = (dash.meal_combos || []).find((x) => x.id === b.dataset.cid);
+          if (!cb) return;
+          const items = (cb.items || []).map((x) => ({ ...x, meal_type: cb.meal_type || fitState.mealType }));
+          try {
+            const res = await api("/api/fitness/meal", {
+              method: "POST",
+              body: JSON.stringify({ action: "add", date: fitState.date, items, source: "combo" }),
+            });
+            if (res.dashboard) renderFitnessDashboard(res.dashboard);
+            toast(`已一键记入「${cb.name}」`);
+          } catch (ex) { toast(ex.message); }
+        });
+      });
+    }
+
+    const dBar = $("#fit-meal-dist-bar"), dLeg = $("#fit-meal-dist-legend");
+    if (dBar && dLeg) {
+      const md = dash.summary?.meal_dist || {};
+      const total = Math.max(1, (md.breakfast || 0) + (md.lunch || 0) + (md.dinner || 0) + (md.snack || 0));
+      const parts = [
+        ["bf", "早餐", md.breakfast || 0],
+        ["lu", "午餐", md.lunch || 0],
+        ["di", "晚餐", md.dinner || 0],
+        ["sn", "加餐", md.snack || 0],
+      ];
+      dBar.innerHTML = parts.map(([cls, _, v]) => v > 0 ? `<div class="fit-dist-seg ${cls}" style="width:${(v / total) * 100}%"></div>` : "").join("");
+      dLeg.innerHTML = parts.map(([_, lbl, v]) => `<span>${lbl} <b>${v}</b> kcal (${Math.round((v / total) * 100)}%)</span>`).join("");
+    }
+  }
+
+  function renderFitWeekSchedule(dash) {
+    const box = $("#fit-week-sched-grid");
+    if (!box) return;
+    const wdNames = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+    const sched = dash.week_schedule || {};
+    const plans = dash.plans || [];
+    const curWd = Number(dash.weekday ?? 0);
+    box.innerHTML = wdNames.map((nm, i) => {
+      const pid = sched[String(i)] || "";
+      const pl = plans.find((x) => x.id === pid);
+      const shortName = pl ? pl.name.replace(/^居家[^·]*·\s*/, "").slice(0, 12) : "休息恢复";
+      return `
+        <button type="button" class="fit-wd-card ${i === curWd ? "is-today" : ""}" data-wd="${i}" title="点击切换${nm}训练安排">
+          <div class="fit-wd-day">${nm}${i === curWd ? " · 今" : ""}</div>
+          <div class="fit-wd-plan ${pl ? "" : "rest"}">${escapeHtml(shortName)}</div>
+        </button>
+      `;
+    }).join("");
+    box.querySelectorAll(".fit-wd-card").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const wd = String(btn.dataset.wd);
+        const ids = ["", ...plans.map((p) => p.id)];
+        const curIdx = Math.max(0, ids.indexOf(sched[wd] || ""));
+        const nextId = ids[(curIdx + 1) % ids.length];
+        const nextPlan = plans.find((p) => p.id === nextId);
+        try {
+          const res = await api("/api/fitness/schedule", {
+            method: "POST",
+            body: JSON.stringify({ schedule: { [wd]: nextId }, date: fitState.date }),
+          });
+          if (res.dashboard) renderFitnessDashboard(res.dashboard);
+          toast(`${wdNames[Number(wd)]}已设为：${nextPlan ? nextPlan.name : "休息恢复日"}`);
+        } catch (ex) { toast(ex.message); }
+      });
+    });
+  }
+
+  function renderFitExLib() {
+    const box = $("#fit-exlib-grid");
+    const guides = fitState.dash?.exercise_guides || {};
+    if (!box) return;
+    const q = ($("#fit-ex-search")?.value || "").trim().toLowerCase();
+    const items = Object.entries(guides).filter(([name, g]) => {
+      if (fitExCat !== "全部" && g.group !== fitExCat) return false;
+      if (q && !`${name} ${g.group} ${g.equip || ""} ${g.cue || ""}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    box.innerHTML = items.map(([name, g]) => `
+      <div class="fit-exlib-item">
+        <div class="fit-card-head" style="margin:0;">
+          <div class="ais-card-left">
+            <strong style="font-size:12.5px;color:#faf6ee;">${escapeHtml(name)}</strong>
+            <span class="ais-soft-tag">${escapeHtml(g.group)}</span>
+            <span class="ais-soft-tag">${escapeHtml(g.equip || "徒手")}</span>
+          </div>
+          <button type="button" class="btn btn-xs btn-soft fit-exlib-add" data-exname="${escapeHtml(name)}">＋ 加入</button>
+        </div>
+        <div class="fit-card-sub" style="margin:0;">${escapeHtml(g.cue)}</div>
+        <div class="fit-prev-hint">呼吸：${escapeHtml(g.breath)}</div>
+      </div>
+    `).join("") || `<div class="muted-text" style="grid-column:1/-1;text-align:center;padding:12px;">没有匹配的动作</div>`;
+
+    box.querySelectorAll(".fit-exlib-add").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const ename = b.dataset.exname;
+        const g = guides[ename] || {};
+        const defaultReps = g.timed ? 30 : 12;
+        const sets = Array.from({ length: g.timed ? 2 : 3 }, () => ({ weight: 0, reps: defaultReps, done: false }));
+        const curWks = fitState.dash?.workouts || [];
+        const targetWk = curWks.find((x) => x.kind !== "cardio");
+        let payloadWk;
+        if (targetWk) {
+          payloadWk = JSON.parse(JSON.stringify(targetWk));
+          payloadWk.exercises = payloadWk.exercises || [];
+          payloadWk.exercises.push({ name: ename, group: g.group || "全身", rest_sec: g.timed ? 30 : 60, timed: !!g.timed, sets });
+        } else {
+          payloadWk = { title: "居家自由训练", kind: "strength", exercises: [{ name: ename, group: g.group || "全身", rest_sec: g.timed ? 30 : 60, timed: !!g.timed, sets }] };
+        }
+        try {
+          const res = await api("/api/fitness/workout", { method: "POST", body: JSON.stringify({ action: "save", date: fitState.date, workout: payloadWk }) });
+          if (res.dashboard) renderFitnessDashboard(res.dashboard);
+          toast(`已将「${ename}」加入今日训练`);
+        } catch (ex) { toast(ex.message); }
+      });
+    });
+  }
+
+  $("#btn-fit-toggle-exlib")?.addEventListener("click", () => $("#fit-exlib-box")?.classList.toggle("hidden"));
+  $$("#fit-ex-cats .ais-preset-chip").forEach((b) => {
+    b.addEventListener("click", () => {
+      fitExCat = b.dataset.ecat || "全部";
+      $$("#fit-ex-cats .ais-preset-chip").forEach((x) => x.classList.toggle("active", x === b));
+      renderFitExLib();
+    });
+  });
+  $("#fit-ex-search")?.addEventListener("input", renderFitExLib);
+
+  $("#btn-fit-toggle-ai-plan")?.addEventListener("click", () => $("#fit-ai-plan-form")?.classList.toggle("hidden"));
+  $("#btn-fit-ai-plan-close")?.addEventListener("click", () => $("#fit-ai-plan-form")?.classList.add("hidden"));
+  $("#fit-ai-plan-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = $("#btn-fit-ai-plan-go");
+    if (btn) { btn.disabled = true; btn.textContent = "AI 定制中..."; }
+    try {
+      const res = await api("/api/fitness/ai-plan", {
+        method: "POST",
+        body: JSON.stringify({
+          equipment: $("#fit-ap-equip").value,
+          minutes: parseInt($("#fit-ap-min").value, 10) || 25,
+          focus: $("#fit-ap-focus").value,
+          note: $("#fit-ap-note").value.trim(),
+        }),
+      });
+      if (res.dashboard) renderFitnessDashboard(res.dashboard);
+      $("#fit-ai-plan-form")?.classList.add("hidden");
+      toast(`专属课表「${res.plan?.name || "AI 定制课表"}」已生成并保存！可直接点 ▶ 沉浸跟练`);
+    } catch (ex) { toast(`生成课表失败：${ex.message}`); }
+    finally { if (btn) { btn.disabled = false; btn.textContent = "生成并保存专属课表"; } }
+  });
+
+  function renderFitMuscleMap(dash) {
+    const box = $("#fit-muscle-map");
+    if (!box) return;
+    const h = dash.muscle_heat || {};
+    const fillFor = (sets) => {
+      if (!sets) return "rgba(255,255,255,0.08)";
+      if (sets <= 3) return "rgba(212,180,131,0.34)";
+      if (sets <= 7) return "rgba(212,180,131,0.62)";
+      return "rgba(243,210,138,0.92)";
+    };
+    const fChest = fillFor(h["胸部"] || 0);
+    const fShould = fillFor(h["肩部"] || 0);
+    const fArm = fillFor(h["手臂"] || 0);
+    const fCore = fillFor(h["核心"] || 0);
+    const fLeg = fillFor(h["下肢"] || 0);
+    const fBack = fillFor(h["背部"] || 0);
+    const fGlute = fillFor(h["臀腿"] || 0);
+
+    const frontSvg = `
+      <svg class="fit-body-svg" viewBox="0 0 110 220" aria-label="正面肌群热力图">
+        <text x="55" y="13" text-anchor="middle" fill="rgba(245,242,235,0.45)" font-size="10">正面</text>
+        <circle cx="55" cy="31" r="12" fill="rgba(255,255,255,0.1)"/>
+        <rect x="26" y="48" width="14" height="14" rx="6" fill="${fShould}"><title>肩部：${h["肩部"] || 0}组</title></rect>
+        <rect x="70" y="48" width="14" height="14" rx="6" fill="${fShould}"><title>肩部：${h["肩部"] || 0}组</title></rect>
+        <rect x="40" y="50" width="30" height="22" rx="7" fill="${fChest}"><title>胸部：${h["胸部"] || 0}组</title></rect>
+        <rect x="23" y="65" width="11" height="42" rx="5" fill="${fArm}"><title>手臂：${h["手臂"] || 0}组</title></rect>
+        <rect x="76" y="65" width="11" height="42" rx="5" fill="${fArm}"><title>手臂：${h["手臂"] || 0}组</title></rect>
+        <rect x="41" y="75" width="28" height="38" rx="6" fill="${fCore}"><title>核心：${h["核心"] || 0}组</title></rect>
+        <rect x="38" y="117" width="15" height="52" rx="7" fill="${fLeg}"><title>下肢：${h["下肢"] || 0}组</title></rect>
+        <rect x="57" y="117" width="15" height="52" rx="7" fill="${fLeg}"><title>下肢：${h["下肢"] || 0}组</title></rect>
+        <rect x="40" y="172" width="12" height="36" rx="5" fill="${fLeg}" opacity="0.65"/>
+        <rect x="58" y="172" width="12" height="36" rx="5" fill="${fLeg}" opacity="0.65"/>
+      </svg>`;
+    const backSvg = `
+      <svg class="fit-body-svg" viewBox="0 0 110 220" aria-label="背面肌群热力图">
+        <text x="55" y="13" text-anchor="middle" fill="rgba(245,242,235,0.45)" font-size="10">背面</text>
+        <circle cx="55" cy="31" r="12" fill="rgba(255,255,255,0.1)"/>
+        <rect x="26" y="48" width="14" height="14" rx="6" fill="${fShould}"><title>肩部：${h["肩部"] || 0}组</title></rect>
+        <rect x="70" y="48" width="14" height="14" rx="6" fill="${fShould}"><title>肩部：${h["肩部"] || 0}组</title></rect>
+        <path d="M39 50 H71 L67 104 H43 Z" fill="${fBack}"><title>背部：${h["背部"] || 0}组</title></path>
+        <rect x="23" y="65" width="11" height="42" rx="5" fill="${fArm}"><title>手臂：${h["手臂"] || 0}组</title></rect>
+        <rect x="76" y="65" width="11" height="42" rx="5" fill="${fArm}"><title>手臂：${h["手臂"] || 0}组</title></rect>
+        <rect x="38" y="106" width="34" height="22" rx="9" fill="${fGlute}"><title>臀腿：${h["臀腿"] || 0}组</title></rect>
+        <rect x="39" y="131" width="14" height="40" rx="6" fill="${fGlute}" opacity="0.82"/>
+        <rect x="57" y="131" width="14" height="40" rx="6" fill="${fGlute}" opacity="0.82"/>
+        <rect x="40" y="174" width="12" height="34" rx="5" fill="${fLeg}" opacity="0.55"/>
+        <rect x="58" y="174" width="12" height="34" rx="5" fill="${fLeg}" opacity="0.55"/>
+      </svg>`;
+    const legendHtml = Object.entries(h).map(([k, v]) => `
+      <div class="fit-ml-item">
+        <span>${escapeHtml(k)}</span>
+        <strong class="ais-mono" style="color:${v > 0 ? "#f3dfb8" : "rgba(245,242,235,0.38)"};">${v} 组</strong>
+      </div>
+    `).join("");
+    box.innerHTML = `<div class="fit-muscle-svgs">${frontSvg}${backSvg}</div><div class="fit-muscle-legend">${legendHtml}</div>`;
+  }
+
+  function renderFitCalendarAndBadges(dash) {
+    const calBox = $("#fit-calendar-grid");
+    if (calBox) {
+      calBox.innerHTML = (dash.calendar || []).map((c) => `
+        <button type="button" class="fit-cal-cell lv${c.level} ${c.date === fitState.date ? "is-sel" : ""}" data-cdate="${c.date}" title="${c.date}${c.trained ? " · 已训练" : ""}${c.has_meal ? " · 已记餐" : ""}">${c.day}</button>
+      `).join("");
+      calBox.querySelectorAll(".fit-cal-cell").forEach((b) => {
+        b.addEventListener("click", () => {
+          loadFitnessDashboard(b.dataset.cdate);
+          toast(`已切换到 ${b.dataset.cdate}`);
+        });
+      });
+    }
+    const bBox = $("#fit-badges-grid");
+    if (bBox) {
+      bBox.innerHTML = (dash.achievements || []).map((a) => `
+        <div class="fit-badge-tile ${a.unlocked ? "unlocked" : ""}" title="${escapeHtml(a.desc)}">
+          <div class="fit-badge-name">${a.unlocked ? "✦ " : ""}${escapeHtml(a.name)}</div>
+          <div class="fit-badge-desc">${escapeHtml(a.desc)}</div>
+        </div>
+      `).join("");
+    }
+  }
+
+  // --- Keep-Style Fullscreen Guided Voice Workout Player ---
+  const fitPlayer = {
+    workout: null,
+    exIdx: 0,
+    setIdx: 0,
+    phase: "exercise", // exercise | rest | done
+    voiceOn: true,
+    startedAt: 0,
+    timerHandle: null,
+    timerEndAt: 0,
+    timerTotalSec: 0,
+    pausedRemMs: 0,
+    newPrs: [],
+  };
+
+  function speakFitZh(text) {
+    if (!fitPlayer.voiceOn || !text || !window.speechSynthesis) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = "zh-CN";
+      u.rate = 1.05;
+      window.speechSynthesis.speak(u);
+    } catch {}
+  }
+
+  function clearFitPlayerTimer() {
+    if (fitPlayer.timerHandle) {
+      clearInterval(fitPlayer.timerHandle);
+      fitPlayer.timerHandle = null;
+    }
+  }
+
+  function closeFitGuidedPlayer() {
+    clearFitPlayerTimer();
+    try { window.speechSynthesis?.cancel(); } catch {}
+    $("#fit-player-modal")?.classList.add("hidden");
+    fitPlayer.workout = null;
+  }
+
+  async function saveFitPlayerWorkout() {
+    if (!fitPlayer.workout) return;
+    try {
+      const elapsedMin = Math.max(1, Math.round((Date.now() - fitPlayer.startedAt) / 60000));
+      fitPlayer.workout.duration_min = Math.max(fitPlayer.workout.duration_min || 0, elapsedMin);
+      const res = await api("/api/fitness/workout", {
+        method: "POST",
+        body: JSON.stringify({ action: "save", date: fitState.date, workout: fitPlayer.workout, source: "guided" }),
+      });
+      if (res.new_prs && res.new_prs.length) {
+        res.new_prs.forEach((p) => { if (!fitPlayer.newPrs.includes(p)) fitPlayer.newPrs.push(p); });
+      }
+      if (res.dashboard) renderFitnessDashboard(res.dashboard);
+    } catch {}
+  }
+
+  function renderFitGuidedPlayerStage() {
+    const stage = $("#fit-pl-stage");
+    const wk = fitPlayer.workout;
+    if (!stage || !wk) return;
+    clearFitPlayerTimer();
+
+    const exs = wk.exercises || [];
+    const totalSetsAll = exs.reduce((a, e) => a + (e.sets || []).length, 0) || 1;
+    const doneSetsAll = exs.reduce((a, e) => a + (e.sets || []).filter((s) => s.done).length, 0);
+    if ($("#fit-pl-title")) $("#fit-pl-title").textContent = wk.title || "居家跟练";
+    if ($("#fit-pl-prog-fill")) $("#fit-pl-prog-fill").style.width = `${Math.round((doneSetsAll / totalSetsAll) * 100)}%`;
+
+    if (fitPlayer.phase === "done" || fitPlayer.exIdx >= exs.length) {
+      const elapsedMin = Math.max(1, Math.round((Date.now() - fitPlayer.startedAt) / 60000));
+      if ($("#fit-pl-step-badge")) $("#fit-pl-step-badge").textContent = "训练完成";
+      speakFitZh("恭喜完成今天的居家训练！记得多喝温水，补充优质蛋白质。");
+      stage.innerHTML = `
+        <span class="ais-gold-tag" style="font-size:13px;padding:4px 12px;">✦ 打卡成功</span>
+        <div class="fit-pl-ex-name">今日居家训练圆满完成！</div>
+        <div class="fit-card-sub" style="font-size:13px;">坚持比完美更重要，你已经比昨天更强了一步。</div>
+        <div class="fit-ring-stats" style="max-width:420px;margin:8px 0;">
+          <div class="fit-stat-col"><span class="fit-stat-k">完成组数</span><strong class="fit-stat-v gold">${doneSetsAll}/${totalSetsAll}</strong></div>
+          <div class="fit-stat-col"><span class="fit-stat-k">跟练用时</span><strong class="fit-stat-v">${elapsedMin} 分钟</strong></div>
+          <div class="fit-stat-col"><span class="fit-stat-k">估算消耗</span><strong class="fit-stat-v gold">${wk.est_kcal || 180} kcal</strong></div>
+        </div>
+        ${fitPlayer.newPrs.length ? `<div class="ais-gold-tag">突破新 PR：${escapeHtml(fitPlayer.newPrs.join("、"))}</div>` : ""}
+        <div class="fit-pl-controls" style="margin-top:12px;">
+          <button type="button" id="btn-fit-pl-finish" class="btn btn-primary fit-pl-main-btn">保存并返回看板</button>
+        </div>
+      `;
+      $("#btn-fit-pl-finish")?.addEventListener("click", closeFitGuidedPlayer);
+      return;
+    }
+
+    const ex = exs[fitPlayer.exIdx];
+    const sets = ex.sets || [];
+    const curSet = sets[fitPlayer.setIdx] || { weight: 0, reps: 12, done: false };
+    const guides = fitState.dash?.exercise_guides || {};
+    const g = guides[ex.name] || { cue: ex.cue || "保持核心稳定、动作匀速控制，切勿借力代偿。", breath: ex.breath || "发力吐气，还原吸气" };
+    if ($("#fit-pl-step-badge")) $("#fit-pl-step-badge").textContent = `动作 ${fitPlayer.exIdx + 1}/${exs.length} · 第 ${fitPlayer.setIdx + 1}/${sets.length} 组`;
+
+    if (fitPlayer.phase === "rest") {
+      const restSec = Math.max(10, Number(ex.rest_sec) || 45);
+      const nextLabel = fitPlayer.setIdx + 1 < sets.length
+        ? `${ex.name} · 第 ${fitPlayer.setIdx + 2} 组`
+        : (fitPlayer.exIdx + 1 < exs.length ? `下一动作：${exs[fitPlayer.exIdx + 1].name}` : "全部动作即将完成");
+      speakFitZh(`休息 ${restSec} 秒，放松调整呼吸。接下来是 ${nextLabel}`);
+      stage.innerHTML = `
+        <span class="ais-soft-tag">组间休息恢复</span>
+        <div class="fit-pl-big-ring">
+          <svg viewBox="0 0 156 156">
+            <circle class="fit-ring-bg" cx="78" cy="78" r="64" />
+            <circle id="fit-pl-ring-arc" class="fit-ring-arc" cx="78" cy="78" r="64" stroke-dasharray="402.12" stroke-dashoffset="0" />
+          </svg>
+          <div class="fit-ring-center">
+            <div class="fit-ring-lbl">休息倒计时</div>
+            <div id="fit-pl-big-clock" class="fit-pl-big-val">${restSec}s</div>
+          </div>
+        </div>
+        <div class="fit-pl-next-box">${escapeHtml(nextLabel)}</div>
+        <div class="fit-pl-controls">
+          <button type="button" id="btn-fit-pl-rest-add" class="btn btn-sm btn-soft">+15秒</button>
+          <button type="button" id="btn-fit-pl-rest-skip" class="btn btn-primary fit-pl-main-btn">跳过休息 · 下一组 →</button>
+        </div>
+      `;
+      const advanceAfterRest = () => {
+        clearFitPlayerTimer();
+        if (fitPlayer.setIdx + 1 < sets.length) {
+          fitPlayer.setIdx += 1;
+        } else {
+          fitPlayer.exIdx += 1;
+          fitPlayer.setIdx = 0;
+        }
+        fitPlayer.phase = fitPlayer.exIdx >= exs.length ? "done" : "exercise";
+        renderFitGuidedPlayerStage();
+      };
+      fitPlayer.timerTotalSec = restSec;
+      fitPlayer.timerEndAt = Date.now() + restSec * 1000;
+      let lastSpoken = -1;
+      const tick = () => {
+        const remMs = fitPlayer.timerEndAt - Date.now();
+        if (remMs <= 0) {
+          playFitRestBeep();
+          try { navigator.vibrate?.([160, 80, 160]); } catch {}
+          advanceAfterRest();
+          return;
+        }
+        const remS = Math.ceil(remMs / 1000);
+        if (remS <= 3 && remS !== lastSpoken) {
+          lastSpoken = remS;
+          speakFitZh(String(remS));
+        }
+        if ($("#fit-pl-big-clock")) $("#fit-pl-big-clock").textContent = `${remS}s`;
+        const pct = Math.max(0, Math.min(1, remMs / (fitPlayer.timerTotalSec * 1000)));
+        if ($("#fit-pl-ring-arc")) $("#fit-pl-ring-arc").style.strokeDashoffset = String(402.12 * (1 - pct));
+      };
+      tick();
+      fitPlayer.timerHandle = setInterval(tick, 180);
+      $("#btn-fit-pl-rest-add")?.addEventListener("click", () => { fitPlayer.timerEndAt += 15000; fitPlayer.timerTotalSec += 15; });
+      $("#btn-fit-pl-rest-skip")?.addEventListener("click", advanceAfterRest);
+      return;
+    }
+
+    // Exercise active phase (Timed countdown OR Rep completion)
+    const isTimed = !!(ex.timed || g.timed);
+    const targetVal = curSet.reps || (isTimed ? 30 : 12);
+    speakFitZh(`${ex.name}，第 ${fitPlayer.setIdx + 1} 组，目标 ${targetVal}${isTimed ? "秒" : "次"}。${g.breath || ""}`);
+
+    stage.innerHTML = `
+      <div class="ais-card-left" style="justify-content:center;">
+        <span class="ais-gold-tag">${escapeHtml(ex.group || "居家训练")}</span>
+        <span class="ais-soft-tag">第 ${fitPlayer.setIdx + 1} / ${sets.length} 组</span>
+      </div>
+      <div class="fit-pl-ex-name">${escapeHtml(ex.name)}</div>
+      ${isTimed ? `
+        <div class="fit-pl-big-ring">
+          <svg viewBox="0 0 156 156">
+            <circle class="fit-ring-bg" cx="78" cy="78" r="64" />
+            <circle id="fit-pl-ring-arc" class="fit-ring-arc ex" cx="78" cy="78" r="64" stroke-dasharray="402.12" stroke-dashoffset="0" />
+          </svg>
+          <div class="fit-ring-center">
+            <div class="fit-ring-lbl">计时动作</div>
+            <div id="fit-pl-big-clock" class="fit-pl-big-val">${targetVal}s</div>
+          </div>
+        </div>
+      ` : `
+        <div class="fit-pl-big-val" style="font-size:44px;">${targetVal} <span style="font-size:16px;color:rgba(245,242,235,0.6);">次</span></div>
+        <div class="fit-pl-inputs">
+          <label>重量(kg)<input id="fit-pl-w" class="field-input fit-set-inp" type="number" step="0.5" min="0" value="${curSet.weight || 0}" /></label>
+          <label>完成次数<input id="fit-pl-r" class="field-input fit-set-inp" type="number" step="1" min="1" value="${targetVal}" /></label>
+        </div>
+      `}
+      <div class="fit-pl-cue-box">
+        <div><strong>动作要领：</strong>${escapeHtml(g.cue)}</div>
+        <div style="margin-top:4px;color:#f3dfb8;"><strong>呼吸节奏：</strong>${escapeHtml(g.breath)}</div>
+      </div>
+      <div class="fit-pl-controls">
+        <button type="button" id="btn-fit-pl-prev" class="btn btn-sm btn-ghost">‹ 上一动作</button>
+        ${isTimed ? `<button type="button" id="btn-fit-pl-pause" class="btn btn-sm btn-soft">暂停</button>` : ""}
+        <button type="button" id="btn-fit-pl-done" class="btn btn-primary fit-pl-main-btn">✓ 完成本组</button>
+        <button type="button" id="btn-fit-pl-skip" class="btn btn-sm btn-ghost">跳过 ›</button>
+      </div>
+    `;
+
+    const completeCurrentSet = async () => {
+      clearFitPlayerTimer();
+      if (!isTimed) {
+        curSet.weight = parseFloat($("#fit-pl-w")?.value || "0") || 0;
+        curSet.reps = parseInt($("#fit-pl-r")?.value || String(targetVal), 10) || targetVal;
+      }
+      curSet.done = true;
+      await saveFitPlayerWorkout();
+      const isVeryLast = fitPlayer.exIdx === exs.length - 1 && fitPlayer.setIdx === sets.length - 1;
+      fitPlayer.phase = isVeryLast ? "done" : "rest";
+      renderFitGuidedPlayerStage();
+    };
+
+    if (isTimed) {
+      fitPlayer.timerTotalSec = targetVal;
+      fitPlayer.timerEndAt = Date.now() + targetVal * 1000;
+      fitPlayer.pausedRemMs = 0;
+      const runTick = () => {
+        const remMs = fitPlayer.timerEndAt - Date.now();
+        if (remMs <= 0) {
+          playFitRestBeep();
+          try { navigator.vibrate?.([180, 80, 180]); } catch {}
+          completeCurrentSet();
+          return;
+        }
+        const remS = Math.ceil(remMs / 1000);
+        if ($("#fit-pl-big-clock")) $("#fit-pl-big-clock").textContent = `${remS}s`;
+        const pct = Math.max(0, Math.min(1, remMs / (fitPlayer.timerTotalSec * 1000)));
+        if ($("#fit-pl-ring-arc")) $("#fit-pl-ring-arc").style.strokeDashoffset = String(402.12 * (1 - pct));
+      };
+      runTick();
+      fitPlayer.timerHandle = setInterval(runTick, 180);
+      $("#btn-fit-pl-pause")?.addEventListener("click", (e) => {
+        const b = e.currentTarget;
+        if (fitPlayer.timerHandle) {
+          fitPlayer.pausedRemMs = Math.max(1000, fitPlayer.timerEndAt - Date.now());
+          clearFitPlayerTimer();
+          b.textContent = "继续";
+        } else {
+          fitPlayer.timerEndAt = Date.now() + (fitPlayer.pausedRemMs || 10000);
+          fitPlayer.timerHandle = setInterval(runTick, 180);
+          b.textContent = "暂停";
+        }
+      });
+    }
+
+    $("#btn-fit-pl-done")?.addEventListener("click", completeCurrentSet);
+    $("#btn-fit-pl-prev")?.addEventListener("click", () => {
+      if (fitPlayer.exIdx > 0) { fitPlayer.exIdx -= 1; fitPlayer.setIdx = 0; fitPlayer.phase = "exercise"; renderFitGuidedPlayerStage(); }
+    });
+    $("#btn-fit-pl-skip")?.addEventListener("click", () => {
+      if (fitPlayer.exIdx + 1 < exs.length) { fitPlayer.exIdx += 1; fitPlayer.setIdx = 0; fitPlayer.phase = "exercise"; }
+      else { fitPlayer.phase = "done"; }
+      renderFitGuidedPlayerStage();
+    });
+  }
+
+  function openFitGuidedPlayer(workoutObj) {
+    if (!workoutObj || !(workoutObj.exercises || []).length) {
+      toast("该训练暂无动作明细，无法启动跟练播放器");
+      return;
+    }
+    fitPlayer.workout = JSON.parse(JSON.stringify(workoutObj));
+    fitPlayer.startedAt = Date.now();
+    fitPlayer.newPrs = [];
+    // Resume from first incomplete set automatically
+    let foundEx = 0, foundSet = 0, found = false;
+    (fitPlayer.workout.exercises || []).forEach((ex, ei) => {
+      if (found) return;
+      (ex.sets || []).forEach((s, si) => {
+        if (!found && !s.done) { foundEx = ei; foundSet = si; found = true; }
+      });
+    });
+    fitPlayer.exIdx = foundEx;
+    fitPlayer.setIdx = foundSet;
+    fitPlayer.phase = found ? "exercise" : "done";
+    $("#fit-player-modal")?.classList.remove("hidden");
+    syncNavGuard();
+    renderFitGuidedPlayerStage();
+  }
+
+  async function startPlanWithGuidedPlayer(planId) {
+    const dash = fitState.dash;
+    if (!dash) return;
+    const pl = (dash.plans || []).find((x) => x.id === planId) || (dash.plans || [])[0];
+    if (!pl) return;
+    try {
+      const res = await api("/api/fitness/workout", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "save",
+          date: fitState.date,
+          source: "guided",
+          workout: {
+            title: pl.name,
+            kind: "strength",
+            duration_min: pl.duration_min || 25,
+            est_kcal: pl.est_kcal || 180,
+            exercises: JSON.parse(JSON.stringify(pl.exercises || [])),
+          },
+        }),
+      });
+      if (res.dashboard) renderFitnessDashboard(res.dashboard);
+      if (res.workout) openFitGuidedPlayer(res.workout);
+    } catch (ex) { toast(ex.message); }
+  }
+
+  $("#btn-fit-start-guided-today")?.addEventListener("click", (e) => {
+    startPlanWithGuidedPlayer(e.currentTarget.dataset.planId || "home_zero_full");
+  });
+  $("#btn-fit-pl-close")?.addEventListener("click", closeFitGuidedPlayer);
+  $("#btn-fit-pl-voice")?.addEventListener("click", (e) => {
+    fitPlayer.voiceOn = !fitPlayer.voiceOn;
+    e.currentTarget.textContent = fitPlayer.voiceOn ? "语音：开" : "语音：关";
+    if (!fitPlayer.voiceOn) try { window.speechSynthesis?.cancel(); } catch {}
   });
   $("#btn-bills-budget")?.addEventListener("click", async () => {
     const val = prompt("请输入每月预算金额（元）：", "3000");
@@ -2440,7 +8237,7 @@
     const btn = $("#btn-bills-ai-submit");
     const replyBox = $("#bills-ai-reply");
     btn.disabled = true;
-    btn.textContent = "🤖 AI 正在整理入账...";
+    btn.textContent = "AI 整理中...";
     try {
       const res = await api("/api/bills/ai-parse", {
         method: "POST",
@@ -2457,7 +8254,7 @@
       toast(err.message || "AI 整理失败，请检查 AI 助手配置");
     } finally {
       btn.disabled = false;
-      btn.textContent = "🤖 AI 智能整理入账";
+      btn.textContent = "AI 整理入账";
     }
   });
 
@@ -2903,6 +8700,8 @@
   });
 
   function switchPage(name) {
+    const hubShortcut = { iptv: "live", drama: "drama" }[name];
+    if (hubShortcut) name = "anime";
     state.activePage = name;
     hideContextMenu();
     $$(".page").forEach((p) => p.classList.remove("active"));
@@ -2919,17 +8718,27 @@
       $("#fast-switch-mobile").classList.toggle("hidden", name !== "home" || !$("#fast-switch-mobile").dataset.ready);
     }
     $(".content-scroll").scrollTop = 0;
-    if (name !== "iptv") stopIptvPlayer();
+    if (name !== "anime") {
+      stopIptvPlayer();
+      stopAnimePlayer();
+      stopSourcesPlayer();
+      stopDramaPlayer();
+    }
     if (name === "home") { loadStorageBreakdown(); loadNotes(); }
     if (name === "files") loadFiles(state.currentDir);
     if (name === "media") loadMedia();
     if (name === "comics") loadComics();
+    if (name === "anime") {
+      setMediaHubMode(hubShortcut || mediaHubMode);
+    }
     if (name === "iptv") loadIptv(false);
     if (name === "ai") initAiPage();
     if (name === "music") loadMusic();
     if (name === "games") loadGames();
     if (name === "ytdlp") loadYtdlpTasks();
     if (name === "bills") loadBills();
+    if (name === "fitness") loadFitnessDashboard();
+    if (name === "imgstudio") initImageStudio();
     if (name === "hot") loadHotTrends();
     if (name === "privacy") initPrivacyPage();
     if (name === "pc") loadPcStatus();
@@ -2956,12 +8765,21 @@
 
       $("#stat-disk").textContent = `${Math.round(d.disk.percent)}%`;
       setRing($("#ring-disk"), d.disk.percent);
-      $("#stat-disk-free").textContent = `${fmtBytes(d.disk.free)} 可用`;
-      $("#stat-disk-total").textContent = `共 ${fmtBytes(d.disk.total)}`;
+      const extSd = d.disk.external;
+      if (extSd && extSd.mounted) {
+        $("#stat-disk-free").textContent = `${fmtBytes(d.disk.free)} 可用`;
+        $("#stat-disk-total").textContent = `内置 ${fmtBytes(d.disk.internal?.free || 0)} + SD ${fmtBytes(extSd.free)}${extSd.writable ? "" : " (只读)"}`;
+        $("#side-disk-sub").textContent = `总余 ${fmtBytes(d.disk.free)} / ${fmtBytes(d.disk.total)} (含SD卡)`;
+        $("#dir-pill-sd")?.classList.remove("hidden");
+      } else {
+        $("#stat-disk-free").textContent = `${fmtBytes(d.disk.free)} 可用`;
+        $("#stat-disk-total").textContent = `共 ${fmtBytes(d.disk.total)}`;
+        $("#side-disk-sub").textContent = `剩余 ${fmtBytes(d.disk.free)} / ${fmtBytes(d.disk.total)}`;
+        $("#dir-pill-sd")?.classList.add("hidden");
+      }
 
       $("#side-disk-pct").textContent = `${d.disk.percent}%`;
       $("#side-disk-bar").style.width = `${Math.min(100, d.disk.percent)}%`;
-      $("#side-disk-sub").textContent = `剩余 ${fmtBytes(d.disk.free)} / ${fmtBytes(d.disk.total)}`;
 
       $("#stat-rx").textContent = `${fmtBytes(d.net.rx_bps)}/s`;
       $("#stat-tx").textContent = `${fmtBytes(d.net.tx_bps)}/s`;
@@ -3046,6 +8864,8 @@
       const siblings = state.viewItems.filter((x) => !x.is_dir && (x.category === "video" || x.category === "image" || x.category === "audio"));
       const idx = siblings.findIndex((x) => x.path === item.path);
       openPreviewList(siblings.length ? siblings : [item], idx >= 0 ? idx : 0);
+    } else if (/\.pdf$/i.test(item.name || item.path || "")) {
+      openPreviewList([item], 0);
     } else if (item.category === "text") {
       openTextEditor(item.path);
     } else {
@@ -3463,6 +9283,276 @@
     } catch (e) { toast(`操作失败：${e.message}`); }
   }
 
+  // ===== 归档：解压 / 压缩 / 内容预览 =====
+  const ARCHIVE_RE = /\.(tar\.gz|tar\.bz2|tar\.xz|tgz|tbz2|tbz|txz|tar|zip|cbz|7z|rar|gz|bz2|xz)$/i;
+  const isArchiveName = (n) => ARCHIVE_RE.test(n || "");
+  const ARCH_PWD_RE = /(密码|password|encrypt)/i;
+  let archOverlay = null;
+
+  function archProgressShow(label) {
+    if (!archOverlay) {
+      archOverlay = document.createElement("div");
+      archOverlay.id = "arch-progress";
+      archOverlay.style.cssText = "position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:9998;min-width:min(360px,90vw);max-width:92vw;padding:14px 16px;border-radius:16px;background:rgba(18,18,20,.94);border:1px solid rgba(212,180,131,.35);box-shadow:0 14px 44px rgba(0,0,0,.6);color:#f2efe9;font-size:13px;display:none";
+      archOverlay.innerHTML = '<div style="display:flex;justify-content:space-between;gap:14px;margin-bottom:9px"><span class="arch-label"></span><span class="arch-pct" style="color:#d4b483;flex:0 0 auto"></span></div><div style="height:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden"><div class="arch-fill" style="height:100%;width:0%;background:linear-gradient(90deg,#d4b483,#f0d9ab);transition:width .25s"></div></div><div class="arch-sub" style="margin-top:7px;font-size:11px;color:#a9a49c"></div>';
+      document.body.appendChild(archOverlay);
+    }
+    archOverlay.querySelector(".arch-label").textContent = label;
+    archOverlay.querySelector(".arch-pct").textContent = "";
+    archOverlay.querySelector(".arch-sub").textContent = "";
+    archOverlay.querySelector(".arch-fill").style.width = "0%";
+    archOverlay.style.display = "block";
+  }
+
+  function archProgressUpdate(pct, sub) {
+    if (!archOverlay) return;
+    const fill = archOverlay.querySelector(".arch-fill");
+    if (pct != null) {
+      fill.style.width = pct + "%";
+      archOverlay.querySelector(".arch-pct").textContent = pct + "%";
+    } else {
+      archOverlay.querySelector(".arch-pct").textContent = "…";
+    }
+    if (sub) archOverlay.querySelector(".arch-sub").textContent = sub;
+  }
+
+  function archProgressHide() {
+    if (archOverlay) archOverlay.style.display = "none";
+  }
+
+  async function pollArchiveJob(jobId, onDone) {
+    for (let i = 0; i < 5000; i++) {
+      let j = null;
+      try {
+        const r = await api("/api/files/archive/job", { method: "POST", body: JSON.stringify({ id: jobId }) });
+        j = r.job;
+      } catch (e) {
+        await new Promise((r) => setTimeout(r, 1000));
+        continue;
+      }
+      if (!j) break;
+      const byFile = j.total ? Math.round(((j.done || 0) / j.total) * 100) : null;
+      const byByte = j.bytes_total ? Math.round(((j.bytes_done || 0) / j.bytes_total) * 100) : null;
+      const pct = Math.min(99, Math.max(byByte || 0, byFile || 0)) || null;
+      const subText = j.total
+        ? `${j.done || 0} / ${j.total} 项 · ${fmtBytes(j.bytes_done || 0)}`
+        : (j.message || "");
+      archProgressUpdate(pct, subText);
+      if (j.status === "done") { archProgressHide(); onDone(j, null); return; }
+      if (j.status === "error") { archProgressHide(); onDone(j, j.error || j.message || "任务失败"); return; }
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    archProgressHide();
+    toast("任务状态查询超时，请刷新列表确认结果");
+  }
+
+  async function startExtractJob(item, intoFolder, password, attempt = 0) {
+    const parts = item.path.split("/");
+    const dirOfItem = parts.slice(0, -1).join("/") || "/";
+    const baseName = item.name.replace(ARCHIVE_RE, "");
+    const destDir = intoFolder
+      ? `${dirOfItem === "/" ? "" : dirOfItem}/${baseName || item.name}`
+      : dirOfItem;
+    const payload = { path: item.path, dest_dir: destDir };
+    if (password) payload.password = password;
+    const res = await api("/api/files/archive/extract", { method: "POST", body: JSON.stringify(payload) });
+    pollArchiveJob(res.job_id, async (j, err) => {
+      if (err && ARCH_PWD_RE.test(err) && attempt < 3) {
+        const tip = attempt === 0
+          ? `「${item.name}」已加密，请输入解压密码：`
+          : `密码错误，请重新输入「${item.name}」的解压密码（第 ${attempt + 1}/3 次）：`;
+        const pw = prompt(tip);
+        if (pw) {
+          archProgressShow(`正在解压 ${item.name}（带密码）…`);
+          try { await startExtractJob(item, intoFolder, pw, attempt + 1); }
+          catch (e) { archProgressHide(); toast(`解压失败：${e.message}`); }
+          return;
+        }
+        toast("已取消（未提供密码）");
+        return;
+      }
+      if (err) { toast(`解压失败：${err}`); return; }
+      toast(`已解压到 ${res.dest_dir}`);
+      loadFiles(state.currentDir);
+    });
+  }
+
+  async function archiveExtract(item, intoFolder, presetPassword = "") {
+    if (!item) return;
+    archProgressShow(`正在解压 ${item.name}…`);
+    try { await startExtractJob(item, intoFolder, presetPassword, 0); }
+    catch (e) { archProgressHide(); toast(`解压失败：${e.message}`); }
+  }
+
+  function archiveCompress(paths) {
+    const list = paths || Array.from(state.selected);
+    if (!list.length) return;
+    const cur = state.currentDir;
+    const defBase = list.length === 1
+      ? (list[0].split("/").pop() || "archive")
+      : (cur === "/" ? "NAS打包" : cur.split("/").pop());
+
+    const box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.64);backdrop-filter:blur(8px);padding:18px";
+    const panel = document.createElement("div");
+    panel.style.cssText = "width:min(440px,94vw);border-radius:18px;background:rgba(18,20,27,.97);border:1px solid rgba(212,180,131,.32);box-shadow:0 24px 70px rgba(0,0,0,.72);color:#f5f2eb;padding:18px 20px;display:flex;flex-direction:column;gap:14px";
+    panel.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+        <div>
+          <div style="font-size:15.5px;font-weight:600;color:#f0d9ab">压缩为压缩包</div>
+          <div style="font-size:12px;color:#a9a49c;margin-top:2px">已选择 ${list.length} 个项目 · 输出至 ${escapeHtml(cur)}</div>
+        </div>
+        <button type="button" class="arch-close icon-btn" title="关闭">✕</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <label style="font-size:12px;color:rgba(245,242,235,.72)">压缩包名称</label>
+        <input type="text" class="input-field arch-name-inp" value="${escapeHtml(defBase)}.zip" />
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <label style="font-size:12px;color:rgba(245,242,235,.72)">压缩格式</label>
+          <select class="input-field arch-fmt-sel">
+            <option value="zip" selected>ZIP（通用兼容）</option>
+            <option value="7z">7Z（高压缩 / 可加密）</option>
+            <option value="tar.gz">TAR.GZ（Linux 归档）</option>
+          </select>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <label style="font-size:12px;color:rgba(245,242,235,.72)">压缩等级</label>
+          <select class="input-field arch-lvl-sel">
+            <option value="1">极速 (1)</option>
+            <option value="6" selected>均衡 (6)</option>
+            <option value="9">极限压缩 (9)</option>
+          </select>
+        </div>
+      </div>
+      <div class="arch-pwd-row hidden" style="display:flex;flex-direction:column;gap:6px">
+        <label style="font-size:12px;color:rgba(245,242,235,.72)">加密密码（可选，7z AES-256 含文件名加密）</label>
+        <input type="password" class="input-field arch-pwd-inp" placeholder="留空则不加密" autocomplete="new-password" />
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:2px">
+        <button type="button" class="btn btn-sm btn-soft arch-cancel">取消</button>
+        <button type="button" class="btn btn-sm btn-primary arch-submit">开始压缩</button>
+      </div>`;
+
+    const nameInp = panel.querySelector(".arch-name-inp");
+    const fmtSel = panel.querySelector(".arch-fmt-sel");
+    const lvlSel = panel.querySelector(".arch-lvl-sel");
+    const pwdRow = panel.querySelector(".arch-pwd-row");
+    const pwdInp = panel.querySelector(".arch-pwd-inp");
+
+    const syncExt = () => {
+      const fmt = fmtSel.value;
+      pwdRow.classList.toggle("hidden", fmt !== "7z");
+      const ext = fmt === "tar.gz" ? ".tar.gz" : (fmt === "7z" ? ".7z" : ".zip");
+      const stripped = nameInp.value.trim().replace(/\.(tar\.gz|zip|7z)$/i, "") || defBase;
+      nameInp.value = stripped + ext;
+    };
+    fmtSel.addEventListener("change", syncExt);
+
+    const close = () => {
+      document.removeEventListener("keydown", onEsc);
+      box.remove();
+    };
+    const onEsc = (ev) => { if (ev.key === "Escape") close(); };
+    document.addEventListener("keydown", onEsc);
+    panel.querySelector(".arch-close").onclick = close;
+    panel.querySelector(".arch-cancel").onclick = close;
+    box.onclick = (e) => { if (e.target === box) close(); };
+
+    panel.querySelector(".arch-submit").onclick = async () => {
+      const name = nameInp.value.trim();
+      if (!name) return toast("请输入压缩包名称");
+      const fmt = fmtSel.value;
+      const level = parseInt(lvlSel.value, 10) || 6;
+      const password = fmt === "7z" ? pwdInp.value : "";
+      close();
+      archProgressShow(`正在压缩 ${name}…`);
+      try {
+        const res = await api("/api/files/archive/compress", {
+          method: "POST",
+          body: JSON.stringify({ paths: list, dest_dir: cur, name, format: fmt, password, level }),
+        });
+        pollArchiveJob(res.job_id, (j, err) => {
+          if (err) { toast(`压缩失败：${err}`); return; }
+          const r = j.result || {};
+          toast(`已生成 ${res.name}${r.size ? " (" + fmtBytes(r.size) + ")" : ""}`);
+          loadFiles(state.currentDir);
+        });
+      } catch (e) {
+        archProgressHide();
+        toast(`压缩失败：${e.message}`);
+      }
+    };
+
+    box.appendChild(panel);
+    document.body.appendChild(box);
+    nameInp.focus();
+    nameInp.select();
+  }
+
+  async function archivePreview(item, password = "", attempt = 0) {
+    if (!item) return;
+    let info;
+    try {
+      const payload = { path: item.path };
+      if (password) payload.password = password;
+      info = await api("/api/files/archive/list", { method: "POST", body: JSON.stringify(payload) });
+    } catch (e) {
+      if (ARCH_PWD_RE.test(e.message || "") && attempt < 3) {
+        const tip = attempt === 0
+          ? `「${item.name}」目录已加密，请输入密码查看内容：`
+          : `密码错误，请重新输入「${item.name}」的密码（第 ${attempt + 1}/3 次）：`;
+        const pw = prompt(tip);
+        if (pw) return archivePreview(item, pw, attempt + 1);
+        return;
+      }
+      toast(`读取失败：${e.message}`);
+      return;
+    }
+
+    const box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.62);backdrop-filter:blur(6px);padding:18px";
+    const panel = document.createElement("div");
+    panel.style.cssText = "width:min(560px,96vw);max-height:84vh;display:flex;flex-direction:column;border-radius:18px;background:rgba(20,20,22,.97);border:1px solid rgba(212,180,131,.3);box-shadow:0 24px 70px rgba(0,0,0,.7);color:#f2efe9;overflow:hidden";
+    const head = document.createElement("div");
+    head.style.cssText = "padding:15px 18px;border-bottom:1px solid rgba(255,255,255,.08)";
+    head.innerHTML = `<div style="font-size:15px;font-weight:600;color:#f0d9ab;word-break:break-all">${escapeHtml(info.name)}</div>`
+      + `<div style="margin-top:6px;font-size:12px;color:#a9a49c">${escapeHtml((info.format || "").toUpperCase())} · ${info.total_entries} 个条目 · ${fmtBytes(info.total_bytes || 0)}${info.encrypted ? ' · <span style="color:#e0a86b">已加密</span>' : ""}</div>`;
+    const list = document.createElement("div");
+    list.style.cssText = "flex:1;overflow:auto;padding:8px 10px;font-size:12.5px";
+    const entriesArr = info.entries || [];
+    const rowsHtml = entriesArr.length
+      ? entriesArr.map((e) =>
+        `<div style="display:flex;gap:10px;padding:5px 8px;border-radius:6px;color:${e.dir ? "#d4b483" : "#e8e4dd"}">
+           <span style="flex:1;word-break:break-all">${escapeHtml(e.name)}</span>
+           <span style="flex:0 0 auto;color:#8d887f">${e.dir ? "" : fmtBytes(e.size || 0)}</span>
+         </div>`).join("")
+      : '<div style="padding:14px;color:#8d887f">（空归档）</div>';
+    const moreHtml = info.total_entries > entriesArr.length
+      ? `<div style="padding:8px;color:#8d887f">…仅显示前 ${entriesArr.length} 项（共 ${info.total_entries} 项）</div>`
+      : "";
+    list.innerHTML = rowsHtml + moreHtml;
+
+    const foot = document.createElement("div");
+    foot.style.cssText = "padding:12px 14px;border-top:1px solid rgba(255,255,255,.08);display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end";
+    const mk = (label, primary) => {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.style.cssText = `padding:9px 14px;border-radius:10px;font-size:13px;cursor:pointer;border:1px solid ${primary ? "transparent" : "rgba(255,255,255,.16)"};background:${primary ? "linear-gradient(135deg,#d4b483,#f0d9ab)" : "transparent"};color:${primary ? "#1a1a1c" : "#e8e4dd"};font-weight:${primary ? "600" : "400"}`;
+      foot.appendChild(b);
+      return b;
+    };
+    const close = () => box.remove();
+    mk("关闭").onclick = close;
+    mk("解压到当前目录", true).onclick = () => { close(); archiveExtract(item, false, password); };
+    mk("解压到同名文件夹").onclick = () => { close(); archiveExtract(item, true, password); };
+    panel.appendChild(head); panel.appendChild(list); panel.appendChild(foot);
+    box.appendChild(panel);
+    box.onclick = (e) => { if (e.target === box) close(); };
+    document.body.appendChild(box);
+  }
+
   // Context Menu (Desktop) / Bottom Action Sheet (Mobile)
   function hideContextMenu() {
     $("#context-menu").classList.add("hidden");
@@ -3498,6 +9588,11 @@
         if (!item.is_dir) {
           addBtn("下载原文件", "", () => window.open(`/api/files/raw?path=${encodeURIComponent(item.path)}&download=1`, "_blank"));
         }
+        if (selCount === 1 && !item.is_dir && isArchiveName(item.name)) {
+          addBtn("查看压缩包内容", "", () => archivePreview(item));
+          addBtn("解压到当前目录", "", () => archiveExtract(item, false));
+          addBtn("解压到同名文件夹", "", () => archiveExtract(item, true));
+        }
         addSep();
       }
       addBtn(selCount > 1 ? `复制 (${selCount}项)` : "复制", "Ctrl+C", () => setClipboard("copy"));
@@ -3508,6 +9603,7 @@
       }
       addSep();
       if (selCount === 1) addBtn("重命名", "F2", () => renameSingle(item.path));
+      addBtn(selCount > 1 ? `压缩为压缩包 (${selCount}项)` : "压缩为压缩包", "", () => archiveCompress());
       addBtn(selCount > 1 ? `删除 (${selCount}项)` : "删除", "Del", () => deleteSelected(), true);
     } else {
       if (state.clipboard.paths.length) {
@@ -3632,8 +9728,7 @@
 
   const VIDEO_MODE_META = {
     raw: { label: "📦 原画直出", next: "remux" },
-    remux: { label: "⚡ 实时转封装", next: "transcode" },
-    transcode: { label: "🔄 兼容转码", next: "raw" },
+    remux: { label: "⚡ 实时转封装", next: "raw" },
   };
   const REMUX_DEFAULT_EXTS = /\.(mkv|mov|avi|flv|ts)$/i;
 
@@ -3672,12 +9767,19 @@
       if (vid) {
         vid.onerror = () => {
           if (mode === "remux") {
-            toast("视频编码浏览器不原生支持，点右上角可切换「🔄 兼容转码」");
+            toast("实时转封装播放失败，可尝试切换「📦 原画直出」或下载本地播放");
           } else if (mode === "raw") {
-            toast("原画格式浏览器不兼容，点右上角可切换「⚡ 实时转封装」或「🔄 兼容转码」");
+            toast("原画格式浏览器不兼容，点右上角可切换「⚡ 实时转封装」");
           }
         };
       }
+    } else if (/\.pdf$/i.test(item.name || item.path || "")) {
+      if (modeBtn) {
+        modeBtn.classList.remove("hidden");
+        modeBtn.textContent = "↗ 新标签页打开";
+        modeBtn.onclick = () => window.open(rawUrl, "_blank");
+      }
+      body.innerHTML = `<iframe class="pdf-preview-frame" src="${rawUrl}#view=FitH" title="${escapeHtml(item.name || "PDF 预览")}"></iframe>`;
     } else if (item.category === "audio") {
       if (modeBtn) modeBtn.classList.add("hidden");
       body.innerHTML = `<div style="text-align:center;width:100%;padding:32px;">${svgFileIcon("audio", 56)}<div style="margin-top:20px;"><audio src="${rawUrl}" controls autoplay style="width:88%;max-width:480px;"></audio></div></div>`;
@@ -4960,7 +11062,7 @@
     const nasBtn = $("#btn-px-nas-toggle");
     const subInfo = $("#px-sub-info");
 
-    if (lanEl) lanEl.textContent = d.lan_addr || "192.168.1.17:7890";
+    if (lanEl) lanEl.textContent = d.lan_addr || "—";
     if (badge) {
       badge.textContent = d.running ? "运行中" : "已停止";
       badge.className = "pill-state " + (d.running ? "on" : "off");
@@ -5024,7 +11126,8 @@
   });
 
   $("#btn-px-copy-lan")?.addEventListener("click", async () => {
-    const addr = $("#px-lan-addr")?.textContent?.trim() || "192.168.1.17:7890";
+    const addr = pxState.data?.lan_addr;
+    if (!addr) return toast("正在获取局域网代理地址");
     try {
       await navigator.clipboard.writeText(addr);
       toast(`已复制局域网代理地址：${addr}`);
@@ -5589,6 +11692,8 @@
     if (state.reader.open) saveComicProgress();
   });
   $("#act-clear-sel").addEventListener("click", () => { state.selected.clear(); updateSelectionVisuals(); });
+  const actArchiveBtn = $("#act-archive");
+  if (actArchiveBtn) actArchiveBtn.addEventListener("click", () => archiveCompress());
   $("#act-paste").addEventListener("click", () => pasteClipboard());
   $("#act-clear-clip").addEventListener("click", () => { state.clipboard = { mode: null, paths: [] }; updateSelectionVisuals(); });
 
@@ -5970,6 +12075,9 @@
     }
     if (e.key === "Escape") {
       hideContextMenu();
+      if ($("#fit-player-modal") && !$("#fit-player-modal").classList.contains("hidden")) { closeFitGuidedPlayer(); return; }
+      if ($("#ai-artifact-modal") && !$("#ai-artifact-modal").classList.contains("hidden")) { closeAiArtifactModal(); return; }
+      if ($("#ai-settings-modal") && !$("#ai-settings-modal").classList.contains("hidden")) { closeAiSettingsModal(); return; }
       if (!$("#move-modal").classList.contains("hidden")) { closeMoveModal(); return; }
       if (state.activePage === "files" && state.selected.size > 0) { state.selected.clear(); updateSelectionVisuals(); }
       return;
@@ -6110,6 +12218,2495 @@
       inp.type = show ? "text" : "password";
       togglePwBtn.style.color = show ? "#f472b6" : "";
     });
+  }
+
+  /* ========================================================================
+     Image Studio (图片工坊) — Paste / Drag / Batch / Edit / Compress / Convert / GIF / Tools
+     ======================================================================== */
+  const imgState = {
+    inited: false,
+    caps: null,
+    queue: [],          // [{id, name, size, width, height, format, frames, is_video, duration, preview_url, raw_url, download_url, checked}]
+    activeId: "",
+    results: [],        // output items
+    lastZip: null,
+    tab: "edit",
+    gifSub: "make",
+    toolSub: "watermark",
+    convFmt: "webp",
+    // Interactive canvas edit state
+    ctool: "view",      // view | crop | mosaic | blur
+    cropRatio: 0,
+    crop: null,         // {x,y,w,h} normalized 0..1
+    mosaics: [],        // [{x,y,w,h,mode}] normalized 0..1
+    rotate: 0,
+    flipH: false,
+    flipV: false,
+    preset: "none",
+    loadedImg: null,
+    loadedId: "",
+    dragging: null,
+    nasDir: "/Photos",
+    busy: false,
+  };
+
+  function imgActiveItem() {
+    return imgState.queue.find((x) => x.id === imgState.activeId) || imgState.queue[0] || null;
+  }
+
+  function imgSelectedIds(includeVideo = false) {
+    const picked = imgState.queue.filter((x) => x.checked && (includeVideo || !x.is_video));
+    if (picked.length) return picked.map((x) => x.id);
+    return imgState.queue.filter((x) => includeVideo || !x.is_video).map((x) => x.id);
+  }
+
+  function imgSetBusy(btn, busy, label) {
+    imgState.busy = busy;
+    if (!btn) return;
+    if (busy) {
+      btn.dataset.origText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = label || "处理中...";
+    } else {
+      btn.disabled = false;
+      if (btn.dataset.origText) btn.textContent = btn.dataset.origText;
+    }
+  }
+
+  async function imgUploadFiles(fileList) {
+    const files = Array.from(fileList || []).filter((f) => f && f.size > 0);
+    if (!files.length) return;
+    const prog = $("#img-upload-progress");
+    if (prog) {
+      prog.classList.remove("hidden");
+      prog.textContent = `准备上传 ${files.length} 个文件...`;
+    }
+    let done = 0;
+    let added = 0;
+    let firstErr = "";
+    const pool = 3;
+    let cursor = 0;
+
+    async function worker() {
+      while (cursor < files.length) {
+        const file = files[cursor++];
+        const fname = file.name || `paste_${Date.now()}.png`;
+        try {
+          const resp = await fetch(`/api/imgstudio/upload?name=${encodeURIComponent(fname)}`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": file.type || "application/octet-stream" },
+            body: file,
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || !data.ok) throw new Error(data.error || `上传失败 (${resp.status})`);
+          const item = Object.assign({ checked: true }, data.item);
+          imgState.queue.push(item);
+          if (!imgState.activeId) imgState.activeId = item.id;
+          added++;
+        } catch (err) {
+          if (!firstErr) firstErr = err.message || String(err);
+        } finally {
+          done++;
+          if (prog) prog.textContent = `上传中 ${done} / ${files.length}...`;
+        }
+      }
+    }
+
+    await Promise.all(Array.from({ length: Math.min(pool, files.length) }, () => worker()));
+    if (prog) prog.classList.add("hidden");
+    renderImgQueue();
+    imgSyncActiveToStage();
+    if (added) toast(`已导入 ${added} 个文件`);
+    if (firstErr) toast(`部分文件导入失败：${firstErr}`);
+  }
+
+  function renderImgQueue() {
+    const sec = $("#img-queue-section");
+    const grid = $("#img-queue-grid");
+    const dz = $("#img-dropzone");
+    const cnt = $("#img-queue-count");
+    const logoSel = $("#img-wm-logo-sel");
+    const vidHint = $("#img-vid-hint");
+    if (!sec || !grid) return;
+
+    const total = imgState.queue.length;
+    sec.classList.toggle("hidden", total === 0);
+    if (dz) dz.classList.toggle("compact", total > 0);
+    if (cnt) {
+      const selN = imgState.queue.filter((x) => x.checked).length;
+      cnt.textContent = `队列 ${total} 项 · 已选 ${selN} 项`;
+    }
+
+    if (logoSel) {
+      const imgs = imgState.queue.filter((x) => !x.is_video);
+      logoSel.innerHTML = imgs.length
+        ? imgs.map((x) => `<option value="${x.id}">${escapeHtml(x.name)}</option>`).join("")
+        : `<option value="">请先上传 Logo 图片</option>`;
+    }
+
+    if (vidHint) {
+      const vid = imgState.queue.find((x) => x.id === imgState.activeId && x.is_video) || imgState.queue.find((x) => x.is_video);
+      vidHint.textContent = vid
+        ? `当前视频：${vid.name}（${vid.width}×${vid.height}${vid.duration ? ` · ${vid.duration}s` : ""}）`
+        : "请先上传或从 NAS 选取一段视频（MP4 / MOV / WebM，建议截取 15 秒以内以控制 GIF 体积）。";
+    }
+
+    grid.innerHTML = imgState.queue.map((item, idx) => {
+      const isActive = item.id === imgState.activeId;
+      const badge = item.is_video
+        ? `视频 ${item.duration ? item.duration + "s" : ""}`
+        : item.frames > 1
+          ? `GIF ${item.frames}帧`
+          : (item.format || "IMG");
+      return `
+        <div class="img-q-item ${isActive ? "active" : ""}" data-qid="${item.id}">
+          <div class="img-q-thumb">
+            <img src="${item.preview_url}" alt="${escapeHtml(item.name)}" loading="lazy" />
+            <input type="checkbox" class="img-q-check" data-qchk="${item.id}" ${item.checked ? "checked" : ""} />
+            <span class="img-q-idx">#${idx + 1}</span>
+            <span class="img-q-badge">${escapeHtml(badge)}</span>
+          </div>
+          <div class="img-q-info">
+            <div class="img-q-name" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div>
+            <div class="img-q-meta">${item.width || "?"}×${item.height || "?"} · ${fmtBytes(item.size)}</div>
+          </div>
+          <div class="img-q-ops">
+            <div>
+              <button type="button" class="img-q-op" data-qmv="left" data-qid="${item.id}" title="前移">◀</button>
+              <button type="button" class="img-q-op" data-qmv="right" data-qid="${item.id}" title="后移">▶</button>
+            </div>
+            <button type="button" class="img-q-op del" data-qdel="${item.id}" title="移除">✕</button>
+          </div>
+        </div>`;
+    }).join("");
+
+    grid.querySelectorAll(".img-q-item").forEach((card) => {
+      card.addEventListener("click", (e) => {
+        if (e.target.closest("input,button")) return;
+        imgState.activeId = card.dataset.qid;
+        renderImgQueue();
+        imgSyncActiveToStage();
+      });
+    });
+    grid.querySelectorAll(".img-q-check").forEach((chk) => {
+      chk.addEventListener("change", () => {
+        const it = imgState.queue.find((x) => x.id === chk.dataset.qchk);
+        if (it) it.checked = chk.checked;
+        if (cnt) cnt.textContent = `队列 ${imgState.queue.length} 项 · 已选 ${imgState.queue.filter((x) => x.checked).length} 项`;
+      });
+    });
+    grid.querySelectorAll("[data-qmv]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const i = imgState.queue.findIndex((x) => x.id === btn.dataset.qid);
+        if (i < 0) return;
+        const j = btn.dataset.qmv === "left" ? i - 1 : i + 1;
+        if (j < 0 || j >= imgState.queue.length) return;
+        const tmp = imgState.queue[i];
+        imgState.queue[i] = imgState.queue[j];
+        imgState.queue[j] = tmp;
+        renderImgQueue();
+      });
+    });
+    grid.querySelectorAll("[data-qdel]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.qdel;
+        imgState.queue = imgState.queue.filter((x) => x.id !== id);
+        if (imgState.activeId === id) imgState.activeId = imgState.queue[0]?.id || "";
+        api("/api/imgstudio/process", { method: "POST", body: JSON.stringify({ action: "clear", ids: [id] }) }).catch(() => {});
+        renderImgQueue();
+        imgSyncActiveToStage();
+      });
+    });
+  }
+
+  /* ── Interactive Edit Canvas ── */
+  function imgResetEditParams(keepImage = true) {
+    imgState.crop = null;
+    imgState.mosaics = [];
+    imgState.rotate = 0;
+    imgState.flipH = false;
+    imgState.flipV = false;
+    imgState.preset = "none";
+    const setVal = (sel, v) => { const el = $(sel); if (el) el.value = v; };
+    setVal("#img-ed-rot", 0);
+    setVal("#img-ed-resize-mode", "keep");
+    setVal("#img-ed-pct", 100);
+    setVal("#img-ed-br", 100);
+    setVal("#img-ed-co", 100);
+    setVal("#img-ed-sa", 100);
+    setVal("#img-ed-sh", 100);
+    setVal("#img-ed-bl", 0);
+    setVal("#img-ed-rad", 0);
+    setVal("#img-ed-pad", 0);
+    setVal("#img-ed-fmt", "keep");
+    setVal("#img-ed-qual", 90);
+    $$("#img-ed-presets .img-chip").forEach((b) => b.classList.toggle("active", b.dataset.preset === "none"));
+    imgUpdateEditLabels();
+    imgToggleResizeInputs();
+    if (keepImage) imgRenderCanvas();
+  }
+
+  function imgUpdateEditLabels() {
+    const pairs = [
+      ["#img-ed-rot", "#img-ed-rot-val", "°"],
+      ["#img-ed-pct", "#img-ed-pct-val", "%"],
+      ["#img-ed-br", "#img-ed-br-val", "%"],
+      ["#img-ed-co", "#img-ed-co-val", "%"],
+      ["#img-ed-sa", "#img-ed-sa-val", "%"],
+      ["#img-ed-sh", "#img-ed-sh-val", "%"],
+      ["#img-ed-bl", "#img-ed-bl-val", ""],
+      ["#img-ed-rad", "#img-ed-rad-val", "%"],
+    ];
+    for (const [inp, lbl, unit] of pairs) {
+      const a = $(inp), b = $(lbl);
+      if (a && b) b.textContent = a.value + unit;
+    }
+    $("#btn-img-undo-mask")?.classList.toggle("hidden", imgState.mosaics.length === 0);
+    $("#btn-img-clear-crop")?.classList.toggle("hidden", !imgState.crop);
+  }
+
+  function imgToggleResizeInputs() {
+    const mode = $("#img-ed-resize-mode")?.value || "keep";
+    $("#img-ed-px-row")?.classList.toggle("hidden", mode !== "pixels");
+    $("#img-ed-lock-wrap")?.classList.toggle("hidden", mode !== "pixels");
+    $("#img-ed-pct-row")?.classList.toggle("hidden", mode !== "percent");
+    $("#img-ed-max-row")?.classList.toggle("hidden", mode !== "max_side");
+  }
+
+  function imgSyncActiveToStage() {
+    const item = imgActiveItem();
+    const empty = $("#img-stage-empty");
+    const wrap = $("#img-canvas-wrap");
+    const info = $("#img-stage-info");
+    if (!item || item.is_video) {
+      imgState.loadedImg = null;
+      imgState.loadedId = "";
+      empty?.classList.remove("hidden");
+      wrap?.classList.add("hidden");
+      if (empty) empty.textContent = item?.is_video ? "当前选中为视频文件，请切换到「GIF 动图 → 视频转 GIF」处理" : "上传图片后将在此实时预览编辑效果";
+      if (info) info.textContent = item ? `${item.name} · 视频` : "请先上传或选中一张图片";
+      return;
+    }
+    if (info) info.textContent = `${item.name} · ${item.width}×${item.height} · ${fmtBytes(item.size)}`;
+    if ($("#img-ed-w") && !$("#img-ed-w").value) $("#img-ed-w").value = item.width || "";
+    if ($("#img-ed-h") && !$("#img-ed-h").value) $("#img-ed-h").value = item.height || "";
+
+    if (imgState.loadedId === item.id && imgState.loadedImg) {
+      empty?.classList.add("hidden");
+      wrap?.classList.remove("hidden");
+      imgRenderCanvas();
+      return;
+    }
+    imgState.crop = null;
+    imgState.mosaics = [];
+    if ($("#img-ed-w")) $("#img-ed-w").value = item.width || "";
+    if ($("#img-ed-h")) $("#img-ed-h").value = item.height || "";
+    imgUpdateEditLabels();
+
+    const im = new Image();
+    im.crossOrigin = "anonymous";
+    im.onload = () => {
+      imgState.loadedImg = im;
+      imgState.loadedId = item.id;
+      empty?.classList.add("hidden");
+      wrap?.classList.remove("hidden");
+      imgRenderCanvas();
+    };
+    im.src = item.raw_url;
+  }
+
+  function imgCanvasFilterString() {
+    const br = (parseFloat($("#img-ed-br")?.value || "100") / 100).toFixed(2);
+    const co = (parseFloat($("#img-ed-co")?.value || "100") / 100).toFixed(2);
+    const sa = (parseFloat($("#img-ed-sa")?.value || "100") / 100).toFixed(2);
+    const bl = parseFloat($("#img-ed-bl")?.value || "0");
+    let f = `brightness(${br}) contrast(${co}) saturate(${sa})`;
+    if (bl > 0) f += ` blur(${(bl * 0.6).toFixed(1)}px)`;
+    if (imgState.preset === "bw") f += " grayscale(1)";
+    else if (imgState.preset === "vintage") f += " sepia(0.65) contrast(1.08)";
+    else if (imgState.preset === "warm") f += " sepia(0.22) saturate(1.18)";
+    else if (imgState.preset === "cool") f += " hue-rotate(15deg) saturate(1.06)";
+    else if (imgState.preset === "vivid") f += " saturate(1.38) contrast(1.12)";
+    else if (imgState.preset === "invert") f += " invert(1)";
+    return f;
+  }
+
+  function imgRenderCanvas() {
+    const canvas = $("#img-edit-canvas");
+    const im = imgState.loadedImg;
+    if (!canvas || !im) return;
+    const maxW = 780;
+    const maxH = 500;
+    const scale = Math.min(1, maxW / im.naturalWidth, maxH / im.naturalHeight);
+    const cw = Math.max(20, Math.round(im.naturalWidth * scale));
+    const ch = Math.max(20, Math.round(im.naturalHeight * scale));
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, cw, ch);
+
+    // Draw base image with live lighting/filter preview
+    ctx.save();
+    ctx.filter = imgCanvasFilterString();
+    ctx.drawImage(im, 0, 0, cw, ch);
+    ctx.restore();
+
+    // Draw privacy mosaic/blur previews
+    for (const m of imgState.mosaics) {
+      const mx = Math.round(m.x * cw);
+      const my = Math.round(m.y * ch);
+      const mw = Math.max(4, Math.round(m.w * cw));
+      const mh = Math.max(4, Math.round(m.h * ch));
+      if (m.mode === "blur") {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(mx, my, mw, mh);
+        ctx.clip();
+        ctx.filter = "blur(8px)";
+        ctx.drawImage(canvas, 0, 0);
+        ctx.restore();
+      } else {
+        const blk = Math.max(6, Math.round(Math.min(cw, ch) / 36));
+        const off = document.createElement("canvas");
+        off.width = Math.max(1, Math.round(mw / blk));
+        off.height = Math.max(1, Math.round(mh / blk));
+        const octx = off.getContext("2d");
+        octx.drawImage(canvas, mx, my, mw, mh, 0, 0, off.width, off.height);
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(off, 0, 0, off.width, off.height, mx, my, mw, mh);
+        ctx.restore();
+      }
+      ctx.save();
+      ctx.strokeStyle = "rgba(212, 180, 131, 0.7)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(mx + 0.5, my + 0.5, mw - 1, mh - 1);
+      ctx.restore();
+    }
+
+    // Apply CSS transform & border-radius preview on canvas element itself when in view mode
+    const rad = parseFloat($("#img-ed-rad")?.value || "0");
+    canvas.style.borderRadius = rad > 0 ? `${rad}%` : "6px";
+    const transforms = [];
+    if (imgState.ctool === "view") {
+      if (imgState.rotate) transforms.push(`rotate(${imgState.rotate}deg)`);
+      if (imgState.flipH) transforms.push("scaleX(-1)");
+      if (imgState.flipV) transforms.push("scaleY(-1)");
+    }
+    canvas.style.transform = transforms.join(" ");
+
+    // Draw crop overlay
+    if (imgState.crop && imgState.crop.w > 0.005 && imgState.crop.h > 0.005) {
+      const cx = Math.round(imgState.crop.x * cw);
+      const cy = Math.round(imgState.crop.y * ch);
+      const bw = Math.round(imgState.crop.w * cw);
+      const bh = Math.round(imgState.crop.h * ch);
+      ctx.save();
+      ctx.fillStyle = "rgba(7, 9, 14, 0.58)";
+      ctx.fillRect(0, 0, cw, cy);
+      ctx.fillRect(0, cy + bh, cw, ch - (cy + bh));
+      ctx.fillRect(0, cy, cx, bh);
+      ctx.fillRect(cx + bw, cy, cw - (cx + bw), bh);
+      ctx.strokeStyle = "#d4b483";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(cx + 1, cy + 1, Math.max(1, bw - 2), Math.max(1, bh - 2));
+      // Rule of thirds lines
+      ctx.strokeStyle = "rgba(245, 242, 235, 0.3)";
+      ctx.lineWidth = 1;
+      for (let k = 1; k <= 2; k++) {
+        ctx.beginPath();
+        ctx.moveTo(cx + (bw * k) / 3, cy);
+        ctx.lineTo(cx + (bw * k) / 3, cy + bh);
+        ctx.moveTo(cx, cy + (bh * k) / 3);
+        ctx.lineTo(cx + bw, cy + (bh * k) / 3);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  function imgCanvasNormPos(canvas, ev) {
+    const r = canvas.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (ev.clientX - r.left) / Math.max(1, r.width)));
+    const y = Math.max(0, Math.min(1, (ev.clientY - r.top) / Math.max(1, r.height)));
+    return { x, y };
+  }
+
+  /* ── Results Rendering & Before/After Compare ── */
+  function renderImgResults(resData, summaryText = "") {
+    const card = $("#img-results-card");
+    const grid = $("#img-results-grid");
+    const sumEl = $("#img-res-summary");
+    const zipBtn = $("#btn-img-zip-dl");
+    if (!card || !grid) return;
+
+    const items = resData.items || [];
+    imgState.results = items;
+    imgState.lastZip = resData.zip || null;
+
+    card.classList.toggle("hidden", items.length === 0 && !imgState.lastZip);
+    if (sumEl) {
+      if (summaryText) {
+        sumEl.textContent = summaryText;
+      } else if (resData.total_orig && resData.total_new != null) {
+        sumEl.textContent = `已处理 ${items.length} 项 · 总体积 ${fmtBytes(resData.total_orig)} → ${fmtBytes(resData.total_new)}（节省 ${resData.total_saved_pct}%）`;
+      } else {
+        sumEl.textContent = `已生成 ${items.length} 个输出文件`;
+      }
+    }
+    if (zipBtn) {
+      if (imgState.lastZip) {
+        zipBtn.href = imgState.lastZip.download_url;
+        zipBtn.classList.remove("hidden");
+      } else if (items.length > 1) {
+        zipBtn.href = "#";
+        zipBtn.classList.remove("hidden");
+      } else {
+        zipBtn.classList.add("hidden");
+      }
+    }
+
+    grid.innerHTML = items.map((it) => {
+      const isPdfOrZip = it.format === "PDF" || it.format === "ZIP" || /\.pdf$/i.test(it.name);
+      const deltaHtml = (it.saved_pct != null && it.orig_size)
+        ? `<span class="img-res-delta ${it.saved_pct < 0 ? "grow" : ""}">${it.saved_pct >= 0 ? `-${it.saved_pct}%` : `+${Math.abs(it.saved_pct)}%`}</span>`
+        : "";
+      const previewHtml = isPdfOrZip
+        ? `<div style="font-size:13px;color:#e6cca0;font-weight:600;">${escapeHtml(it.format || "FILE")} · ${fmtBytes(it.size)}</div>`
+        : `<img src="${it.preview_url}" alt="${escapeHtml(it.name)}" loading="lazy" />`;
+      const canCompare = !!it.orig_id && !isPdfOrZip;
+      return `
+        <div class="img-res-item">
+          <div class="img-res-preview" data-resprev="${it.id}">
+            ${previewHtml}
+            ${deltaHtml}
+          </div>
+          <div class="img-res-body">
+            <div class="img-res-name" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</div>
+            <div class="img-res-meta">
+              ${it.width ? `${it.width}×${it.height} · ` : ""}${escapeHtml(it.format || "")} · ${fmtBytes(it.size)}${it.orig_size ? ` (原 ${fmtBytes(it.orig_size)})` : ""}${it.note ? ` · ${escapeHtml(it.note)}` : ""}
+            </div>
+            <div class="img-res-btns">
+              ${canCompare ? `<button type="button" class="btn btn-xs btn-soft" data-rescmp="${it.id}">前后对比</button>` : ""}
+              <a class="btn btn-xs btn-primary" href="${it.download_url}" download>下载</a>
+              <button type="button" class="btn btn-xs btn-soft" data-ressave="${it.id}">存 NAS</button>
+              ${!isPdfOrZip ? `<button type="button" class="btn btn-xs btn-soft" data-resrequeue="${it.id}">继续编辑</button>` : ""}
+            </div>
+          </div>
+        </div>`;
+    }).join("");
+
+    grid.querySelectorAll("[data-resprev],[data-rescmp]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const id = el.dataset.resprev || el.dataset.rescmp;
+        const it = imgState.results.find((x) => x.id === id);
+        if (it && !/\.pdf$|\.zip$/i.test(it.name)) openImgCompareModal(it);
+      });
+    });
+    grid.querySelectorAll("[data-ressave]").forEach((btn) => {
+      btn.addEventListener("click", () => imgSaveToNas([btn.dataset.ressave], btn));
+    });
+    grid.querySelectorAll("[data-resrequeue]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const it = imgState.results.find((x) => x.id === btn.dataset.resrequeue);
+        if (!it) return;
+        if (!imgState.queue.some((q) => q.id === it.id)) {
+          imgState.queue.push(Object.assign({ checked: true }, it));
+        }
+        imgState.activeId = it.id;
+        renderImgQueue();
+        imgSyncActiveToStage();
+        imgSwitchTab("edit");
+        toast("已加入编辑队列");
+      });
+    });
+
+    card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function openImgCompareModal(outItem) {
+    const modal = $("#img-compare-modal");
+    const stage = $("#img-cmp-stage");
+    const single = $("#img-cmp-single");
+    const orig = imgState.queue.find((x) => x.id === outItem.orig_id);
+    if (!modal) return;
+    $("#img-cmp-title").textContent = outItem.name;
+    $("#img-cmp-dl").href = outItem.download_url;
+    $("#img-cmp-meta").textContent = orig
+      ? `原图 ${orig.width}×${orig.height} (${fmtBytes(orig.size)}) → 处理后 ${outItem.width}×${outItem.height} (${fmtBytes(outItem.size)})`
+      : `${outItem.width}×${outItem.height} · ${fmtBytes(outItem.size)}`;
+
+    if (orig && !orig.is_video && outItem.format !== "GIF") {
+      stage.classList.remove("hidden");
+      single.classList.add("hidden");
+      $("#img-cmp-before").src = orig.raw_url;
+      $("#img-cmp-after").src = outItem.raw_url;
+      $("#img-cmp-tag-l").textContent = `原图 · ${fmtBytes(orig.size)}`;
+      $("#img-cmp-tag-r").textContent = `处理后 · ${fmtBytes(outItem.size)}`;
+      const sl = $("#img-cmp-slider");
+      sl.value = 50;
+      $("#img-cmp-before-clip").style.clipPath = "inset(0 50% 0 0)";
+      $("#img-cmp-divider").style.left = "50%";
+    } else {
+      stage.classList.add("hidden");
+      single.classList.remove("hidden");
+      $("#img-cmp-single-img").src = outItem.raw_url;
+    }
+    modal.classList.remove("hidden");
+  }
+
+  async function imgSaveToNas(ids, btn) {
+    const folder = ($("#img-save-folder")?.value || "/Photos/ImageStudio").trim() || "/Photos/ImageStudio";
+    imgSetBusy(btn, true, "保存中...");
+    try {
+      const res = await api("/api/imgstudio/process", {
+        method: "POST",
+        body: JSON.stringify({ action: "save_nas", ids, options: { folder } }),
+      });
+      toast(`已保存 ${res.count} 个文件到 NAS：${res.folder}`);
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      imgSetBusy(btn, false);
+    }
+  }
+
+  /* ── NAS File Picker ── */
+  async function loadImgNasDir(dir) {
+    const list = $("#img-nas-list");
+    const pathEl = $("#img-nas-path");
+    imgState.nasDir = dir || "/";
+    if (pathEl) pathEl.textContent = imgState.nasDir;
+    if (list) list.innerHTML = `<div class="muted-text" style="padding:16px;">正在读取目录...</div>`;
+    try {
+      const data = await api(`/api/files?path=${encodeURIComponent(imgState.nasDir)}`);
+      const items = (data.items || []).filter((it) => {
+        if (it.is_dir) return true;
+        return /\.(jpe?g|png|webp|avif|gif|bmp|tiff?|ico|mp4|mov|webm|mkv)$/i.test(it.name);
+      });
+      if (!items.length) {
+        list.innerHTML = `<div class="muted-text" style="padding:18px;text-align:center;">该目录下暂无图片或视频</div>`;
+        return;
+      }
+      list.innerHTML = items.map((it) => `
+        <div class="img-nas-row" data-npath="${escapeHtml(it.path)}" data-ndir="${it.is_dir ? "1" : "0"}">
+          <span class="img-nas-row-name">${it.is_dir ? "[目录] " : ""}${escapeHtml(it.name)}</span>
+          <span class="img-nas-row-meta">${it.is_dir ? "打开 →" : fmtBytes(it.size || 0)}</span>
+        </div>`).join("");
+      list.querySelectorAll(".img-nas-row").forEach((row) => {
+        row.addEventListener("click", async () => {
+          if (row.dataset.ndir === "1") {
+            loadImgNasDir(row.dataset.npath);
+            return;
+          }
+          row.style.opacity = "0.5";
+          try {
+            const res = await api("/api/imgstudio/upload", {
+              method: "POST",
+              body: JSON.stringify({ nas_path: row.dataset.npath }),
+            });
+            const item = Object.assign({ checked: true }, res.item);
+            imgState.queue.push(item);
+            if (!imgState.activeId) imgState.activeId = item.id;
+            renderImgQueue();
+            imgSyncActiveToStage();
+            toast(`已从 NAS 导入：${item.name}`);
+          } catch (err) {
+            toast(err.message);
+          } finally {
+            row.style.opacity = "1";
+          }
+        });
+      });
+    } catch (err) {
+      if (list) list.innerHTML = `<div class="muted-text" style="padding:16px;">读取失败：${escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  function imgSwitchTab(tab) {
+    imgState.tab = tab;
+    $$("#img-mode-tabs .img-tab").forEach((b) => b.classList.toggle("active", b.dataset.imgtab === tab));
+    $$("#page-imgstudio .img-panel").forEach((p) => p.classList.toggle("active", p.id === `img-panel-${tab}`));
+    if (tab === "edit") imgSyncActiveToStage();
+    if (tab === "tools" && imgState.toolSub === "inspect") imgRunInspect();
+  }
+
+  async function imgRunInspect() {
+    const item = imgActiveItem();
+    const box = $("#img-inspect-body");
+    if (!box) return;
+    if (!item) {
+      box.innerHTML = `<div class="muted-text" style="font-size:12.5px;padding:10px 0;">请先上传或选中一张图片</div>`;
+      return;
+    }
+    box.innerHTML = `<div class="muted-text" style="font-size:12.5px;padding:10px 0;">正在解析元数据与色板...</div>`;
+    try {
+      const res = await api("/api/imgstudio/process", {
+        method: "POST",
+        body: JSON.stringify({ action: "inspect", ids: [item.id], options: {} }),
+      });
+      const palHtml = (res.palette || []).length
+        ? `<div class="img-palette-row">${res.palette.map((c) => `
+            <button type="button" class="img-swatch" data-copyhex="${c.hex}" title="点击复制 ${c.hex}">
+              <span class="img-swatch-dot" style="background:${c.hex};"></span>
+              <span>${c.hex.toUpperCase()}</span>
+              <span class="muted-text">${c.pct}%</span>
+            </button>`).join("")}</div>`
+        : `<div class="muted-text" style="font-size:12px;">暂无色板数据</div>`;
+
+      const exifEntries = Object.entries(res.exif || {});
+      const exifHtml = exifEntries.length
+        ? `<table class="img-exif-table">${exifEntries.slice(0, 28).map(([k, v]) => `<tr><td>${escapeHtml(k)}</td><td>${escapeHtml(typeof v === "object" ? JSON.stringify(v) : String(v))}</td></tr>`).join("")}</table>`
+        : `<div class="muted-text" style="font-size:12px;">该图片无 EXIF 拍摄隐私信息（已纯净）</div>`;
+
+      const b64Html = res.base64
+        ? `<textarea id="img-b64-out" class="input-field img-b64-ta" readonly>${escapeHtml(res.base64)}</textarea>
+           <button type="button" id="btn-img-copy-b64" class="btn btn-xs btn-soft" style="margin-top:8px;">复制 Base64 DataURL</button>`
+        : `<div class="muted-text" style="font-size:12px;">${res.base64_truncated ? "图片大于 2MB，已跳过 Base64 预览（可先压缩后再转）" : "不支持 Base64 转换"}</div>`;
+
+      box.innerHTML = `
+        <div class="img-inspect-grid">
+          <div class="img-inspect-box"><h4>主色调色板（点击色块复制 HEX）</h4>${palHtml}</div>
+          <div class="img-inspect-box"><h4>Base64 编码</h4>${b64Html}</div>
+          <div class="img-inspect-box" style="grid-column:1 / -1;"><h4>EXIF 元数据 (${exifEntries.length} 项)${res.gps ? " · 含 GPS 定位" : ""}</h4>${exifHtml}</div>
+        </div>`;
+
+      box.querySelectorAll("[data-copyhex]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try { await navigator.clipboard.writeText(btn.dataset.copyhex); toast(`已复制颜色 ${btn.dataset.copyhex}`); }
+          catch { toast(btn.dataset.copyhex); }
+        });
+      });
+      $("#btn-img-copy-b64")?.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(res.base64); toast("已复制 Base64 DataURL"); }
+        catch { toast("复制失败，请手动选中文本框复制"); }
+      });
+    } catch (err) {
+      box.innerHTML = `<div class="muted-text" style="padding:10px 0;">解析失败：${escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  async function initImageStudio() {
+    if (!imgState.caps) {
+      try {
+        imgState.caps = await api("/api/imgstudio/caps");
+        const b = $("#img-caps-badge");
+        if (b && imgState.caps) {
+          const tags = ["WebP"];
+          if (imgState.caps.avif) tags.push("AVIF");
+          if (imgState.caps.ffmpeg) tags.push("FFmpeg");
+          b.textContent = tags.join(" · ");
+        }
+      } catch {}
+    }
+    if (imgState.inited) {
+      imgSyncActiveToStage();
+      return;
+    }
+    imgState.inited = true;
+
+    // Upload triggers (button, dropzone, add more)
+    const fileInp = $("#img-file-input");
+    const openPicker = () => fileInp?.click();
+    $("#btn-img-upload")?.addEventListener("click", openPicker);
+    $("#btn-img-add-more")?.addEventListener("click", openPicker);
+    $("#img-dropzone")?.addEventListener("click", openPicker);
+    fileInp?.addEventListener("change", () => {
+      if (fileInp.files?.length) imgUploadFiles(fileInp.files);
+      fileInp.value = "";
+    });
+
+    // Global Drag & Drop when on Image Studio page
+    let dragDepth = 0;
+    const overlay = $("#img-drag-overlay");
+    const dz = $("#img-dropzone");
+    window.addEventListener("dragenter", (e) => {
+      if (state.activePage !== "imgstudio") return;
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
+      e.preventDefault();
+      dragDepth++;
+      overlay?.classList.remove("hidden");
+      dz?.classList.add("drag-over");
+    });
+    window.addEventListener("dragover", (e) => {
+      if (state.activePage !== "imgstudio") return;
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
+      e.preventDefault();
+    });
+    window.addEventListener("dragleave", () => {
+      if (state.activePage !== "imgstudio") return;
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) {
+        overlay?.classList.add("hidden");
+        dz?.classList.remove("drag-over");
+      }
+    });
+    window.addEventListener("drop", (e) => {
+      if (state.activePage !== "imgstudio") return;
+      dragDepth = 0;
+      overlay?.classList.add("hidden");
+      dz?.classList.remove("drag-over");
+      if (e.dataTransfer?.files?.length) {
+        e.preventDefault();
+        imgUploadFiles(e.dataTransfer.files);
+      }
+    });
+
+    // Global Ctrl+V / Cmd+V Paste Upload when on Image Studio page
+    window.addEventListener("paste", (e) => {
+      if (state.activePage !== "imgstudio") return;
+      const tag = (document.activeElement?.tagName || "").toUpperCase();
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      const dt = e.clipboardData;
+      if (!dt) return;
+      const pasted = [];
+      for (const item of Array.from(dt.items || [])) {
+        if (item.kind === "file") {
+          const f = item.getAsFile();
+          if (f && (f.type.startsWith("image/") || f.type.startsWith("video/"))) {
+            const ext = (f.type.split("/")[1] || "png").replace("jpeg", "jpg");
+            const named = f.name && f.name !== "image.png" ? f : new File([f], `paste_${new Date().toTimeString().slice(0, 8).replace(/:/g, "")}.${ext}`, { type: f.type });
+            pasted.push(named);
+          }
+        }
+      }
+      if (pasted.length) {
+        e.preventDefault();
+        imgUploadFiles(pasted);
+      }
+    });
+
+    // Queue top buttons
+    $("#btn-img-clear-all")?.addEventListener("click", () => {
+      imgState.queue = [];
+      imgState.activeId = "";
+      imgState.loadedImg = null;
+      imgState.loadedId = "";
+      api("/api/imgstudio/process", { method: "POST", body: JSON.stringify({ action: "clear", ids: [] }) }).catch(() => {});
+      renderImgQueue();
+      imgSyncActiveToStage();
+      renderImgResults({ items: [] });
+      toast("已清空队列与临时缓存");
+    });
+    $("#btn-img-select-all")?.addEventListener("click", () => {
+      const allChecked = imgState.queue.every((x) => x.checked);
+      imgState.queue.forEach((x) => { x.checked = !allChecked; });
+      renderImgQueue();
+    });
+
+    // NAS Picker Modal
+    $("#btn-img-nas-pick")?.addEventListener("click", () => {
+      $("#img-nas-modal")?.classList.remove("hidden");
+      loadImgNasDir(imgState.nasDir || "/Photos");
+    });
+    $("#btn-img-nas-close")?.addEventListener("click", () => $("#img-nas-modal")?.classList.add("hidden"));
+    $("#img-nas-modal")?.addEventListener("click", (e) => {
+      if (e.target.id === "img-nas-modal") $("#img-nas-modal").classList.add("hidden");
+    });
+    $("#btn-img-nas-up")?.addEventListener("click", () => {
+      const parts = (imgState.nasDir || "/").split("/").filter(Boolean);
+      parts.pop();
+      loadImgNasDir("/" + parts.join("/"));
+    });
+    $$("[data-nasdir]").forEach((b) => b.addEventListener("click", () => loadImgNasDir(b.dataset.nasdir)));
+
+    // Compare Modal
+    $("#btn-img-cmp-close")?.addEventListener("click", () => $("#img-compare-modal")?.classList.add("hidden"));
+    $("#img-compare-modal")?.addEventListener("click", (e) => {
+      if (e.target.id === "img-compare-modal") $("#img-compare-modal").classList.add("hidden");
+    });
+    $("#img-cmp-slider")?.addEventListener("input", (e) => {
+      const v = Number(e.target.value);
+      $("#img-cmp-before-clip").style.clipPath = `inset(0 ${100 - v}% 0 0)`;
+      $("#img-cmp-divider").style.left = `${v}%`;
+    });
+
+    // Main Mode Tabs
+    $$("#img-mode-tabs .img-tab").forEach((b) => b.addEventListener("click", () => imgSwitchTab(b.dataset.imgtab)));
+
+    // GIF & Tools Subtabs
+    $$("#img-gif-subtabs .img-subtab").forEach((b) => {
+      b.addEventListener("click", () => {
+        imgState.gifSub = b.dataset.gifsub;
+        $$("#img-gif-subtabs .img-subtab").forEach((x) => x.classList.toggle("active", x === b));
+        $$("#img-panel-gif .img-subpanel").forEach((p) => p.classList.toggle("active", p.id === `img-gif-sub-${imgState.gifSub}`));
+      });
+    });
+    $$("#img-tool-subtabs .img-subtab").forEach((b) => {
+      b.addEventListener("click", () => {
+        imgState.toolSub = b.dataset.toolsub;
+        $$("#img-tool-subtabs .img-subtab").forEach((x) => x.classList.toggle("active", x === b));
+        $$("#img-panel-tools .img-subpanel").forEach((p) => p.classList.toggle("active", p.id === `img-tool-sub-${imgState.toolSub}`));
+        if (imgState.toolSub === "inspect") imgRunInspect();
+      });
+    });
+
+    // Canvas Tool Mode & Pointer Dragging (Crop / Mosaic / Blur)
+    $$("#img-canvas-tool .img-seg-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        imgState.ctool = b.dataset.ctool;
+        $$("#img-canvas-tool .img-seg-btn").forEach((x) => x.classList.toggle("active", x === b));
+        $("#img-crop-ratios")?.classList.toggle("hidden", imgState.ctool !== "crop");
+        const cv = $("#img-edit-canvas");
+        if (cv) cv.style.cursor = imgState.ctool === "view" ? "default" : "crosshair";
+        imgRenderCanvas();
+      });
+    });
+    $$("#img-crop-ratios .img-chip").forEach((b) => {
+      b.addEventListener("click", () => {
+        imgState.cropRatio = parseFloat(b.dataset.ratio || "0") || 0;
+        $$("#img-crop-ratios .img-chip").forEach((x) => x.classList.toggle("active", x === b));
+        if (imgState.cropRatio > 0 && imgState.loadedImg) {
+          const iw = imgState.loadedImg.naturalWidth, ih = imgState.loadedImg.naturalHeight;
+          const imgRatio = iw / ih;
+          let w = 0.8, h = (w * imgRatio) / imgState.cropRatio;
+          if (h > 0.85) { h = 0.85; w = (h * imgState.cropRatio) / imgRatio; }
+          imgState.crop = { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
+          imgUpdateEditLabels();
+          imgRenderCanvas();
+        }
+      });
+    });
+
+    const cv = $("#img-edit-canvas");
+    if (cv) {
+      cv.addEventListener("pointerdown", (e) => {
+        if (imgState.ctool === "view" || !imgState.loadedImg) return;
+        e.preventDefault();
+        cv.setPointerCapture(e.pointerId);
+        const p = imgCanvasNormPos(cv, e);
+        imgState.dragging = { startX: p.x, startY: p.y, tool: imgState.ctool };
+        if (imgState.ctool === "crop") {
+          imgState.crop = { x: p.x, y: p.y, w: 0.001, h: 0.001 };
+        } else {
+          imgState.mosaics.push({ x: p.x, y: p.y, w: 0.001, h: 0.001, mode: imgState.ctool === "blur" ? "blur" : "pixel" });
+        }
+      });
+      cv.addEventListener("pointermove", (e) => {
+        if (!imgState.dragging) return;
+        const p = imgCanvasNormPos(cv, e);
+        const { startX, startY, tool } = imgState.dragging;
+        let x = Math.min(startX, p.x);
+        let y = Math.min(startY, p.y);
+        let w = Math.abs(p.x - startX);
+        let h = Math.abs(p.y - startY);
+        if (tool === "crop" && imgState.cropRatio > 0 && imgState.loadedImg) {
+          const imgRatio = imgState.loadedImg.naturalWidth / imgState.loadedImg.naturalHeight;
+          h = (w * imgRatio) / imgState.cropRatio;
+          if (y + h > 1) { h = 1 - y; w = (h * imgState.cropRatio) / imgRatio; }
+        }
+        if (tool === "crop") {
+          imgState.crop = { x, y, w, h };
+        } else if (imgState.mosaics.length) {
+          const last = imgState.mosaics[imgState.mosaics.length - 1];
+          last.x = x; last.y = y; last.w = w; last.h = h;
+        }
+        imgRenderCanvas();
+      });
+      const endDrag = () => {
+        if (!imgState.dragging) return;
+        const tool = imgState.dragging.tool;
+        imgState.dragging = null;
+        if (tool === "crop" && imgState.crop && (imgState.crop.w < 0.015 || imgState.crop.h < 0.015)) {
+          imgState.crop = null;
+        }
+        if (tool !== "crop" && imgState.mosaics.length) {
+          const last = imgState.mosaics[imgState.mosaics.length - 1];
+          if (last.w < 0.01 || last.h < 0.01) imgState.mosaics.pop();
+        }
+        imgUpdateEditLabels();
+        imgRenderCanvas();
+      };
+      cv.addEventListener("pointerup", endDrag);
+      cv.addEventListener("pointercancel", endDrag);
+    }
+
+    $("#btn-img-undo-mask")?.addEventListener("click", () => {
+      imgState.mosaics.pop();
+      imgUpdateEditLabels();
+      imgRenderCanvas();
+    });
+    $("#btn-img-clear-crop")?.addEventListener("click", () => {
+      imgState.crop = null;
+      imgUpdateEditLabels();
+      imgRenderCanvas();
+    });
+
+    // Edit Controls Events
+    $("#btn-img-rot-l")?.addEventListener("click", () => {
+      imgState.rotate = (imgState.rotate + 270) % 360;
+      $("#img-ed-rot").value = imgState.rotate;
+      imgUpdateEditLabels();
+      imgRenderCanvas();
+    });
+    $("#btn-img-rot-r")?.addEventListener("click", () => {
+      imgState.rotate = (imgState.rotate + 90) % 360;
+      $("#img-ed-rot").value = imgState.rotate;
+      imgUpdateEditLabels();
+      imgRenderCanvas();
+    });
+    $("#btn-img-flip-h")?.addEventListener("click", () => { imgState.flipH = !imgState.flipH; imgRenderCanvas(); });
+    $("#btn-img-flip-v")?.addEventListener("click", () => { imgState.flipV = !imgState.flipV; imgRenderCanvas(); });
+    $("#img-ed-rot")?.addEventListener("input", (e) => {
+      imgState.rotate = parseInt(e.target.value, 10) || 0;
+      imgUpdateEditLabels();
+      imgRenderCanvas();
+    });
+    $("#img-ed-resize-mode")?.addEventListener("change", imgToggleResizeInputs);
+    $("#img-ed-w")?.addEventListener("input", () => {
+      if (!$("#img-ed-lock")?.checked || !imgState.loadedImg) return;
+      const w = parseInt($("#img-ed-w").value, 10);
+      if (w > 0) $("#img-ed-h").value = Math.round(w * imgState.loadedImg.naturalHeight / imgState.loadedImg.naturalWidth);
+    });
+    $("#img-ed-h")?.addEventListener("input", () => {
+      if (!$("#img-ed-lock")?.checked || !imgState.loadedImg) return;
+      const h = parseInt($("#img-ed-h").value, 10);
+      if (h > 0) $("#img-ed-w").value = Math.round(h * imgState.loadedImg.naturalWidth / imgState.loadedImg.naturalHeight);
+    });
+    $$("#img-ed-presets .img-chip").forEach((b) => {
+      b.addEventListener("click", () => {
+        imgState.preset = b.dataset.preset;
+        $$("#img-ed-presets .img-chip").forEach((x) => x.classList.toggle("active", x === b));
+        imgRenderCanvas();
+      });
+    });
+    ["#img-ed-pct", "#img-ed-br", "#img-ed-co", "#img-ed-sa", "#img-ed-sh", "#img-ed-bl", "#img-ed-rad"].forEach((sel) => {
+      $(sel)?.addEventListener("input", () => { imgUpdateEditLabels(); imgRenderCanvas(); });
+    });
+    $("#btn-img-ed-reset")?.addEventListener("click", () => imgResetEditParams(true));
+
+    $("#btn-img-ed-apply")?.addEventListener("click", async (e) => {
+      const item = imgActiveItem();
+      if (!item || item.is_video) return toast("请先选择一张图片");
+      const btn = e.currentTarget;
+      imgSetBusy(btn, true, "正在生成...");
+      try {
+        const res = await api("/api/imgstudio/process", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "edit",
+            ids: [item.id],
+            options: {
+              crop: imgState.crop,
+              mosaics: imgState.mosaics,
+              rotate: imgState.rotate,
+              flip_h: imgState.flipH,
+              flip_v: imgState.flipV,
+              resize_mode: $("#img-ed-resize-mode").value,
+              width: parseInt($("#img-ed-w").value || "0", 10),
+              height: parseInt($("#img-ed-h").value || "0", 10),
+              percent: parseFloat($("#img-ed-pct").value || "100"),
+              max_side: parseInt($("#img-ed-max").value || "0", 10),
+              preset: imgState.preset,
+              brightness: parseFloat($("#img-ed-br").value || "100") / 100,
+              contrast: parseFloat($("#img-ed-co").value || "100") / 100,
+              saturation: parseFloat($("#img-ed-sa").value || "100") / 100,
+              sharpness: parseFloat($("#img-ed-sh").value || "100") / 100,
+              blur: parseFloat($("#img-ed-bl").value || "0"),
+              radius_pct: parseFloat($("#img-ed-rad").value || "0"),
+              pad_px: parseInt($("#img-ed-pad").value || "0", 10),
+              pad_color: $("#img-ed-pad-col").value,
+              format: $("#img-ed-fmt").value,
+              quality: parseInt($("#img-ed-qual").value || "90", 10),
+            },
+          }),
+        });
+        renderImgResults(res, "编辑完成，可点击「前后对比」查看细节");
+        toast("图片编辑完成");
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        imgSetBusy(btn, false);
+      }
+    });
+
+    // Compress Controls
+    $("#img-cmp-q")?.addEventListener("input", (e) => { $("#img-cmp-q-val").textContent = e.target.value; });
+    $$("#img-cmp-presets .img-chip").forEach((b) => {
+      b.addEventListener("click", () => {
+        $$("#img-cmp-presets .img-chip").forEach((x) => x.classList.toggle("active", x === b));
+        const p = b.dataset.cmppreset;
+        if (p === "tiny") { $("#img-cmp-q").value = 55; $("#img-cmp-kb").value = 0; $("#img-cmp-max").value = "1280"; $("#img-cmp-fmt").value = "webp"; }
+        else if (p === "balanced") { $("#img-cmp-q").value = 78; $("#img-cmp-kb").value = 0; $("#img-cmp-max").value = "0"; $("#img-cmp-fmt").value = "keep"; }
+        else if (p === "hq") { $("#img-cmp-q").value = 90; $("#img-cmp-kb").value = 0; $("#img-cmp-max").value = "0"; $("#img-cmp-fmt").value = "keep"; }
+        else if (p === "social") { $("#img-cmp-q").value = 80; $("#img-cmp-kb").value = 300; $("#img-cmp-max").value = "1920"; $("#img-cmp-fmt").value = "jpeg"; }
+        $("#img-cmp-q-val").textContent = $("#img-cmp-q").value;
+      });
+    });
+    $("#btn-img-run-compress")?.addEventListener("click", async (e) => {
+      const ids = imgSelectedIds(false);
+      if (!ids.length) return toast("请先上传图片");
+      const btn = e.currentTarget;
+      imgSetBusy(btn, true, `压缩中 (${ids.length}张)...`);
+      try {
+        const res = await api("/api/imgstudio/process", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "compress",
+            ids,
+            options: {
+              quality: parseInt($("#img-cmp-q").value || "78", 10),
+              target_kb: parseInt($("#img-cmp-kb").value || "0", 10),
+              max_side: parseInt($("#img-cmp-max").value || "0", 10),
+              format: $("#img-cmp-fmt").value,
+              strip_exif: $("#img-cmp-strip").checked,
+            },
+          }),
+        });
+        renderImgResults(res);
+        toast(`批量压缩完成，共节省 ${res.total_saved_pct}%`);
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        imgSetBusy(btn, false);
+      }
+    });
+
+    // Convert Controls
+    $("#img-conv-q")?.addEventListener("input", (e) => { $("#img-conv-q-val").textContent = e.target.value; });
+    $$("#img-conv-formats .img-fmt-tile").forEach((b) => {
+      b.addEventListener("click", () => {
+        imgState.convFmt = b.dataset.fmt;
+        $$("#img-conv-formats .img-fmt-tile").forEach((x) => x.classList.toggle("active", x === b));
+      });
+    });
+    $$("[data-convbg]").forEach((b) => b.addEventListener("click", () => { $("#img-conv-bg").value = b.dataset.convbg; }));
+    $("#btn-img-run-convert")?.addEventListener("click", async (e) => {
+      const ids = imgSelectedIds(false);
+      if (!ids.length) return toast("请先上传图片");
+      const btn = e.currentTarget;
+      imgSetBusy(btn, true, `转换中 (${ids.length}张)...`);
+      try {
+        const res = await api("/api/imgstudio/process", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "convert",
+            ids,
+            options: {
+              format: imgState.convFmt,
+              quality: parseInt($("#img-conv-q").value || "88", 10),
+              max_side: parseInt($("#img-conv-max").value || "0", 10),
+              bg_color: $("#img-conv-bg").value,
+              strip_exif: $("#img-conv-strip").checked,
+            },
+          }),
+        });
+        renderImgResults(res, `格式转换完成（目标：${imgState.convFmt.toUpperCase()}）`);
+        toast("批量转换完成");
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        imgSetBusy(btn, false);
+      }
+    });
+
+    // GIF Controls
+    $("#img-gif-delay")?.addEventListener("input", (e) => {
+      const ms = parseInt(e.target.value, 10) || 350;
+      $("#img-gif-delay-val").textContent = ms;
+      $("#img-gif-fps-est").textContent = (1000 / ms).toFixed(1);
+    });
+    $("#img-vgif-fps")?.addEventListener("input", (e) => { $("#img-vgif-fps-val").textContent = e.target.value; });
+
+    $("#btn-img-run-gif-make")?.addEventListener("click", async (e) => {
+      const ids = imgSelectedIds(false);
+      if (ids.length < 2) return toast("制作 GIF 至少需要 2 张图片");
+      const btn = e.currentTarget;
+      imgSetBusy(btn, true, "合成 GIF 中...");
+      try {
+        const res = await api("/api/imgstudio/process", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "gif_make",
+            ids,
+            options: {
+              delay_ms: parseInt($("#img-gif-delay").value || "350", 10),
+              width: parseInt($("#img-gif-w").value || "480", 10),
+              fit: $("#img-gif-fit").value,
+              loop: parseInt($("#img-gif-loop").value || "0", 10),
+              pingpong: $("#img-gif-pingpong").checked,
+              reverse: $("#img-gif-reverse").checked,
+              engine: $("#img-gif-ffmpeg").checked ? "ffmpeg" : "pillow",
+            },
+          }),
+        });
+        renderImgResults(res, "GIF 动图合成完成");
+        toast("GIF 动图合成成功");
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        imgSetBusy(btn, false);
+      }
+    });
+
+    $("#btn-img-run-vgif")?.addEventListener("click", async (e) => {
+      const vid = imgState.queue.find((x) => x.id === imgState.activeId && x.is_video) || imgState.queue.find((x) => x.is_video);
+      if (!vid) return toast("请先上传或从 NAS 选取视频文件");
+      const btn = e.currentTarget;
+      imgSetBusy(btn, true, "FFmpeg 转换中...");
+      try {
+        const res = await api("/api/imgstudio/process", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "video_to_gif",
+            ids: [vid.id],
+            options: {
+              start_sec: parseFloat($("#img-vgif-start").value || "0"),
+              duration_sec: parseFloat($("#img-vgif-dur").value || "5"),
+              fps: parseInt($("#img-vgif-fps").value || "12", 10),
+              width: parseInt($("#img-vgif-w").value || "480", 10),
+              speed: parseFloat($("#img-vgif-spd").value || "1"),
+            },
+          }),
+        });
+        renderImgResults(res, "视频转 GIF 完成");
+        toast("视频转 GIF 成功");
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        imgSetBusy(btn, false);
+      }
+    });
+
+    $("#btn-img-run-gif-split")?.addEventListener("click", async (e) => {
+      const item = imgActiveItem();
+      if (!item || item.is_video) return toast("请先选中一张 GIF 动图");
+      const btn = e.currentTarget;
+      imgSetBusy(btn, true, "拆帧中...");
+      try {
+        const res = await api("/api/imgstudio/process", {
+          method: "POST",
+          body: JSON.stringify({ action: "gif_split", ids: [item.id], options: { format: "png" } }),
+        });
+        renderImgResults(res, `已拆出 ${res.frame_count} 帧 PNG，支持一键 ZIP 打包下载`);
+        toast(`拆帧完成，共 ${res.frame_count} 帧`);
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        imgSetBusy(btn, false);
+      }
+    });
+
+    $("#btn-img-run-gif-opt")?.addEventListener("click", async (e) => {
+      const item = imgActiveItem();
+      if (!item || item.is_video) return toast("请先选中一张 GIF 动图");
+      const btn = e.currentTarget;
+      imgSetBusy(btn, true, "优化中...");
+      try {
+        const res = await api("/api/imgstudio/process", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "gif_optimize",
+            ids: [item.id],
+            options: {
+              width: parseInt($("#img-gopt-w").value || "0", 10),
+              speed: parseFloat($("#img-gopt-spd").value || "1"),
+              frame_step: parseInt($("#img-gopt-step").value || "1", 10),
+              colors: parseInt($("#img-gopt-colors").value || "128", 10),
+            },
+          }),
+        });
+        renderImgResults(res, "GIF 优化压缩完成");
+        toast("GIF 优化完成");
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        imgSetBusy(btn, false);
+      }
+    });
+
+    // Watermark Controls
+    $("#img-wm-type")?.addEventListener("change", (e) => {
+      const isLogo = e.target.value === "logo";
+      $("#img-wm-text-wrap")?.classList.toggle("hidden", isLogo);
+      $("#img-wm-size-wrap")?.classList.toggle("hidden", isLogo);
+      $("#img-wm-color-wrap")?.classList.toggle("hidden", isLogo);
+      $("#img-wm-logo-wrap")?.classList.toggle("hidden", !isLogo);
+    });
+    $("#img-wm-op")?.addEventListener("input", (e) => { $("#img-wm-op-val").textContent = e.target.value; });
+    $$("[data-wmcol]").forEach((b) => b.addEventListener("click", () => { $("#img-wm-color").value = b.dataset.wmcol; }));
+
+    $("#btn-img-run-wm")?.addEventListener("click", async (e) => {
+      const wmType = $("#img-wm-type").value;
+      const logoId = $("#img-wm-logo-sel")?.value || "";
+      let ids = imgSelectedIds(false);
+      if (wmType === "logo") ids = ids.filter((x) => x !== logoId);
+      if (!ids.length) return toast("请先上传至少一张目标图片");
+      const btn = e.currentTarget;
+      imgSetBusy(btn, true, "添加水印中...");
+      try {
+        const res = await api("/api/imgstudio/process", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "watermark",
+            ids,
+            options: {
+              type: wmType,
+              text: $("#img-wm-text").value,
+              logo_id: logoId,
+              position: $("#img-wm-pos").value,
+              opacity: parseInt($("#img-wm-op").value || "45", 10),
+              font_size: parseInt($("#img-wm-size").value || "0", 10),
+              color: $("#img-wm-color").value,
+            },
+          }),
+        });
+        renderImgResults(res, `已为 ${res.items.length} 张图片添加水印`);
+        toast("批量水印完成");
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        imgSetBusy(btn, false);
+      }
+    });
+
+    // Stitch Controls
+    $("#btn-img-run-stitch")?.addEventListener("click", async (e) => {
+      const ids = imgSelectedIds(false);
+      if (ids.length < 2) return toast("拼图至少需要 2 张图片");
+      const btn = e.currentTarget;
+      imgSetBusy(btn, true, "拼接中...");
+      try {
+        const res = await api("/api/imgstudio/process", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "stitch",
+            ids,
+            options: {
+              layout: $("#img-st-layout").value,
+              cols: parseInt($("#img-st-cols").value || "3", 10),
+              gap: parseInt($("#img-st-gap").value || "12", 10),
+              radius_pct: parseFloat($("#img-st-rad").value || "0"),
+              bg_color: $("#img-st-bg").value,
+              max_width: parseInt($("#img-st-maxw").value || "1440", 10),
+            },
+          }),
+        });
+        renderImgResults(res, "拼图生成完成");
+        toast("拼图生成成功");
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        imgSetBusy(btn, false);
+      }
+    });
+
+    // Nine-Grid Split Controls
+    $("#btn-img-run-grid")?.addEventListener("click", async (e) => {
+      const item = imgActiveItem();
+      if (!item || item.is_video) return toast("请先选中一张图片");
+      const tpl = ($("#img-grid-tpl").value || "3x3").split("x");
+      const btn = e.currentTarget;
+      imgSetBusy(btn, true, "切图中...");
+      try {
+        const res = await api("/api/imgstudio/process", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "nine_grid",
+            ids: [item.id],
+            options: {
+              rows: parseInt(tpl[0], 10) || 3,
+              cols: parseInt(tpl[1], 10) || 3,
+              square: $("#img-grid-sq").checked,
+            },
+          }),
+        });
+        renderImgResults(res, `切图完成，共 ${res.items.length} 张格子图`);
+        toast("切图完成");
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        imgSetBusy(btn, false);
+      }
+    });
+
+    // Inspect & EXIF Strip
+    $("#btn-img-run-inspect")?.addEventListener("click", imgRunInspect);
+    $("#btn-img-strip-exif")?.addEventListener("click", async (e) => {
+      const ids = imgSelectedIds(false);
+      if (!ids.length) return toast("请先上传图片");
+      const btn = e.currentTarget;
+      imgSetBusy(btn, true, "清除中...");
+      try {
+        const res = await api("/api/imgstudio/process", {
+          method: "POST",
+          body: JSON.stringify({ action: "strip_exif", ids, options: {} }),
+        });
+        renderImgResults(res, `已批量抹除 ${res.items.length} 张图片的 EXIF / GPS 元数据`);
+        toast("EXIF 隐私信息已抹除");
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        imgSetBusy(btn, false);
+      }
+    });
+
+    // Results Bar Actions
+    $("#btn-img-save-all-nas")?.addEventListener("click", (e) => {
+      const ids = imgState.results.map((x) => x.id);
+      if (!ids.length) return;
+      imgSaveToNas(ids, e.currentTarget);
+    });
+    $("#btn-img-zip-dl")?.addEventListener("click", async (e) => {
+      if (imgState.lastZip) return;
+      e.preventDefault();
+      const ids = imgState.results.map((x) => x.id);
+      if (!ids.length) return;
+      try {
+        const res = await api("/api/imgstudio/process", {
+          method: "POST",
+          body: JSON.stringify({ action: "zip", ids, options: {} }),
+        });
+        if (res.zip?.download_url) {
+          imgState.lastZip = res.zip;
+          location.href = res.zip.download_url;
+        }
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+    $("#btn-img-clear-res")?.addEventListener("click", () => renderImgResults({ items: [] }));
+  }
+
+  // ================= Short Drama Theater (短剧剧场) =================
+  const dramaState = {
+    inited: false,
+    view: "discover", // discover | favorites | history | search
+    source: "hongguo",
+    category: "hot-drama",
+    genre: "",
+    page: 1,
+    hasMore: false,
+    items: [],
+    favorites: [],
+    history: [],
+    series: null,
+    epIdx: -1,
+    epRangeStart: 0,
+    hls: null,
+    playSeq: 0,
+    lastSaveTs: 0,
+    commentsLoadedVid: "",
+  };
+
+  function destroyDramaHls() {
+    if (dramaState.hls) {
+      try { dramaState.hls.destroy(); } catch {}
+      dramaState.hls = null;
+    }
+  }
+
+  function stopDramaPlayer() {
+    ++dramaState.playSeq;
+    saveDramaProgressNow();
+    $("#drama-player-view")?.classList.add("hidden");
+    $("#drama-lobby-view")?.classList.remove("hidden");
+    destroyDramaHls();
+    const v = $("#drama-video");
+    if (v) {
+      v.onloadedmetadata = v.oncanplay = v.onerror = null;
+      try { v.pause(); v.removeAttribute("src"); v.load(); } catch {}
+    }
+  }
+
+  function isDramaFav(sid) {
+    return dramaState.favorites.some((f) => String(f.id) === String(sid));
+  }
+
+  function syncDramaFavBtn() {
+    const btn = $("#btn-drama-fav");
+    if (!btn || !dramaState.series) return;
+    const on = isDramaFav(dramaState.series.series_id);
+    btn.textContent = on ? "❤️ 已追剧" : "🤍 追剧";
+    btn.classList.toggle("primary", on);
+  }
+
+  async function refreshDramaLibrary() {
+    try {
+      const d = await api("/api/drama/library");
+      dramaState.favorites = d.favorites || [];
+      dramaState.history = d.history || [];
+      syncDramaFavBtn();
+    } catch {}
+  }
+
+  function saveDramaProgressNow() {
+    const s = dramaState.series;
+    const v = $("#drama-video");
+    if (!v?.currentSrc || !v.readyState || !s || dramaState.epIdx < 0 || !s.episodes?.[dramaState.epIdx]) return;
+    const ep = s.episodes[dramaState.epIdx];
+    const pos = v && Number.isFinite(v.currentTime) ? v.currentTime : 0;
+    const dur = v && Number.isFinite(v.duration) ? v.duration : (ep.duration || 0);
+    api("/api/drama/history", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "save",
+        id: s.series_id,
+        title: s.series_title,
+        cover: s.cover || "",
+        source: s.source || "hongguo",
+        source_label: s.source_label || "红果",
+        total_episodes: s.total || s.episodes.length,
+        ep_index: ep.vid_index || dramaState.epIdx + 1,
+        ep_title: ep.title || "",
+        vid: ep.vid || "",
+        position: pos,
+        duration: dur,
+      }),
+    }).then((r) => {
+      if (r?.history) dramaState.history = r.history;
+    }).catch(() => {});
+  }
+
+  function renderDramaCards(list, mode = "discover") {
+    const grid = $("#drama-grid");
+    if (!grid) return;
+    if (!list || !list.length) {
+      const msg = mode === "favorites"
+        ? "暂无追剧收藏 · 打开任意短剧点击右上角「🤍 追剧」即可收藏"
+        : mode === "history"
+          ? "暂无观看记录 · 开始刷一部短剧吧"
+          : "暂未加载到剧集 · 可点击「↻ 刷新」或切换其它片源";
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">${msg}</div>`;
+      return;
+    }
+    grid.innerHTML = "";
+    list.forEach((it, idx) => {
+      const card = document.createElement("div");
+      card.className = "drama-card";
+      const rankNum = it.rank || (dramaState.view === "discover" && dramaState.source === "hongguo" && dramaState.category.startsWith("hot-") && idx < 10 ? idx + 1 : 0);
+      const epText = mode === "history"
+        ? `看到第 ${it.ep_index || 1} 集${it.position > 5 ? ` · ${fmtTime(it.position)}` : ""}`
+        : (it.episode_label || (it.total_episodes ? `全 ${it.total_episodes} 集` : ""));
+      const subText = mode === "history"
+        ? (it.total_episodes ? `共 ${it.total_episodes} 集` : (it.source_label || ""))
+        : ((it.tags && it.tags.length) ? it.tags.join(" · ") : (it.heat || it.intro || it.source_label || ""));
+      card.innerHTML = `
+        <div class="drama-poster-wrap">
+          ${it.cover ? `<img src="${escapeHtml(it.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" />` : `<div class="drama-poster-fallback">🎬</div>`}
+          ${rankNum ? `<span class="drama-badge-rank">#${rankNum}</span>` : ""}
+          <span class="drama-badge-src">${escapeHtml(it.source_label || it.source || "短剧")}</span>
+          ${epText ? `<div class="drama-badge-ep"><span>${escapeHtml(epText)}</span></div>` : ""}
+        </div>
+        <div class="drama-card-body">
+          <div class="drama-card-title">${escapeHtml(it.title)}</div>
+          <div class="drama-card-sub">${escapeHtml(subText)}</div>
+        </div>
+      `;
+      card.addEventListener("click", () => {
+        const startEp = mode === "history" ? Math.max(0, (Number(it.ep_index) || 1) - 1) : 0;
+        const resumeSec = mode === "history" ? (Number(it.position) || 0) : 0;
+        openDramaSeries(it.id, { fallbackCard: it, startEp, resumeSec });
+      });
+      grid.appendChild(card);
+    });
+  }
+
+  function renderDramaGenres(genres = []) {
+    const bar = $("#drama-genre-bar");
+    if (!bar) return;
+    if (!genres || !genres.length) {
+      bar.classList.add("hidden");
+      bar.innerHTML = "";
+      return;
+    }
+    bar.classList.remove("hidden");
+    const allChip = `<button type="button" class="drama-sub-chip ${!dramaState.genre ? "active" : ""}" data-dgenre="">全部题材</button>`;
+    const itemsHtml = genres.slice(0, 36).map((g) => `
+      <button type="button" class="drama-sub-chip ${dramaState.genre === g.slug ? "active" : ""}" data-dgenre="${escapeHtml(g.slug)}">${escapeHtml(g.label)}</button>
+    `).join("");
+    bar.innerHTML = allChip + itemsHtml;
+    bar.querySelectorAll("[data-dgenre]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        dramaState.genre = btn.dataset.dgenre || "";
+        dramaState.page = 1;
+        loadDramaBrowse(false);
+      });
+    });
+  }
+
+  async function loadDramaBrowse(append = false, refresh = false) {
+    const grid = $("#drama-grid");
+    const meta = $("#drama-result-meta");
+    const moreWrap = $("#drama-more-wrap");
+    $("#drama-hg-cats")?.classList.toggle("hidden", dramaState.source !== "hongguo");
+    if (!append && grid) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">正在拉取片单...</div>`;
+    }
+    if (meta) meta.textContent = "加载中...";
+    try {
+      const qs = new URLSearchParams({
+        source: dramaState.source,
+        category: dramaState.category,
+        genre: dramaState.genre,
+        page: String(dramaState.page),
+        refresh: refresh ? "1" : "0",
+      });
+      const d = await api(`/api/drama/browse?${qs.toString()}`);
+      const list = d.items || [];
+      dramaState.items = append ? dramaState.items.concat(list) : list;
+      dramaState.hasMore = !!d.has_more;
+      if (!append) renderDramaGenres(d.genres || []);
+      renderDramaCards(dramaState.items, "discover");
+      if (meta) meta.textContent = `已加载 ${dramaState.items.length} 部短剧 · 当前页 ${dramaState.page}`;
+      moreWrap?.classList.toggle("hidden", !dramaState.hasMore);
+    } catch (err) {
+      if (meta) meta.textContent = `加载失败：${err.message}`;
+      if (!append && grid) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">${escapeHtml(err.message || "加载失败")}<br/><span style="font-size:12px;opacity:.7;">可点击「↻ 刷新」或切换其他片源</span></div>`;
+      }
+      moreWrap?.classList.add("hidden");
+    }
+  }
+
+  async function runDramaSearch(q) {
+    const kw = (q || "").trim();
+    if (!kw) return;
+    dramaState.view = "search";
+    $$("#drama-view-tabs .drama-tab").forEach((b) => b.classList.remove("active"));
+    $("#drama-discover-controls")?.classList.add("hidden");
+    $("#btn-drama-clear-hist")?.classList.add("hidden");
+    $("#drama-more-wrap")?.classList.add("hidden");
+    const src = $("#drama-search-source")?.value || "all";
+    const grid = $("#drama-grid");
+    const meta = $("#drama-result-meta");
+    if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">正在全源检索「${escapeHtml(kw)}」...</div>`;
+    if (meta) meta.textContent = `正在检索「${kw}」...`;
+    try {
+      const d = await api(`/api/drama/search?q=${encodeURIComponent(kw)}&source=${encodeURIComponent(src)}`);
+      const rows = d.results || [];
+      dramaState.items = rows;
+      renderDramaCards(rows, "search");
+      if (meta) meta.textContent = `搜索「${kw}」找到 ${rows.length} 部短剧`;
+      if (d.resolved_id && rows.length === 1) {
+        openDramaSeries(d.resolved_id, { fallbackCard: rows[0] });
+      }
+    } catch (err) {
+      if (meta) meta.textContent = `搜索失败：${err.message}`;
+      if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">${escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  function setDramaView(view) {
+    dramaState.view = view;
+    $$("#drama-view-tabs .drama-tab").forEach((b) => b.classList.toggle("active", b.dataset.dview === view));
+    $("#drama-discover-controls")?.classList.toggle("hidden", view !== "discover");
+    $("#btn-drama-clear-hist")?.classList.toggle("hidden", view !== "history");
+    $("#drama-more-wrap")?.classList.add("hidden");
+    const meta = $("#drama-result-meta");
+    if (view === "discover") {
+      dramaState.page = 1;
+      loadDramaBrowse(false);
+    } else if (view === "favorites") {
+      refreshDramaLibrary().then(() => {
+        if (meta) meta.textContent = `共收藏 ${dramaState.favorites.length} 部追剧`;
+        renderDramaCards(dramaState.favorites, "favorites");
+      });
+    } else if (view === "history") {
+      refreshDramaLibrary().then(() => {
+        if (meta) meta.textContent = `最近观看 ${dramaState.history.length} 部短剧（点击续播）`;
+        renderDramaCards(dramaState.history, "history");
+      });
+    }
+  }
+
+  function renderDramaEpisodes() {
+    const s = dramaState.series;
+    const rangesBox = $("#dp-ep-ranges");
+    const grid = $("#dp-ep-grid");
+    if (!s || !grid || !rangesBox) return;
+    const eps = s.episodes || [];
+    if ($("#dp-ep-total")) $("#dp-ep-total").textContent = String(eps.length);
+    const chunk = 30;
+    const totalChunks = Math.max(1, Math.ceil(eps.length / chunk));
+    if (dramaState.epRangeStart >= eps.length) dramaState.epRangeStart = 0;
+
+    if (totalChunks > 1) {
+      rangesBox.innerHTML = Array.from({ length: totalChunks }, (_, ci) => {
+        const a = ci * chunk;
+        const b = Math.min(eps.length, a + chunk);
+        return `<button type="button" class="drama-range-btn ${dramaState.epRangeStart === a ? "active" : ""}" data-rstart="${a}">${a + 1}-${b}</button>`;
+      }).join("");
+      rangesBox.querySelectorAll("[data-rstart]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          dramaState.epRangeStart = Number(btn.dataset.rstart || 0);
+          renderDramaEpisodes();
+        });
+      });
+    } else {
+      rangesBox.innerHTML = "";
+    }
+
+    const slice = eps.slice(dramaState.epRangeStart, dramaState.epRangeStart + chunk);
+    grid.innerHTML = "";
+    slice.forEach((ep, offset) => {
+      const idx = dramaState.epRangeStart + offset;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `drama-ep-btn ${idx === dramaState.epIdx ? "active" : ""} ${ep.locked ? "locked" : ""}`;
+      btn.textContent = String(ep.vid_index || idx + 1);
+      btn.title = ep.title || `第 ${idx + 1} 集`;
+      btn.addEventListener("click", () => playDramaEpisode(idx, 0));
+      grid.appendChild(btn);
+    });
+  }
+
+  async function loadDramaComments() {
+    const box = $("#dp-comments-list");
+    const s = dramaState.series;
+    if (!box || !s || dramaState.epIdx < 0) return;
+    const ep = s.episodes[dramaState.epIdx];
+    if (!ep) return;
+    box.innerHTML = `<div class="muted-text" style="font-size:12px;">加载评论中...</div>`;
+    try {
+      const d = await api(`/api/drama/comments?sid=${encodeURIComponent(s.series_id)}&vid=${encodeURIComponent(ep.vid)}`);
+      dramaState.commentsLoadedVid = ep.vid;
+      const items = d.items || [];
+      if (!items.length) {
+        box.innerHTML = `<div class="muted-text" style="font-size:12px;">${escapeHtml(d.notice || "暂无公开剧评")}</div>`;
+        return;
+      }
+      box.innerHTML = items.map((c) => `<div class="drama-comment-item">${escapeHtml(c.content)}</div>`).join("");
+    } catch (err) {
+      box.innerHTML = `<div class="muted-text" style="font-size:12px;">评论加载失败：${escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  async function playDramaEpisode(idx, resumeSec = 0, fresh = false) {
+    const s = dramaState.series;
+    if (!s || !s.episodes?.length) return;
+    const safeIdx = Math.max(0, Math.min(s.episodes.length - 1, idx));
+    const ep = s.episodes[safeIdx];
+    if (!ep) return;
+    const seq = ++dramaState.playSeq;
+    dramaState.epIdx = safeIdx;
+    dramaState.epRangeStart = Math.floor(safeIdx / 30) * 30;
+    renderDramaEpisodes();
+
+    if ($("#dp-ep-badge")) $("#dp-ep-badge").textContent = `第 ${ep.vid_index || safeIdx + 1} / ${s.episodes.length} 集`;
+    const loadEl = $("#dp-loading");
+    const loadTxt = $("#dp-loading-text");
+    if (loadEl) loadEl.classList.remove("hidden");
+    if (loadTxt) loadTxt.textContent = `正在解析并缓冲第 ${ep.vid_index || safeIdx + 1} 集...`;
+
+    destroyDramaHls();
+    const video = $("#drama-video");
+    if (!video) return;
+    video.onloadedmetadata = video.oncanplay = video.onerror = null;
+    const quality = $("#dp-quality")?.value || "auto";
+    const speed = Number($("#dp-speed")?.value || 1);
+
+    const onReady = () => {
+      if (seq !== dramaState.playSeq) return;
+      if (loadEl) loadEl.classList.add("hidden");
+      video.playbackRate = speed;
+      if (resumeSec > 3 && (!video.duration || resumeSec < video.duration - 6)) {
+        try { video.currentTime = resumeSec; } catch {}
+      }
+      video.play().catch(() => {});
+      saveDramaProgressNow();
+      // Auto-prefetch next episode for instant 0ms switching!
+      const nextEp = s.episodes[safeIdx + 1];
+      if (nextEp && !s.series_id.startsWith("cms:")) {
+        api(`/api/drama/prefetch?sid=${encodeURIComponent(s.series_id)}&vid=${encodeURIComponent(nextEp.vid)}&quality=${encodeURIComponent(quality)}`).catch(() => {});
+      }
+    };
+
+    try {
+      let mediaUrl = "";
+      let isHls = false;
+      let metaText = s.source_label || s.source || "短剧";
+
+      if (s.series_id.startsWith("cms:") && ep.play_url) {
+        mediaUrl = ep.play_url;
+        isHls = mediaUrl.toLowerCase().includes(".m3u8");
+        metaText = `${s.source_label || "公开源"}${ep.line ? ` · ${ep.line}` : ""}`;
+      } else {
+        const pi = await api(`/api/drama/playinfo?sid=${encodeURIComponent(s.series_id)}&vid=${encodeURIComponent(ep.vid)}&quality=${encodeURIComponent(quality)}&fresh=${fresh ? "1" : "0"}`);
+        if (seq !== dramaState.playSeq) return;
+        const resLabel = pi.height ? `${Math.min(pi.width || pi.height, pi.height)}p` : (pi.quality || "");
+        metaText = [s.source_label || "红果", resLabel, pi.codec ? pi.codec.toUpperCase() : "", pi.encrypted ? "已解密" : ""].filter(Boolean).join(" · ");
+        if (pi.compatibility) {
+          mediaUrl = `/api/drama/compat?sid=${encodeURIComponent(s.series_id)}&vid=${encodeURIComponent(ep.vid)}&quality=${encodeURIComponent(quality)}`;
+          isHls = true;
+          metaText = "红果 · H.264 兼容播放";
+        } else if (pi.is_hls && pi.direct_url) {
+          isHls = true;
+          const params = new URLSearchParams({ url: pi.direct_url });
+          if (pi.referer) params.set("referer", pi.referer);
+          if (pi.user_agent) params.set("ua", pi.user_agent);
+          mediaUrl = "/api/sources/stream?" + params;
+        } else {
+          mediaUrl = `/api/drama/stream?sid=${encodeURIComponent(s.series_id)}&vid=${encodeURIComponent(ep.vid)}&quality=${encodeURIComponent(quality)}`;
+        }
+      }
+
+      if ($("#dp-meta-badge")) $("#dp-meta-badge").textContent = metaText;
+      if (loadTxt && !isHls && !s.series_id.startsWith("cms:")) {
+        loadTxt.textContent = `正在解密传输第 ${ep.vid_index || safeIdx + 1} 集...`;
+      }
+
+      if (isHls) {
+        const proxied = mediaUrl.startsWith("/api/") ? mediaUrl : `/api/sources/stream?url=${encodeURIComponent(mediaUrl)}`;
+        if (window.Hls && window.Hls.isSupported()) {
+          const hls = new window.Hls({ maxBufferLength: 30, enableWorker: true });
+          dramaState.hls = hls;
+          hls.loadSource(proxied);
+          hls.attachMedia(video);
+          hls.on(window.Hls.Events.MANIFEST_PARSED, onReady);
+          hls.on(window.Hls.Events.ERROR, (_, errData) => {
+            if (errData?.fatal) {
+              if (loadEl) loadEl.classList.add("hidden");
+              toast("当前 HLS 片源加载失败，可点击重试或换源");
+            }
+          });
+        } else {
+          video.src = proxied;
+          video.onloadedmetadata = onReady;
+        }
+      } else {
+        video.onloadedmetadata = onReady;
+        video.oncanplay = () => { if (seq === dramaState.playSeq && loadEl) loadEl.classList.add("hidden"); };
+        video.onerror = () => {
+          if (seq !== dramaState.playSeq) return;
+          if (loadEl) loadEl.classList.add("hidden");
+          toast("该集起播失败（可能为不兼容码流），可尝试切换 720p 或点击重试");
+        };
+        video.src = mediaUrl;
+        video.load();
+      }
+
+      if (!$("#dp-panel-info")?.classList.contains("hidden")) {
+        loadDramaComments();
+      }
+    } catch (err) {
+      if (seq !== dramaState.playSeq) return;
+      if (loadEl) loadEl.classList.add("hidden");
+      toast(err.message || "解析片源失败");
+    }
+  }
+
+  async function openDramaSeries(seriesId, opts = {}) {
+    const lobby = $("#drama-lobby-view");
+    const player = $("#drama-player-view");
+    const loadEl = $("#dp-loading");
+    const loadTxt = $("#dp-loading-text");
+    lobby?.classList.add("hidden");
+    player?.classList.remove("hidden");
+    if (loadEl) loadEl.classList.remove("hidden");
+    if (loadTxt) loadTxt.textContent = "正在加载完整剧集目录...";
+    if ($("#dp-title")) $("#dp-title").textContent = opts.fallbackCard?.title || "加载中...";
+
+    const seq = ++dramaState.playSeq;
+    try {
+      const s = await api(`/api/drama/series?id=${encodeURIComponent(seriesId)}`);
+      if (seq !== dramaState.playSeq) return;
+      if (!s.cover && opts.fallbackCard?.cover) s.cover = opts.fallbackCard.cover;
+      if (!s.intro && opts.fallbackCard?.intro) s.intro = opts.fallbackCard.intro;
+      dramaState.series = s;
+      if ($("#dp-title")) $("#dp-title").textContent = s.series_title || seriesId;
+      if ($("#dp-ambient")) $("#dp-ambient").style.backgroundImage = s.cover ? `url("${s.cover.replace(/"/g, "")}")` : "none";
+      if ($("#dp-info-cover")) $("#dp-info-cover").src = s.cover || "";
+      if ($("#dp-info-title")) $("#dp-info-title").textContent = s.series_title || "";
+      if ($("#dp-info-sub")) $("#dp-info-sub").textContent = `${s.source_label || s.source} · 共 ${s.total || s.episodes?.length || 0} 集${s.author ? ` · ${s.author}` : ""}`;
+      if ($("#dp-intro")) $("#dp-intro").textContent = s.intro || "暂无简介";
+      $("#btn-drama-dl")?.classList.toggle("hidden", String(s.series_id).startsWith("cms:"));
+      syncDramaFavBtn();
+
+      let startEp = Number(opts.startEp || 0);
+      let resumeSec = Number(opts.resumeSec || 0);
+      if (startEp === 0 && resumeSec === 0) {
+        const hist = dramaState.history.find((h) => String(h.id) === String(s.series_id));
+        if (hist) {
+          startEp = Math.max(0, (Number(hist.ep_index) || 1) - 1);
+          resumeSec = Number(hist.position) || 0;
+        }
+      }
+      await playDramaEpisode(startEp, resumeSec);
+    } catch (err) {
+      if (seq !== dramaState.playSeq) return;
+      if (loadEl) loadEl.classList.add("hidden");
+      toast(err.message || "获取剧集失败");
+      player?.classList.add("hidden");
+      lobby?.classList.remove("hidden");
+    }
+  }
+
+  async function initDramaPage() {
+    if (!dramaState.inited) {
+      dramaState.inited = true;
+
+      $("#drama-search-form")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        runDramaSearch($("#drama-search-input")?.value || "");
+      });
+
+      $$("#drama-view-tabs .drama-tab").forEach((btn) => {
+        btn.addEventListener("click", () => setDramaView(btn.dataset.dview || "discover"));
+      });
+
+      $$("#drama-source-tabs .drama-chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          dramaState.source = btn.dataset.dsrc || "hongguo";
+          dramaState.genre = "";
+          dramaState.page = 1;
+          $$("#drama-source-tabs .drama-chip").forEach((b) => b.classList.toggle("active", b === btn));
+          loadDramaBrowse(false);
+        });
+      });
+
+      $$("#drama-hg-cats .drama-sub-chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          dramaState.category = btn.dataset.dcat || "hot-drama";
+          dramaState.genre = "";
+          dramaState.page = 1;
+          $$("#drama-hg-cats .drama-sub-chip").forEach((b) => b.classList.toggle("active", b === btn));
+          loadDramaBrowse(false);
+        });
+      });
+
+      $("#btn-drama-refresh")?.addEventListener("click", () => {
+        if (dramaState.view === "discover") {
+          dramaState.page = 1;
+          loadDramaBrowse(false, true);
+        } else if (dramaState.view === "search") {
+          runDramaSearch($("#drama-search-input")?.value || "");
+        } else {
+          setDramaView(dramaState.view);
+        }
+      });
+
+      $("#btn-drama-more")?.addEventListener("click", () => {
+        dramaState.page += 1;
+        loadDramaBrowse(true);
+      });
+
+      $("#btn-drama-clear-hist")?.addEventListener("click", async () => {
+        if (!confirm("确定清空所有短剧观看记录吗？")) return;
+        await api("/api/drama/history", { method: "POST", body: JSON.stringify({ action: "clear" }) });
+        dramaState.history = [];
+        renderDramaCards([], "history");
+        toast("已清空观看记录");
+      });
+
+      $("#btn-drama-back")?.addEventListener("click", () => {
+        stopDramaPlayer();
+        $("#drama-player-view")?.classList.add("hidden");
+        $("#drama-lobby-view")?.classList.remove("hidden");
+        if (dramaState.view === "history" || dramaState.view === "favorites") {
+          setDramaView(dramaState.view);
+        }
+      });
+
+      $("#btn-drama-fav")?.addEventListener("click", async () => {
+        const s = dramaState.series;
+        if (!s) return;
+        try {
+          const r = await api("/api/drama/favorite", {
+            method: "POST",
+            body: JSON.stringify({
+              id: s.series_id,
+              title: s.series_title,
+              cover: s.cover || "",
+              source: s.source || "hongguo",
+              source_label: s.source_label || "红果",
+              total_episodes: s.total || s.episodes?.length || 0,
+            }),
+          });
+          dramaState.favorites = r.favorites || [];
+          syncDramaFavBtn();
+          toast(r.favorited ? "❤️ 已加入追剧收藏" : "已取消追剧收藏");
+        } catch (err) { toast(err.message); }
+      });
+
+      $("#btn-drama-dl")?.addEventListener("click", async (e) => {
+        const s = dramaState.series;
+        const ep = s?.episodes?.[dramaState.epIdx];
+        if (!s || !ep) return;
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        btn.textContent = "保存中...";
+        try {
+          const r = await api("/api/drama/download", {
+            method: "POST",
+            body: JSON.stringify({
+              sid: s.series_id,
+              vid: ep.vid,
+              title: s.series_title,
+              ep_index: ep.vid_index || dramaState.epIdx + 1,
+              quality: $("#dp-quality")?.value || "auto",
+            }),
+          });
+          toast(`已保存到 NAS：${r.path}`);
+        } catch (err) {
+          toast(`保存失败：${err.message}`);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "⬇ 存 NAS";
+        }
+      });
+
+      $("#btn-dp-prev")?.addEventListener("click", () => {
+        if (dramaState.epIdx > 0) playDramaEpisode(dramaState.epIdx - 1, 0);
+        else toast("已经是第 1 集了");
+      });
+
+      $("#btn-dp-next")?.addEventListener("click", () => {
+        const tot = dramaState.series?.episodes?.length || 0;
+        if (dramaState.epIdx + 1 < tot) playDramaEpisode(dramaState.epIdx + 1, 0);
+        else toast("已经是最后一集了");
+      });
+
+      $("#dp-speed")?.addEventListener("change", (e) => {
+        const v = $("#drama-video");
+        if (v) v.playbackRate = Number(e.target.value || 1);
+      });
+
+      $("#dp-quality")?.addEventListener("change", () => {
+        const v = $("#drama-video");
+        const cur = v && Number.isFinite(v.currentTime) ? v.currentTime : 0;
+        if (dramaState.epIdx >= 0) playDramaEpisode(dramaState.epIdx, cur, true);
+      });
+
+      $("#btn-dp-reload")?.addEventListener("click", () => {
+        const v = $("#drama-video");
+        const cur = v && Number.isFinite(v.currentTime) ? v.currentTime : 0;
+        if (dramaState.epIdx >= 0) playDramaEpisode(dramaState.epIdx, cur, true);
+      });
+
+      $$("#dp-side-tabs .drama-side-tab").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const tab = btn.dataset.dside;
+          $$("#dp-side-tabs .drama-side-tab").forEach((b) => b.classList.toggle("active", b === btn));
+          $("#dp-panel-episodes")?.classList.toggle("hidden", tab !== "episodes");
+          $("#dp-panel-info")?.classList.toggle("hidden", tab !== "info");
+          if (tab === "info") loadDramaComments();
+        });
+      });
+
+      $("#btn-dp-load-comments")?.addEventListener("click", loadDramaComments);
+
+      const vidEl = $("#drama-video");
+      vidEl?.addEventListener("ended", () => {
+        if ($("#dp-autonext")?.checked) {
+          const tot = dramaState.series?.episodes?.length || 0;
+          if (dramaState.epIdx + 1 < tot) {
+            playDramaEpisode(dramaState.epIdx + 1, 0);
+          } else {
+            toast("🎉 本剧已全部播完");
+          }
+        }
+      });
+      vidEl?.addEventListener("timeupdate", () => {
+        const now = Date.now();
+        if (now - dramaState.lastSaveTs > 9000) {
+          dramaState.lastSaveTs = now;
+          saveDramaProgressNow();
+        }
+      });
+      vidEl?.addEventListener("pause", () => saveDramaProgressNow());
+
+      // Keyboard shortcuts when drama player is active
+      document.addEventListener("keydown", (e) => {
+        if (state.activePage !== "anime" || mediaHubMode !== "drama" || $("#drama-player-view")?.classList.contains("hidden")) return;
+        const tag = (e.target?.tagName || "").toLowerCase();
+        if (tag === "input" || tag === "textarea" || tag === "select") return;
+        const v = $("#drama-video");
+        if (e.key === "ArrowDown" || e.key === "PageDown") {
+          e.preventDefault();
+          $("#btn-dp-next")?.click();
+        } else if (e.key === "ArrowUp" || e.key === "PageUp") {
+          e.preventDefault();
+          $("#btn-dp-prev")?.click();
+        } else if (e.key === " " && v) {
+          e.preventDefault();
+          if (v.paused) v.play().catch(() => {}); else v.pause();
+        } else if (e.key === "ArrowRight" && v) {
+          e.preventDefault();
+          v.currentTime = Math.min(v.duration || v.currentTime + 5, v.currentTime + 5);
+        } else if (e.key === "ArrowLeft" && v) {
+          e.preventDefault();
+          v.currentTime = Math.max(0, v.currentTime - 5);
+        }
+      });
+    }
+
+    // Check status pill & refresh library
+    api("/api/drama/status").then((st) => {
+      const pill = $("#drama-status-pill");
+      if (!pill) return;
+      pill.textContent = st.service_up ? "● 红果·西饭·河马 + 6大公开源在线" : "⚠ 原生源离线（可用6大公开源）";
+    }).catch(() => {});
+
+    await refreshDramaLibrary();
+    if (!dramaState.items.length && dramaState.view === "discover") {
+      loadDramaBrowse(false);
+    }
+  }
+
+  // ================= Multi-Source Media Hub (影视中心多源库) =================
+  const srcHub = {
+    inited: false,
+    sources: [],
+    activeSource: "ikanbot",
+    catalogSeq: 0,
+    activeCategory: "",
+    searchQuery: "",
+    page: 1,
+    hasMore: false,
+    items: [],
+    detail: null,
+    epIdx: -1,
+    epRangeStart: 0,
+    variants: [],
+    varIdx: 0,
+    hls: null,
+    playSeq: 0,
+  };
+
+  const SRC_PROXY_COVER_IDS = new Set([
+    "hanime1", "missav", "huangguoai", "huangguo-video",
+    "jinguoduanju", "huangju", "dsd", "yeguo", "heitao", "beabox", "sorani",
+  ]);
+
+  function destroySourcesHls() {
+    if (srcHub.hls) {
+      try { srcHub.hls.destroy(); } catch {}
+      srcHub.hls = null;
+    }
+  }
+
+  function stopSourcesPlayer() {
+    ++srcHub.playSeq;
+    $("#src-player-view")?.classList.add("hidden");
+    $("#src-lobby-view")?.classList.remove("hidden");
+    destroySourcesHls();
+    const v = $("#src-video");
+    if (v) {
+      try { v.pause(); v.removeAttribute("src"); v.load(); } catch {}
+    }
+  }
+
+  function srcCoverUrl(rawUrl, srcId) {
+    if (!rawUrl) return "";
+    if (SRC_PROXY_COVER_IDS.has(srcId)) {
+      return `/api/sources/img?url=${encodeURIComponent(rawUrl)}`;
+    }
+    return rawUrl;
+  }
+
+  function renderSourcePills() {
+    const box = $("#src-source-pills");
+    if (!box) return;
+    box.innerHTML = "";
+    srcHub.sources.forEach((s) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `drama-chip ${s.adult ? "src-ext-chip" : ""} ${srcHub.activeSource === s.id ? "active" : ""}`;
+      btn.textContent = s.name;
+      btn.title = s.adult ? `${s.name}（扩展/限制级源）` : s.name;
+      btn.addEventListener("click", () => {
+        ++srcHub.catalogSeq;
+        srcHub.activeSource = s.id;
+        srcHub.activeCategory = "";
+        srcHub.searchQuery = "";
+        srcHub.page = 1;
+        if ($("#src-search-input")) $("#src-search-input").value = "";
+        $("#btn-src-clear-search")?.classList.add("hidden");
+        renderSourcePills();
+        loadSourceCategoriesAndCatalog();
+      });
+      box.appendChild(btn);
+    });
+  }
+
+  function renderSourceCards(list) {
+    const grid = $("#src-grid");
+    if (!grid) return;
+    if (!list || !list.length) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">暂无内容 · 可切换分类/片源或点击「↻ 刷新」</div>`;
+      return;
+    }
+    grid.innerHTML = "";
+    list.forEach((it) => {
+      const card = document.createElement("div");
+      card.className = "drama-card";
+      const cov = srcCoverUrl(it.cover, it.source);
+      const sub = (it.tags && it.tags.length) ? it.tags.join(" · ") : (it.desc || it.source_name || "");
+      card.innerHTML = `
+        <div class="drama-poster-wrap">
+          ${cov ? `<img src="${escapeHtml(cov)}" alt="" loading="lazy" referrerpolicy="no-referrer" />` : `<div class="drama-poster-fallback">🎬</div>`}
+          <span class="drama-badge-src">${escapeHtml(it.source_name || it.source)}</span>
+          ${it.remark ? `<div class="drama-badge-ep"><span>${escapeHtml(it.remark)}</span></div>` : ""}
+        </div>
+        <div class="drama-card-body">
+          <div class="drama-card-title">${escapeHtml(it.title)}</div>
+          <div class="drama-card-sub">${escapeHtml(sub)}</div>
+        </div>
+      `;
+      const img = card.querySelector("img");
+      if (img && it.cover && !cov.startsWith("/api/sources/img")) {
+        img.onerror = () => {
+          img.onerror = null;
+          img.src = `/api/sources/img?url=${encodeURIComponent(it.cover)}`;
+        };
+      }
+      card.addEventListener("click", () => openSourceDetail(it.source, it.sourceId, it));
+      grid.appendChild(card);
+    });
+  }
+
+  async function loadSourcesList() {
+    try {
+      const d = await api("/api/sources/list");
+      srcHub.sources = d.sources || [];
+      const pill = $("#src-count-pill");
+      if (pill) {
+        pill.textContent = `${srcHub.sources.length} 个可选源`;
+
+      }
+      if (!srcHub.sources.some((s) => s.id === srcHub.activeSource) && srcHub.sources.length) {
+        srcHub.activeSource = srcHub.sources[0].id;
+      }
+      renderSourcePills();
+    } catch (err) {
+      toast(`加载多源列表失败：${err.message}`);
+    }
+  }
+
+  async function loadSourceCategoriesAndCatalog() {
+    const source = srcHub.activeSource;
+    const catBox = $("#src-cat-pills");
+    const grid = $("#src-grid");
+    const meta = $("#src-meta-text");
+    if (catBox) { catBox.innerHTML = ""; catBox.classList.add("hidden"); }
+    if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">正在拉取片源分类与列表...</div>`;
+    if (meta) meta.textContent = "加载中...";
+
+    let cats = [];
+    try {
+      const cd = await api(`/api/sources/categories?source=${encodeURIComponent(srcHub.activeSource)}`);
+      cats = cd.categories || [];
+    } catch {}
+
+    if (source !== srcHub.activeSource) return;
+    if (cats.length && catBox) {
+      if (!cats.some((c) => c.id === srcHub.activeCategory)) {
+        srcHub.activeCategory = cats[0].id;
+      }
+      catBox.classList.remove("hidden");
+      catBox.innerHTML = cats.slice(0, 48).map((c) => `
+        <button type="button" class="drama-sub-chip ${srcHub.activeCategory === c.id ? "active" : ""}" data-scat="${escapeHtml(c.id)}">${escapeHtml(c.name)}</button>
+      `).join("");
+      catBox.querySelectorAll("[data-scat]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          srcHub.activeCategory = btn.dataset.scat || "";
+          srcHub.page = 1;
+          srcHub.searchQuery = "";
+          $("#btn-src-clear-search")?.classList.add("hidden");
+          catBox.querySelectorAll("[data-scat]").forEach((b) => b.classList.toggle("active", b === btn));
+          loadSourceCatalog(false);
+        });
+      });
+    }
+    await loadSourceCatalog(false);
+  }
+
+  async function loadSourceCatalog(append = false) {
+    const grid = $("#src-grid");
+    const meta = $("#src-meta-text");
+    const moreWrap = $("#src-more-wrap");
+    const seq = ++srcHub.catalogSeq;
+    if (!append && grid) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">正在加载目录...</div>`;
+    }
+    try {
+      const endpoint = srcHub.searchQuery
+        ? `/api/sources/search?source=${encodeURIComponent(srcHub.activeSource)}&q=${encodeURIComponent(srcHub.searchQuery)}&page=${srcHub.page}`
+        : `/api/sources/catalog?source=${encodeURIComponent(srcHub.activeSource)}&category=${encodeURIComponent(srcHub.activeCategory)}&page=${srcHub.page}`;
+      const d = await api(endpoint);
+      if (seq !== srcHub.catalogSeq) return;
+      const rows = d.items || [];
+      srcHub.items = append ? srcHub.items.concat(rows) : rows;
+      srcHub.hasMore = !!d.has_more;
+      renderSourceCards(srcHub.items);
+      const sObj = srcHub.sources.find((s) => s.id === srcHub.activeSource);
+      if (meta) {
+        meta.textContent = srcHub.searchQuery
+          ? `${sObj?.name || srcHub.activeSource} · 搜索「${srcHub.searchQuery}」共 ${srcHub.items.length} 条`
+          : `${sObj?.name || srcHub.activeSource} · 已加载 ${srcHub.items.length} 部（第 ${srcHub.page} 页）`;
+      }
+      moreWrap?.classList.toggle("hidden", !srcHub.hasMore);
+    } catch (err) {
+      if (seq !== srcHub.catalogSeq) return;
+      if (meta) meta.textContent = `加载失败：${err.message}`;
+      if (!append && grid) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">${escapeHtml(err.message)}</div>`;
+      }
+      moreWrap?.classList.add("hidden");
+    }
+  }
+
+  function renderSourceEpisodes() {
+    const det = srcHub.detail;
+    const rangesBox = $("#sp-ep-ranges");
+    const grid = $("#sp-ep-grid");
+    if (!det || !grid || !rangesBox) return;
+    const chs = det.chapters || [];
+    const chunk = 40;
+    const totalChunks = Math.max(1, Math.ceil(chs.length / chunk));
+    if (srcHub.epRangeStart >= chs.length) srcHub.epRangeStart = 0;
+
+    if (totalChunks > 1) {
+      rangesBox.innerHTML = Array.from({ length: totalChunks }, (_, ci) => {
+        const a = ci * chunk;
+        const b = Math.min(chs.length, a + chunk);
+        return `<button type="button" class="drama-range-btn ${srcHub.epRangeStart === a ? "active" : ""}" data-sr="${a}">${a + 1}-${b}</button>`;
+      }).join("");
+      rangesBox.querySelectorAll("[data-sr]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          srcHub.epRangeStart = Number(btn.dataset.sr || 0);
+          renderSourceEpisodes();
+        });
+      });
+    } else {
+      rangesBox.innerHTML = "";
+    }
+
+    const slice = chs.slice(srcHub.epRangeStart, srcHub.epRangeStart + chunk);
+    grid.innerHTML = "";
+    slice.forEach((ch, off) => {
+      const idx = srcHub.epRangeStart + off;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `drama-ep-btn ${idx === srcHub.epIdx ? "active" : ""}`;
+      btn.textContent = ch.title || String(ch.currentEpisode || idx + 1);
+      btn.title = ch.title || `第 ${idx + 1} 集`;
+      btn.addEventListener("click", () => playSourceChapter(idx));
+      grid.appendChild(btn);
+    });
+  }
+
+  function renderSourceVariants() {
+    const bar = $("#sp-variants");
+    if (!bar) return;
+    if (!srcHub.variants || srcHub.variants.length <= 1) {
+      bar.classList.add("hidden");
+      bar.innerHTML = "";
+      return;
+    }
+    bar.classList.remove("hidden");
+    bar.innerHTML = `<span class="muted-text" style="font-size:12px;">线路/清晰度：</span>` + srcHub.variants.map((v, i) => `
+      <button type="button" class="drama-sub-chip ${i === srcHub.varIdx ? "active" : ""}" data-svar="${i}">${escapeHtml(v.label || `线路 ${i + 1}`)}</button>
+    `).join("");
+    bar.querySelectorAll("[data-svar]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const vi = Number(btn.dataset.svar || 0);
+        playSourceVariant(vi);
+      });
+    });
+  }
+
+  function playSourceVariant(vi) {
+    const vObj = srcHub.variants[vi];
+    const video = $("#src-video");
+    const loadEl = $("#sp-loading");
+    if (!vObj || !video) return;
+    video.onloadedmetadata = video.oncanplay = video.onerror = null;
+    srcHub.varIdx = vi;
+    renderSourceVariants();
+    destroySourcesHls();
+
+    const q = new URLSearchParams({ url: vObj.url });
+    if (vObj.referer) q.set("referer", vObj.referer);
+    if (vObj.userAgent) q.set("ua", vObj.userAgent);
+    if (srcHub.credentials?.cookie) q.set("cookie", srcHub.credentials.cookie);
+    const streamUrl = `/api/sources/stream?${q.toString()}`;
+    const isHls = vObj.format === "hls" || /\.m3u8(?:$|\?)/i.test(vObj.url);
+    const speed = Number($("#sp-speed")?.value || 1);
+    const seq = srcHub.playSeq;
+
+    if (loadEl) loadEl.classList.remove("hidden");
+    const onReady = () => {
+      if (seq !== srcHub.playSeq) return;
+      if (loadEl) loadEl.classList.add("hidden");
+      video.playbackRate = speed;
+      video.play().catch(() => {});
+    };
+
+    if (isHls && window.Hls && window.Hls.isSupported()) {
+      const hls = new window.Hls({ maxBufferLength: 30, enableWorker: true });
+      srcHub.hls = hls;
+      hls.loadSource(streamUrl);
+      hls.attachMedia(video);
+      hls.on(window.Hls.Events.MANIFEST_PARSED, onReady);
+      hls.on(window.Hls.Events.ERROR, (_, errData) => {
+        if (errData?.fatal) {
+          if (loadEl) loadEl.classList.add("hidden");
+          if (srcHub.varIdx + 1 < srcHub.variants.length) {
+            toast("当前线路失败，自动切换下一条线路...");
+            playSourceVariant(srcHub.varIdx + 1);
+          } else {
+            toast("播放流加载失败，可切换其他线路或片源");
+          }
+        }
+      });
+    } else {
+      video.onloadedmetadata = onReady;
+      video.oncanplay = () => { if (seq === srcHub.playSeq && loadEl) loadEl.classList.add("hidden"); };
+      video.onerror = () => {
+        if (seq !== srcHub.playSeq || srcHub.varIdx !== vi) return;
+        if (vi + 1 < srcHub.variants.length) return playSourceVariant(vi + 1);
+        if (loadEl) loadEl.classList.add("hidden");
+        toast("当前线路无法起播，请切换其他片源");
+      };
+      video.src = streamUrl;
+      video.load();
+    }
+  }
+
+  async function playSourceChapter(idx) {
+    const det = srcHub.detail;
+    if (!det || !det.chapters?.length) return;
+    const safeIdx = Math.max(0, Math.min(det.chapters.length - 1, idx));
+    const ch = det.chapters[safeIdx];
+    const seq = ++srcHub.playSeq;
+    srcHub.epIdx = safeIdx;
+    srcHub.epRangeStart = Math.floor(safeIdx / 40) * 40;
+    renderSourceEpisodes();
+
+    if ($("#sp-ep-badge")) $("#sp-ep-badge").textContent = ch.title || `第 ${safeIdx + 1} 集`;
+    const loadEl = $("#sp-loading");
+    const loadTxt = $("#sp-loading-text");
+    if (loadEl) loadEl.classList.remove("hidden");
+    if (loadTxt) loadTxt.textContent = `正在解析「${ch.title || `第 ${safeIdx + 1} 集`}」播放地址...`;
+
+    try {
+      const med = await api("/api/sources/resolve", {
+        method: "POST",
+        body: JSON.stringify({
+          source: det.source,
+          dramaId: det.drama?.id || `${det.source}:${det.drama?.sourceId || ""}`,
+          chapter: ch,
+          index: safeIdx,
+        }),
+      });
+      if (seq !== srcHub.playSeq) return;
+      srcHub.credentials = med.credentials || null;
+      srcHub.variants = med.variants || (med.url ? [{ url: med.url, format: med.format, referer: med.referer, userAgent: med.userAgent, label: "默认线路" }] : []);
+      if (!srcHub.variants.length) throw new Error("未解析到有效播放线路");
+      playSourceVariant(0);
+    } catch (err) {
+      if (seq !== srcHub.playSeq) return;
+      if (loadEl) loadEl.classList.add("hidden");
+      toast(`解析播放失败：${err.message}`);
+    }
+  }
+
+  async function openSourceDetail(srcId, sourceId, fallbackCard) {
+    $("#src-lobby-view")?.classList.add("hidden");
+    $("#src-player-view")?.classList.remove("hidden");
+    const loadEl = $("#sp-loading");
+    const loadTxt = $("#sp-loading-text");
+    if (loadEl) loadEl.classList.remove("hidden");
+    if (loadTxt) loadTxt.textContent = "正在拉取剧集详情与分集...";
+    if ($("#sp-title")) $("#sp-title").textContent = fallbackCard?.title || "加载中...";
+    if ($("#sp-src-badge")) $("#sp-src-badge").textContent = fallbackCard?.source_name || srcId;
+
+    const seq = ++srcHub.playSeq;
+    try {
+      const det = await api(`/api/sources/detail?source=${encodeURIComponent(srcId)}&id=${encodeURIComponent(sourceId)}`);
+      if (seq !== srcHub.playSeq) return;
+      srcHub.detail = det;
+      if ($("#sp-title")) $("#sp-title").textContent = det.drama?.title || fallbackCard?.title || sourceId;
+      if ($("#sp-src-badge")) $("#sp-src-badge").textContent = det.source_name || srcId;
+      if ($("#sp-desc")) $("#sp-desc").textContent = det.drama?.desc || fallbackCard?.desc || "";
+      if (!det.chapters?.length) throw new Error("该片暂无可播分集");
+      await playSourceChapter(0);
+    } catch (err) {
+      if (seq !== srcHub.playSeq) return;
+      if (loadEl) loadEl.classList.add("hidden");
+      toast(`加载详情失败：${err.message}`);
+      $("#src-player-view")?.classList.add("hidden");
+      $("#src-lobby-view")?.classList.remove("hidden");
+    }
+  }
+
+  async function initSourcesHub() {
+    if (!srcHub.inited) {
+      srcHub.inited = true;
+      $("#src-search-form")?.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const kw = ($("#src-search-input")?.value || "").trim();
+        if (!kw) return;
+        srcHub.searchQuery = kw;
+        srcHub.page = 1;
+        $("#btn-src-clear-search")?.classList.remove("hidden");
+        loadSourceCatalog(false);
+      });
+
+      $("#btn-src-clear-search")?.addEventListener("click", () => {
+        srcHub.searchQuery = "";
+        srcHub.page = 1;
+        if ($("#src-search-input")) $("#src-search-input").value = "";
+        $("#btn-src-clear-search")?.classList.add("hidden");
+        loadSourceCatalog(false);
+      });
+
+      $("#btn-src-refresh")?.addEventListener("click", () => {
+        srcHub.page = 1;
+        loadSourceCatalog(false);
+      });
+
+      $("#btn-src-more")?.addEventListener("click", () => {
+        srcHub.page += 1;
+        loadSourceCatalog(true);
+      });
+
+      $("#btn-src-back")?.addEventListener("click", () => {
+        stopSourcesPlayer();
+        $("#src-player-view")?.classList.add("hidden");
+        $("#src-lobby-view")?.classList.remove("hidden");
+      });
+
+      $("#btn-sp-prev")?.addEventListener("click", () => {
+        if (srcHub.epIdx > 0) playSourceChapter(srcHub.epIdx - 1);
+        else toast("已经是第 1 集了");
+      });
+
+      $("#btn-sp-next")?.addEventListener("click", () => {
+        const tot = srcHub.detail?.chapters?.length || 0;
+        if (srcHub.epIdx + 1 < tot) playSourceChapter(srcHub.epIdx + 1);
+        else toast("已经是最后一集了");
+      });
+
+      $("#sp-speed")?.addEventListener("change", (e) => {
+        const v = $("#src-video");
+        if (v) v.playbackRate = Number(e.target.value || 1);
+      });
+
+      $("#btn-sp-reload")?.addEventListener("click", () => {
+        if (srcHub.epIdx >= 0) playSourceChapter(srcHub.epIdx);
+      });
+
+      $("#src-video")?.addEventListener("ended", () => {
+        if ($("#sp-autonext")?.checked) {
+          const tot = srcHub.detail?.chapters?.length || 0;
+          if (srcHub.epIdx + 1 < tot) playSourceChapter(srcHub.epIdx + 1);
+        }
+      });
+    }
+
+    if (!srcHub.sources.length) {
+      await loadSourcesList();
+      await loadSourceCategoriesAndCatalog();
+    }
   }
 
   (async () => {

@@ -8,10 +8,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="NovaNAS" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="/icon.svg?v=20261125d" />
-  <link rel="apple-touch-icon" href="/icon.svg?v=20261125d" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg?v=20261127gm11" />
+  <link rel="apple-touch-icon" href="/icon.svg?v=20261127gm11" />
   <title>NovaNAS</title>
-  <link rel="stylesheet" href="/style.css?v=20261127px1" />
+  <link rel="stylesheet" href="/style.css?v=20261201archive" />
 </head>
 <body>
   <div class="ambient-glow"></div>
@@ -115,9 +115,9 @@
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
               <span>漫画书架</span>
             </button>
-            <button class="side-item" data-nav="iptv" title="电视直播">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="6" width="20" height="14" rx="2.5"/><path d="M17 2l-5 4-5-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              <span>电视直播</span>
+            <button class="side-item" data-nav="anime" title="影视中心">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2.5"/><polygon points="10 9 15 12 10 15 10 9"/></svg>
+              <span>影视中心</span>
             </button>
             <button class="side-item" data-nav="games" title="云游戏厅">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M6 12h4M8 10v4M15 11h.01M17 13h.01" stroke-linecap="round"/></svg>
@@ -140,6 +140,14 @@
             <button class="side-item" data-nav="bills" title="账单统计">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M2 10h20M6 15h4" stroke-linecap="round"/></svg>
               <span>账单统计</span>
+            </button>
+            <button class="side-item" data-nav="fitness" title="健身与饮食">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>
+              <span>健身与饮食</span>
+            </button>
+            <button class="side-item" data-nav="imgstudio" title="图片工坊">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+              <span>图片工坊</span>
             </button>
             <button class="side-item" data-nav="hot" title="全网热榜">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2c.5 3.5-2 5.5-2 8.5a4 4 0 1 0 8 0c0-3.5-2.5-6-6-8.5z"/></svg>
@@ -392,6 +400,16 @@
               </div>
             </button>
 
+            <button class="launch-tile" data-nav="anime" data-app-id="anime" data-cat="media">
+              <div class="tile-icon grad-pink">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="5" width="20" height="14" rx="2.5"/><polygon points="10 9 15 12 10 15 10 9"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">影视中心</div>
+                <div class="tile-desc">动漫 / 影视库 / 短剧 / 电视直播</div>
+              </div>
+            </button>
+
             <button class="launch-tile" data-nav="ytdlp" data-app-id="ytdlp" data-cat="life">
               <div class="tile-icon grad-emerald">
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -412,6 +430,26 @@
               </div>
             </button>
 
+            <button class="launch-tile" data-nav="fitness" data-app-id="fitness" data-cat="life">
+              <div class="tile-icon grad-emerald">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">健身与饮食</div>
+                <div class="tile-desc">居家课表、拍照识餐与 AI 私教</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="imgstudio" data-app-id="imgstudio" data-cat="life">
+              <div class="tile-icon grad-amber">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">图片工坊</div>
+                <div class="tile-desc">裁剪压缩、格式互转、GIF 与拼图</div>
+              </div>
+            </button>
+
             <button class="launch-tile" data-nav="hot" data-app-id="hot" data-cat="life">
               <div class="tile-icon grad-rose">
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2c.5 3.5-2 5.5-2 8.5a4 4 0 1 0 8 0c0-3.5-2.5-6-6-8.5z"/></svg>
@@ -419,16 +457,6 @@
               <div class="tile-body">
                 <div class="tile-name">全网热榜</div>
                 <div class="tile-desc">B站 / 微博 / 抖音 / GitHub</div>
-              </div>
-            </button>
-
-            <button class="launch-tile" data-nav="iptv" data-app-id="iptv" data-cat="media">
-              <div class="tile-icon grad-sky">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="6" width="20" height="14" rx="2.5"/><path d="M17 2l-5 4-5-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </div>
-              <div class="tile-body">
-                <div class="tile-name">电视直播</div>
-                <div class="tile-desc">央视 / 卫视高清 IPTV</div>
               </div>
             </button>
 
@@ -564,6 +592,7 @@
             <!-- 快捷目录胶囊 -->
             <div class="pill-strip">
               <button class="dir-pill" data-dir="/">全部</button>
+              <button id="dir-pill-sd" class="dir-pill hidden" data-dir="/SDCard">💾 SD卡</button>
               <button class="dir-pill" data-dir="/Movies">电影</button>
               <button class="dir-pill" data-dir="/Downloads">下载</button>
               <button class="dir-pill" data-dir="/Photos">相册</button>
@@ -578,6 +607,7 @@
                 <button id="act-cut" class="btn btn-xs btn-soft">剪切</button>
                 <button id="act-move-to" class="btn btn-xs btn-soft">移动到</button>
                 <button id="act-zip-dl" class="btn btn-xs btn-soft">打包下载</button>
+                <button id="act-archive" class="btn btn-xs btn-soft">压缩</button>
                 <button id="act-rename" class="btn btn-xs btn-soft">改名</button>
                 <button id="act-delete" class="btn btn-xs btn-danger">删除</button>
                 <button id="act-clear-sel" class="btn btn-xs btn-ghost">取消</button>
@@ -706,37 +736,93 @@
           </div>
         </section>
 
-        <!-- 3.9 AI 智能助手 (Nanobot Agent Workbench) -->
-        <section id="page-ai" class="page">
-          <div class="surface-card ai-shell ai-shell-clean">
-            <!-- 极简单行顶栏 (ChatGPT / Claude 风格)：左历史抽屉 · 中对话标题 · 右新建与设置 -->
-            <div class="ai-topbar-clean">
-              <button id="btn-ai-history" class="ai-icon-btn" title="历史对话">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="15" y2="12"/><line x1="4" y1="17" x2="18" y2="17"/></svg>
-              </button>
-              <button id="ai-current-title-btn" class="ai-title-trigger" title="点击切换历史对话">
-                <span id="ai-current-title">新对话</span>
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
-              </button>
-              <div class="ai-topbar-acts">
-                <button id="btn-ai-new" class="ai-icon-btn" title="开启新对话">
-                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                </button>
-                <button id="btn-ai-settings" class="ai-icon-btn" title="AI 设置（模型 / API / 记忆 / 技能 / 定时）">
-                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <!-- 3.9 AI 智能助手 (NovaNAS Agent Core Workbench — Claude/Cursor 风格双栏) -->
+        <section id="page-ai" class="page page-ai-wide">
+          <div class="surface-card ai-shell ai-shell-clean ai-workbench">
+            <!-- 桌面端左侧会话边栏（可折叠，移动端自动隐藏走顶部抽屉） -->
+            <aside id="ai-rail" class="ai-rail">
+              <div class="ai-rail-head">
+                <button id="btn-ai-rail-new" type="button" class="ai-rail-new-btn">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  <span>开启新对话</span>
                 </button>
               </div>
-              <select id="ai-session-select" class="hidden"></select>
-            </div>
+              <div class="ai-rail-label">近期会话</div>
+              <div id="ai-rail-sessions" class="ai-rail-sessions"></div>
+              <div class="ai-rail-dock">
+                <button type="button" class="ai-rail-dock-btn" data-rail-tab="skills" title="按需技能库">🧩 按需技能</button>
+                <button type="button" class="ai-rail-dock-btn" data-rail-tab="mcp" title="MCP 外部插件">🔌 MCP 插件</button>
+                <button type="button" class="ai-rail-dock-btn" data-rail-tab="cron" title="后台定时任务">⏰ 定时任务</button>
+                <button type="button" class="ai-rail-dock-btn" data-rail-tab="notify" title="巡检与后台动态">💓 巡检动态</button>
+              </div>
+            </aside>
 
-            <!-- 纯净沉浸式对话区 -->
-            <div id="ai-panel-chat" class="ai-subpanel ai-chat-stage">
-              <div id="ai-messages" class="ai-messages ai-messages-clean"></div>
-              <div class="ai-composer-wrap">
-                <form id="ai-chat-form" class="ai-input-bar ai-composer-pill">
-                  <textarea id="ai-input" class="field-input ai-textarea" rows="1"></textarea>
-                  <button id="ai-send-btn" type="submit" class="btn btn-primary ai-send-btn">发送</button>
-                </form>
+            <!-- 右侧主工作台 -->
+            <div class="ai-main-pane">
+              <!-- 极简单行顶栏：左折叠/历史 + 会话标题 + 模型胶囊 | 右通知/新建/设置 -->
+              <div class="ai-topbar-clean">
+                <div class="ai-topbar-l">
+                  <button id="btn-ai-rail-toggle" class="ai-icon-btn ai-desktop-only" title="收起 / 展开会话列表">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+                  </button>
+                  <button id="btn-ai-history" class="ai-icon-btn ai-mobile-only" title="历史对话">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="15" y2="12"/><line x1="4" y1="17" x2="18" y2="17"/></svg>
+                  </button>
+                  <button id="ai-current-title-btn" class="ai-title-trigger" title="点击切换历史对话">
+                    <span id="ai-current-title">新对话</span>
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                  <button id="ai-header-model-btn" type="button" class="ai-model-pill" title="点击切换模型或 API 配置">
+                    <span class="ai-model-dot"></span>
+                    <span id="ai-header-model-name">Agent Core</span>
+                  </button>
+                  <button id="ai-topbar-live-pill" type="button" class="ai-topbar-live hidden" title="任务正在执行中，点击定位到最新输出">
+                    <span class="ai-live-orb sm"></span>
+                    <span id="ai-topbar-live-text">执行中</span>
+                    <span id="ai-topbar-live-timer" class="ai-live-timer">0.0s</span>
+                  </button>
+                </div>
+                <div class="ai-topbar-acts">
+                  <button id="btn-ai-inbox" class="ai-icon-btn ai-inbox-btn" title="Agent 后台动态与通知">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                    <span id="ai-inbox-dot" class="ai-inbox-dot hidden"></span>
+                  </button>
+                  <button id="btn-ai-new" class="ai-icon-btn ai-mobile-only" title="开启新对话">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  </button>
+                  <button id="btn-ai-settings" class="ai-icon-btn" title="Agent Core 设置（模型 / 按需技能 / MCP / 定时 / 心跳推送）">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                  </button>
+                </div>
+                <select id="ai-session-select" class="hidden"></select>
+              </div>
+
+              <!-- 沉浸式对话流 + 一体化 Claude/Cursor 风格底部输入卡片 -->
+              <div id="ai-panel-chat" class="ai-subpanel ai-chat-stage">
+                <div id="ai-messages" class="ai-messages ai-messages-clean"></div>
+                <div class="ai-composer-wrap">
+                  <div id="ai-slash-menu" class="ai-slash-menu hidden"></div>
+                  <form id="ai-chat-form" class="ai-composer-card">
+                    <textarea id="ai-input" class="field-input ai-textarea" rows="1" placeholder="给 Agent 下达任务，或输入 / 唤起命令..."></textarea>
+                    <div class="ai-composer-foot">
+                      <div class="ai-mode-bar" id="ai-mode-bar">
+                        <button type="button" class="ai-mode-pill active" data-amode="auto" title="自动路由工具并按需加载技能">⚡ 自动</button>
+                        <button type="button" class="ai-mode-pill" data-amode="chat" title="纯对话不调工具，省 Token 更快">💬 闲聊</button>
+                        <button type="button" class="ai-mode-pill" data-amode="dev" title="预加载开发协同规范，直接改码热部署">🛠️ 开发</button>
+                        <button type="button" class="ai-mode-pill" data-amode="ops" title="预加载运维巡检技能，排查服务与代理">📡 运维</button>
+                        <button type="button" class="ai-mode-pill ai-slash-trigger" id="btn-ai-slash" title="查看全部斜杠命令">/</button>
+                      </div>
+                      <div class="ai-composer-right">
+                        <span id="ai-ctx-meter" class="ai-ctx-meter" title="当前会话上下文大小 / 256 KB 上限（不限条数）">0 / 256 KB</span>
+                        <button type="button" class="ai-foot-act" id="btn-ai-compact" title="压缩当前长对话为摘要">📦 压缩</button>
+                        <button id="ai-stop-btn" type="button" class="ai-stop-btn hidden" title="中断当前 Agent 任务">⏹ 停止</button>
+                        <button id="ai-send-btn" type="submit" class="ai-send-circle" title="发送 (Enter)">
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                </div>
               </div>
             </div>
           </div>
@@ -825,6 +911,15 @@
                   </button>
                 </div>
 
+                <!-- 音量控制 -->
+                <div class="ym-vol-row">
+                  <button id="ym-btn-mute" class="ym-vol-btn" title="静音 / 恢复音量">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                  </button>
+                  <input id="ym-volume" class="ym-seek ym-vol-slider" type="range" min="0" max="100" value="80" title="调节音量" />
+                  <span id="ym-vol-pct" class="ym-vol-pct">80%</span>
+                </div>
+
                 <!-- Apple Music 风格渐变同步歌词 -->
                 <div id="music-lrc-box" class="ym-lyrics">
                   <div class="ym-lrc-empty">点击任意歌曲，支持本地 .lrc 与网易云同步歌词</div>
@@ -872,19 +967,566 @@
           </div>
         </section>
 
+        <!-- 3.91 影视中心 (动漫影视多源聚合 + IPTV 电视直播) -->
+        <section id="page-anime" class="page">
+          <!-- 顶部模式切换条 -->
+          <div class="media-hub-switch">
+            <button type="button" class="media-hub-tab active" data-hub-mode="vod">🎬 动漫与影视</button>
+            <button type="button" class="media-hub-tab" data-hub-mode="sources">🌐 多源影视库</button>
+            <button type="button" class="media-hub-tab" data-hub-mode="drama">🎞️ 短剧剧场</button>
+            <button type="button" class="media-hub-tab" data-hub-mode="live">📺 电视直播</button>
+          </div>
+
+          <div id="anime-vod-slot">
+          <!-- 列表/大厅视图 -->
+          <div id="anime-lobby-view" class="surface-card anime-hub">
+            <div class="anime-hero">
+              <div>
+                <h3 class="games-heading" style="margin:0;">🎬 影视中心</h3>
+                <p class="muted-text" style="margin:4px 0 0;font-size:12px;">Kazumi 规则引擎 · Bangumi 榜单/新番表 · 实时滚动弹幕 · trace.moe 以图搜番</p>
+              </div>
+              <div class="games-hero-actions">
+                <button id="btn-anime-trace" class="btn btn-xs btn-soft" title="上传动漫截图识别番剧 (trace.moe)">📷 以图搜番</button>
+                <button id="btn-anime-sources" class="btn btn-xs btn-soft">🧩 规则商店</button>
+                <button id="btn-anime-refresh" class="btn btn-xs btn-soft">刷新</button>
+                <input id="anime-trace-input" type="file" accept="image/*" class="hidden" />
+              </div>
+            </div>
+
+            <!-- 以图搜番结果面板 -->
+            <div id="anime-trace-panel" class="games-subpanel hidden">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span style="font-size:12.5px;font-weight:700;color:#ebd4a8;">📷 以图搜番识别结果 (trace.moe)</span>
+                <button id="btn-trace-close" class="btn btn-xs btn-ghost">✕ 关闭</button>
+              </div>
+              <div id="anime-trace-results" class="anime-trace-grid"></div>
+            </div>
+
+            <!-- 规则商店 & 源管理面板 -->
+            <div id="anime-sources-panel" class="games-subpanel hidden">
+              <div style="font-size:12.5px;font-weight:700;color:#ebd4a8;">已启用的播放源（Kazumi 规则 + MacCMS v10 高速专线）</div>
+              <div id="anime-sources-list" class="anime-sources-list"></div>
+              <form id="anime-add-source-form" class="anime-add-source-row">
+                <input id="anime-src-name" class="field-input" type="text" placeholder="自定义 MacCMS 源名称" required style="flex:0 0 150px;height:32px;font-size:12px;" />
+                <input id="anime-src-api" class="field-input" type="url" placeholder="https://.../api.php/provide/vod/" required style="flex:1;min-width:180px;height:32px;font-size:12px;" />
+                <button type="submit" class="btn btn-xs btn-primary">＋ 添加源</button>
+              </form>
+
+              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <span style="font-size:12.5px;font-weight:700;color:#ebd4a8;">🧩 KazumiRules 官方规则商店 (GitHub)</span>
+                  <button type="button" id="btn-kazumi-shop-load" class="btn btn-xs btn-soft">同步官方规则仓库</button>
+                </div>
+                <div id="kazumi-shop-list" class="kazumi-shop-grid">
+                  <span class="muted-text" style="font-size:11.5px;">点击「同步官方规则仓库」可从 Predidit/KazumiRules 一键安装社区番剧规则。</span>
+                </div>
+              </div>
+
+              <details style="border-top:1px solid rgba(255,255,255,0.08);padding-top:8px;">
+                <summary style="cursor:pointer;font-size:12px;color:#ebd4a8;">💬 弹幕源配置（默认免配置直连 B站公开弹幕，可选填弹弹play）</summary>
+                <div class="anime-add-source-row" style="margin-top:8px;">
+                  <input id="anime-dd-appid" class="field-input" type="text" placeholder="弹弹play AppId（选填）" style="flex:1;min-width:140px;height:32px;font-size:12px;" />
+                  <input id="anime-dd-secret" class="field-input" type="password" placeholder="弹弹play AppSecret（选填）" style="flex:1;min-width:160px;height:32px;font-size:12px;" />
+                  <button type="button" id="btn-anime-save-dd" class="btn btn-xs btn-primary">保存弹幕配置</button>
+                </div>
+              </details>
+            </div>
+
+            <!-- 搜索栏 -->
+            <form id="anime-search-form" class="games-toolbar">
+              <div class="games-search-wrap">
+                <input id="anime-search-input" class="field-input games-search-input" type="search" placeholder="全网多源搜索动漫 / 电影 / 电视剧（如：葬送的芙莉莲、进击的巨人、漫长的季节）..." autocomplete="off" />
+              </div>
+              <select id="anime-source-select" class="select-pill">
+                <option value="all">🌐 全网多源聚合</option>
+              </select>
+              <button type="submit" class="btn btn-xs btn-primary" style="height:34px;padding:0 14px;">搜索</button>
+            </form>
+
+            <!-- 频道标签 (Kazumi 风格) -->
+            <div class="games-filter-bar" id="anime-tabs">
+              <button type="button" class="game-pill active" data-atab="trending">🔥 热门趋势</button>
+              <button type="button" class="game-pill" data-atab="calendar">📅 每日新番</button>
+              <button type="button" class="game-pill" data-atab="browse">🏆 高分殿堂</button>
+              <button type="button" class="game-pill" data-atab="latest">⚡ 最新片源</button>
+              <button type="button" class="game-pill" data-atab="favorites">★ 我的追番</button>
+              <button type="button" class="game-pill" data-atab="history">🕒 观看记录</button>
+            </div>
+
+            <!-- 每日新番星期条 -->
+            <div id="anime-weekday-bar" class="games-filter-bar hidden"></div>
+
+            <!-- 高分殿堂标签筛选条 -->
+            <div id="anime-tag-bar" class="games-filter-bar hidden"></div>
+
+            <!-- 番剧网格 -->
+            <div id="anime-grid" class="anime-grid"></div>
+
+            <!-- 分页 -->
+            <div id="anime-pager" class="games-pagination hidden"></div>
+          </div>
+
+          <!-- Bangumi 番剧详情与一键匹配源视图 -->
+          <div id="anime-bgm-view" class="surface-card anime-bgm-detail hidden">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <button id="btn-bgm-back" class="btn btn-xs btn-soft">← 返回列表</button>
+              <span id="bgm-rank-pill" class="games-stats-pill">Bangumi</span>
+            </div>
+            <div class="bgm-detail-hero">
+              <img id="bgm-det-poster" class="bgm-det-poster" src="" alt="" />
+              <div class="bgm-det-info">
+                <h2 id="bgm-det-title" style="margin:0;font-size:18px;color:#f8f5ef;"></h2>
+                <div id="bgm-det-sub" class="muted-text" style="font-size:12px;"></div>
+                <div id="bgm-det-tags" class="anime-sources-list"></div>
+                <p id="bgm-det-summary" class="muted-text" style="font-size:12.5px;line-height:1.65;margin:4px 0 0;"></p>
+              </div>
+            </div>
+            <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:12px;display:flex;flex-direction:column;gap:10px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <span style="font-size:13.5px;font-weight:700;color:#ebd4a8;">⚡ 已为您自动匹配全网高清播放源</span>
+                <button id="btn-bgm-manual-search" class="btn btn-xs btn-soft">自定义关键词搜源</button>
+              </div>
+              <div id="bgm-matched-sources" class="anime-grid"></div>
+            </div>
+          </div>
+
+          <!-- 沉浸式番剧播放视图 (含实时滚动弹幕层) -->
+          <div id="anime-player-view" class="surface-card anime-player-wrap hidden">
+            <div class="anime-player-head">
+              <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                <button id="btn-anime-back" class="btn btn-xs btn-soft">← 返回</button>
+                <h3 id="ap-title" class="anime-player-title">加载中...</h3>
+                <span id="ap-source-badge" class="games-stats-pill">源</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                <button id="btn-ap-fav" class="btn btn-xs btn-soft">☆ 追番</button>
+                <button id="btn-ap-switch-src" class="btn btn-xs btn-soft">⇄ 换源搜索</button>
+              </div>
+            </div>
+
+            <div class="anime-stage">
+              <video id="anime-video" class="anime-video" controls playsinline webkit-playsinline></video>
+              <iframe id="anime-iframe" class="anime-video hidden" allowfullscreen referrerpolicy="no-referrer" style="border:none;"></iframe>
+              <div id="anime-dm-layer" class="anime-dm-layer" aria-hidden="true"></div>
+            </div>
+
+            <div class="anime-ctrl-bar">
+              <div class="anime-ctrl-left" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="ap-now-ep" class="anime-now-ep">准备播放...</span>
+                <span id="ap-dm-status" class="muted-text" style="font-size:11.5px;">💬 弹幕就绪</span>
+              </div>
+              <div class="anime-ctrl-right" style="flex-wrap:wrap;">
+                <button id="btn-ap-dm-toggle" class="btn btn-xs btn-primary" title="开关实时弹幕">💬 弹幕开</button>
+                <button id="btn-ap-dm-search" class="btn btn-xs btn-soft" title="手动输入番名重新匹配弹幕">🔍 换弹幕</button>
+                <input id="ap-dm-opacity" type="range" min="20" max="100" value="85" title="弹幕透明度" style="width:62px;accent-color:#d4b483;" />
+                <button id="btn-ap-prev" class="btn btn-xs btn-soft">上一集</button>
+                <button id="btn-ap-next" class="btn btn-xs btn-primary">下一集</button>
+                <select id="ap-speed" class="select-pill" style="height:28px;font-size:11.5px;">
+                  <option value="0.75">0.75x</option>
+                  <option value="1" selected>1.0x</option>
+                  <option value="1.25">1.25x</option>
+                  <option value="1.5">1.5x</option>
+                  <option value="2">2.0x</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="anime-lines-bar" id="ap-lines"></div>
+            <div class="anime-eps-grid" id="ap-episodes"></div>
+            <p id="ap-desc" class="muted-text" style="font-size:12px;line-height:1.65;margin:4px 0 0;"></p>
+          </div>
+
+          </div>
+
+          <!-- 多源影视库 -->
+          <div id="anime-sources-slot" class="hidden">
+            <div id="src-lobby-view" class="surface-card drama-hub">
+              <div class="drama-hero">
+                <div>
+                  <div class="drama-title-row">
+                    <h3 class="games-heading" style="margin:0;">🌐 多源影视库</h3>
+                    <span id="src-count-pill" class="drama-pill">加载中…</span>
+                  </div>
+                </div>
+              </div>
+
+              <form id="src-search-form" class="drama-search-bar">
+                <input id="src-search-input" type="search" class="field-input" placeholder="在当前源搜索影片 / 动漫 / 短剧名..." autocomplete="off" />
+                <button type="submit" class="btn primary">搜索</button>
+                <button type="button" id="btn-src-clear-search" class="btn ghost hidden">返回目录</button>
+              </form>
+
+              <div class="drama-chip-row" id="src-source-pills"></div>
+              <div class="drama-chip-row drama-sub-row hidden" id="src-cat-pills"></div>
+
+              <div class="drama-meta-bar">
+                <span id="src-meta-text" class="muted-text" style="font-size:12px;">请选择片源开始浏览...</span>
+                <button type="button" id="btn-src-refresh" class="btn ghost sm">↻ 刷新</button>
+              </div>
+
+              <div id="src-grid" class="drama-grid"></div>
+
+              <div id="src-more-wrap" class="drama-more-wrap hidden">
+                <button type="button" id="btn-src-more" class="btn ghost">加载下一页</button>
+              </div>
+            </div>
+
+            <div id="src-player-view" class="surface-card drama-player-card hidden">
+              <div class="drama-player-top">
+                <button type="button" id="btn-src-back" class="btn ghost sm">← 返回片库</button>
+                <div class="drama-player-titles">
+                  <div class="drama-player-title-line">
+                    <strong id="sp-title">影片加载中...</strong>
+                    <span id="sp-ep-badge" class="drama-pill">第 1 集</span>
+                    <span id="sp-src-badge" class="drama-pill drama-pill-muted">源</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="src-video-wrap">
+                <video id="src-video" controls playsinline webkit-playsinline preload="metadata"></video>
+                <div id="sp-loading" class="drama-loading hidden">
+                  <div class="drama-spinner"></div>
+                  <span id="sp-loading-text">正在解析播放线路...</span>
+                </div>
+              </div>
+
+              <div class="drama-controls-bar">
+                <button type="button" id="btn-sp-prev" class="btn ghost sm">⏮ 上一集</button>
+                <button type="button" id="btn-sp-next" class="btn primary sm">⏭ 下一集</button>
+                <label class="drama-toggle-lbl">
+                  <input type="checkbox" id="sp-autonext" checked />
+                  <span>自动连播</span>
+                </label>
+                <select id="sp-speed" class="select-pill" title="播放倍速">
+                  <option value="0.75">0.75x</option>
+                  <option value="1" selected>1.0x</option>
+                  <option value="1.25">1.25x</option>
+                  <option value="1.5">1.5x</option>
+                  <option value="2">2.0x</option>
+                </select>
+                <button type="button" id="btn-sp-reload" class="btn ghost sm">↻ 重试</button>
+              </div>
+
+              <div id="sp-variants" class="src-variants-bar hidden"></div>
+              <div id="sp-ep-ranges" class="drama-ep-ranges"></div>
+              <div id="sp-ep-grid" class="drama-ep-grid"></div>
+              <p id="sp-desc" class="drama-intro-text"></p>
+            </div>
+          </div>
+
+          <!-- 电视直播挂载槽位（无缝复用 IPTV 完整功能） -->
+          <div id="anime-iptv-slot" class="hidden"></div>
+
+          <div id="anime-drama-slot" class="hidden">
+          <!-- 大厅视图 -->
+          <div id="drama-lobby-view" class="surface-card drama-hub">
+            <div class="drama-hero">
+              <div>
+                <div class="drama-title-row">
+                  <h3 class="games-heading" style="margin:0;">🎬 短剧剧场</h3>
+                  <span id="drama-status-pill" class="drama-pill">检测中...</span>
+                </div>
+                <p class="muted-text" style="margin:4px 0 0;font-size:12px;">红果 / 西饭 / 河马 + 6 大公开短剧源 · 加密流自动解密直播 · 自动连播预加载 · 支持分享链接直达</p>
+              </div>
+              <div class="drama-view-tabs" id="drama-view-tabs">
+                <button type="button" class="drama-tab active" data-dview="discover">🔥 发现热榜</button>
+                <button type="button" class="drama-tab" data-dview="favorites">❤️ 追剧收藏</button>
+                <button type="button" class="drama-tab" data-dview="history">🕒 观看记录</button>
+              </div>
+            </div>
+
+            <form id="drama-search-form" class="drama-search-bar">
+              <input id="drama-search-input" type="search" class="field-input" placeholder="搜剧名，或直接粘贴红果分享链接 / 剧集 ID 立即播放..." autocomplete="off" />
+              <select id="drama-search-source" class="select-pill" title="搜索来源">
+                <option value="all">全源联搜</option>
+                <option value="hongguo">仅红果</option>
+                <option value="xifan">仅西饭</option>
+                <option value="hema">仅河马</option>
+                <option value="cms_lzi">量子短剧</option>
+                <option value="cms_bfzy">暴风短剧</option>
+                <option value="cms_ffzy">非凡短剧</option>
+                <option value="cms_jszy">极速短剧</option>
+              </select>
+              <button type="submit" class="btn primary">搜索</button>
+            </form>
+
+            <div id="drama-discover-controls">
+              <div class="drama-chip-row" id="drama-source-tabs">
+                <button type="button" class="drama-chip active" data-dsrc="hongguo">🍎 红果短剧</button>
+                <button type="button" class="drama-chip" data-dsrc="xifan">🍜 西饭短剧</button>
+                <button type="button" class="drama-chip" data-dsrc="hema">🦛 河马剧场</button>
+                <button type="button" class="drama-chip" data-dsrc="cms_lzi">⚡ 量子短剧</button>
+                <button type="button" class="drama-chip" data-dsrc="cms_bfzy">🌪 暴风短剧</button>
+                <button type="button" class="drama-chip" data-dsrc="cms_ffzy">✨ 非凡短剧</button>
+                <button type="button" class="drama-chip" data-dsrc="cms_jszy">🚀 极速短剧</button>
+                <button type="button" class="drama-chip" data-dsrc="cms_hnzy">🐂 红牛短剧</button>
+                <button type="button" class="drama-chip" data-dsrc="cms_360">🌐 360短剧</button>
+              </div>
+
+              <div class="drama-chip-row drama-sub-row" id="drama-hg-cats">
+                <button type="button" class="drama-sub-chip active" data-dcat="hot-drama">🔥 综合热播</button>
+                <button type="button" class="drama-sub-chip" data-dcat="hot-real-drama">🎭 真人热榜</button>
+                <button type="button" class="drama-sub-chip" data-dcat="hot-comic-drama">🎨 漫剧热榜</button>
+                <button type="button" class="drama-sub-chip" data-dcat="hot-ai-drama">🤖 AI热榜</button>
+                <button type="button" class="drama-sub-chip" data-dcat="real-drama">📺 真人短剧</button>
+                <button type="button" class="drama-sub-chip" data-dcat="comic-drama">✨ 漫剧</button>
+                <button type="button" class="drama-sub-chip" data-dcat="ai-drama">⚡ AI短剧</button>
+              </div>
+
+              <div class="drama-chip-row drama-genre-row hidden" id="drama-genre-bar"></div>
+            </div>
+
+            <div class="drama-meta-bar">
+              <span id="drama-result-meta" class="muted-text" style="font-size:12px;">准备加载短剧片单...</span>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <button type="button" id="btn-drama-clear-hist" class="btn ghost sm hidden">清空记录</button>
+                <button type="button" id="btn-drama-refresh" class="btn ghost sm">↻ 刷新</button>
+              </div>
+            </div>
+
+            <div id="drama-grid" class="drama-grid"></div>
+
+            <div id="drama-more-wrap" class="drama-more-wrap hidden">
+              <button type="button" id="btn-drama-more" class="btn ghost">加载更多剧集</button>
+            </div>
+          </div>
+
+          <!-- 沉浸式短剧播放器视图 -->
+          <div id="drama-player-view" class="surface-card drama-player-card hidden">
+            <div class="drama-player-top">
+              <button type="button" id="btn-drama-back" class="btn ghost sm">← 返回剧场</button>
+              <div class="drama-player-titles">
+                <div class="drama-player-title-line">
+                  <strong id="dp-title">短剧加载中...</strong>
+                  <span id="dp-ep-badge" class="drama-pill">第 1 集</span>
+                  <span id="dp-meta-badge" class="drama-pill drama-pill-muted">红果</span>
+                </div>
+              </div>
+              <div class="drama-player-top-actions">
+                <button type="button" id="btn-drama-fav" class="btn ghost sm">🤍 追剧</button>
+                <button type="button" id="btn-drama-dl" class="btn ghost sm" title="保存当前集 MP4 到 NAS /ShortDrama">⬇ 存 NAS</button>
+              </div>
+            </div>
+
+            <div class="drama-theater">
+              <div class="drama-stage-col">
+                <div class="drama-video-stage">
+                  <div id="dp-ambient" class="drama-ambient"></div>
+                  <video id="drama-video" controls playsinline webkit-playsinline preload="metadata"></video>
+                  <div id="dp-loading" class="drama-loading hidden">
+                    <div class="drama-spinner"></div>
+                    <span id="dp-loading-text">正在解析片源...</span>
+                  </div>
+                </div>
+                <div class="drama-controls-bar">
+                  <button type="button" id="btn-dp-prev" class="btn ghost sm">⏮ 上一集</button>
+                  <button type="button" id="btn-dp-next" class="btn primary sm">⏭ 下一集</button>
+                  <label class="drama-toggle-lbl" title="播完本集自动连播并预加载下一集">
+                    <input type="checkbox" id="dp-autonext" checked />
+                    <span>自动连播</span>
+                  </label>
+                  <select id="dp-speed" class="select-pill" title="播放倍速">
+                    <option value="0.75">0.75x</option>
+                    <option value="1" selected>1.0x</option>
+                    <option value="1.25">1.25x</option>
+                    <option value="1.5">1.5x</option>
+                    <option value="2">2.0x</option>
+                  </select>
+                  <select id="dp-quality" class="select-pill" title="画质偏好">
+                    <option value="auto" selected>自动画质</option>
+                    <option value="1080p">1080p</option>
+                    <option value="720p">720p</option>
+                    <option value="540p">540p</option>
+                  </select>
+                  <button type="button" id="btn-dp-reload" class="btn ghost sm" title="重新解析播放流">↻ 重试</button>
+                </div>
+              </div>
+
+              <div class="drama-side-col">
+                <div class="drama-side-tabs" id="dp-side-tabs">
+                  <button type="button" class="drama-side-tab active" data-dside="episodes">选集 (<span id="dp-ep-total">0</span>)</button>
+                  <button type="button" class="drama-side-tab" data-dside="info">简介与剧评</button>
+                </div>
+
+                <div id="dp-panel-episodes" class="drama-side-panel">
+                  <div id="dp-ep-ranges" class="drama-ep-ranges"></div>
+                  <div id="dp-ep-grid" class="drama-ep-grid"></div>
+                </div>
+
+                <div id="dp-panel-info" class="drama-side-panel hidden">
+                  <div class="drama-info-head">
+                    <img id="dp-info-cover" class="drama-info-cover" alt="" referrerpolicy="no-referrer" />
+                    <div class="drama-info-meta">
+                      <div id="dp-info-title" style="font-weight:600;font-size:14px;"></div>
+                      <div id="dp-info-sub" class="muted-text" style="font-size:12px;margin-top:4px;"></div>
+                    </div>
+                  </div>
+                  <p id="dp-intro" class="drama-intro-text"></p>
+                  <div class="drama-comments-hdr">
+                    <span>💬 本集热评</span>
+                    <button type="button" id="btn-dp-load-comments" class="btn ghost sm">刷新评论</button>
+                  </div>
+                  <div id="dp-comments-list" class="drama-comments-list"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          </div>
+        </section>
+
         <!-- 3.92 复古云游戏厅 -->
         <section id="page-games" class="page">
-          <div class="surface-card">
-            <div class="fm-header">
-              <div class="fm-tools">
-                <h3 style="margin:0;">🕹️ 复古云游戏厅</h3>
-                <button id="btn-games-refresh" class="btn btn-xs btn-soft">刷新</button>
-                <button id="btn-games-upload" class="btn btn-xs btn-primary">上传 ROM</button>
-                <input id="games-upload-input" type="file" multiple class="hidden" />
+          <div id="games-dropzone" class="surface-card games-hub">
+            <div class="games-hero">
+              <div class="games-hero-main">
+                <div class="games-title-row">
+                  <h3 class="games-heading">🕹️ 复古云游戏厅</h3>
+                  <span id="games-stats-badge" class="games-stats-pill">加载中...</span>
+                </div>
+                <p class="muted-text games-sub">支持 NDS / GBA / NES / SFC / PS1 / N64 / MD / 街机，支持多槽位云存档与 NAS 本地核心缓存</p>
               </div>
-              <span class="muted-text" style="font-size:12px;">支持 PSP(.iso/.cso) / NDS / PS1 / GBA / NES / SFC / N64 / MD / 街机(/Games/Arcade/*.zip)，存档云同步</span>
+              <div class="games-hero-actions">
+                <button id="btn-games-upload" class="btn btn-xs btn-primary">＋ 上传 ROM</button>
+                <button id="btn-games-batch" class="btn btn-xs btn-soft">☑ 批量删除</button>
+                <button id="btn-games-settings" class="btn btn-xs btn-soft">⚡ 加速与设置</button>
+                <button id="btn-games-refresh" class="btn btn-xs btn-soft">刷新</button>
+                <input id="games-upload-input" type="file" multiple class="hidden" />
+                <input id="games-cover-input" type="file" accept="image/*" class="hidden" />
+              </div>
             </div>
+
+            <!-- 批量删除操作条 -->
+            <div id="games-batch-bar" class="games-batch-bar hidden">
+              <div class="games-batch-left">
+                <span id="games-batch-count" class="games-batch-count">已选 0 款</span>
+                <button id="btn-games-sel-all" class="btn btn-xs btn-soft">全选当前筛选</button>
+                <button id="btn-games-sel-none" class="btn btn-xs btn-ghost">取消全选</button>
+              </div>
+              <div class="games-batch-right">
+                <label class="gm-check"><input id="games-batch-del-saves" type="checkbox" checked /><span>含云存档与缓存</span></label>
+                <button id="btn-games-batch-del" class="btn btn-xs btn-danger" disabled>🗑️ 删除所选</button>
+                <button id="btn-games-batch-exit" class="btn btn-xs btn-ghost">退出</button>
+              </div>
+            </div>
+
+            <!-- 上传目标与进度条 -->
+            <div id="games-upload-panel" class="games-subpanel hidden">
+              <div class="games-upload-row">
+                <span class="muted-text" style="font-size:12px;">上传归档目录：</span>
+                <select id="games-upload-folder" class="select-pill">
+                  <option value="auto">自动按后缀分目录（推荐）</option>
+                  <option value="GBA">GBA (/Games/GBA)</option>
+                  <option value="NES">NES / FC (/Games/NES)</option>
+                  <option value="SFC">SFC / SNES (/Games/SFC)</option>
+                  <option value="NDS">NDS (/Games/NDS)</option>
+                  <option value="GB">GB / GBC (/Games/GB)</option>
+                  <option value="PS1">PS1 (/Games/PS1)</option>
+                  <option value="Arcade">街机 .zip (/Games/Arcade)</option>
+                  <option value="MD">MD 世嘉 (/Games/MD)</option>
+                  <option value="N64">N64 (/Games/N64)</option>
+                </select>
+                <button id="btn-games-pick-files" class="btn btn-xs btn-primary">选择文件</button>
+                <span class="muted-text" style="font-size:11.5px;">也可直接将 ROM 拖放到本页面</span>
+              </div>
+              <div id="games-upload-progress" class="games-progress hidden">
+                <div class="games-progress-head">
+                  <span id="games-upload-fname" class="games-progress-name">准备上传...</span>
+                  <span id="games-upload-pct" class="games-progress-pct">0%</span>
+                </div>
+                <div class="games-progress-track"><div id="games-upload-fill" class="games-progress-fill"></div></div>
+              </div>
+            </div>
+
+            <!-- 加速与云存档全局设置 -->
+            <div id="games-settings-panel" class="games-subpanel hidden">
+              <div class="games-settings-grid">
+                <label class="games-setting-item">
+                  <span>EmulatorJS 核心加载源</span>
+                  <select id="games-cdn-select" class="select-pill">
+                    <option value="local">⚡ NAS 本地离线缓存（推荐 · 首次自动缓存）</option>
+                    <option value="jsdelivr">🌐 jsDelivr CDN 镜像</option>
+                    <option value="fastly">🌐 Fastly jsDelivr 镜像</option>
+                    <option value="official">🌍 EmulatorJS 官方 CDN</option>
+                  </select>
+                </label>
+                <label class="games-setting-item">
+                  <span>定时自动云存档</span>
+                  <select id="games-autosave-select" class="select-pill">
+                    <option value="120">每 2 分钟自动云存档（推荐）</option>
+                    <option value="60">每 1 分钟</option>
+                    <option value="300">每 5 分钟</option>
+                    <option value="0">仅手动存档（关闭定时）</option>
+                  </select>
+                </label>
+                <div class="games-setting-item">
+                  <span>NAS 本地核心缓存</span>
+                  <div class="games-cache-row">
+                    <span id="games-cache-info" class="muted-text" style="font-size:12px;">0 个文件 · 0 B</span>
+                    <button id="btn-games-clear-cache" class="btn btn-xs btn-ghost">清空缓存</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 搜索与排序 -->
+            <div class="games-toolbar">
+              <div class="games-search-wrap">
+                <input id="games-search-input" class="field-input games-search-input" type="search" placeholder="搜索游戏名称、文件名或平台..." autocomplete="off" />
+              </div>
+              <select id="games-sort-select" class="select-pill">
+                <option value="recent">最近游玩优先</option>
+                <option value="favorite">收藏优先</option>
+                <option value="name">名称 A-Z</option>
+                <option value="save">最新存档优先</option>
+                <option value="size">文件体积降序</option>
+              </select>
+            </div>
+
+            <!-- 平台分类胶囊 -->
+            <div id="games-filter-bar" class="games-filter-bar"></div>
+
+            <!-- 最近游玩继续条 -->
+            <div id="games-recent-strip" class="games-recent-strip hidden"></div>
+
+            <!-- 游戏网格 -->
             <div id="games-grid" class="games-grid"></div>
+
+            <!-- 分页条 -->
+            <div id="games-pagination" class="games-pagination hidden"></div>
+          </div>
+
+          <!-- 游戏管理弹窗 -->
+          <div id="game-manage-modal" class="modal hidden" role="dialog" aria-modal="true">
+            <div class="modal-card game-manage-card">
+              <div class="modal-head">
+                <h3 id="gm-modal-title" style="margin:0;font-size:15px;">管理游戏</h3>
+                <button id="btn-gm-close" class="btn btn-xs btn-ghost">✕</button>
+              </div>
+              <div class="gm-body">
+                <div class="gm-meta-line muted-text" id="gm-file-info"></div>
+                <label class="gm-field">
+                  <span>显示名称</span>
+                  <input id="gm-name-input" class="field-input" type="text" placeholder="留空则使用文件名" />
+                </label>
+                <label class="gm-field">
+                  <span>模拟器核心</span>
+                  <select id="gm-core-select" class="select-pill"></select>
+                </label>
+                <div class="gm-actions-row">
+                  <button id="btn-gm-cover" class="btn btn-xs btn-soft">🖼️ 上传/更换封面</button>
+                  <button id="btn-gm-save-meta" class="btn btn-xs btn-primary">保存修改</button>
+                </div>
+                <div class="gm-section">
+                  <div class="gm-section-title">☁ 云存档槽位</div>
+                  <div id="gm-saves-list" class="gm-saves-list"></div>
+                </div>
+                <div class="gm-danger-zone">
+                  <label class="gm-check"><input id="gm-del-saves" type="checkbox" checked /><span>同时删除云存档与本地缓存</span></label>
+                  <button id="btn-gm-delete" class="btn btn-xs btn-danger">🗑️ 删除 ROM</button>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -926,63 +1568,106 @@
           </div>
         </section>
 
-        <!-- 3.7b 账单统计系统 (AI 自动记账) -->
+        <!-- 3.7b 账单统计系统 v2 (旗舰账本 + 今日汇总 + 日历热力 + 默认折叠明细) -->
         <section id="page-bills" class="page">
-          <div class="surface-card">
-            <div class="card-title-row" style="margin-bottom:10px;flex-wrap:wrap;gap:8px;">
-              <div>
-                <h2 class="section-title" style="margin:0;">💳 账单统计与 AI 自动记账</h2>
-                <p class="muted-text" style="font-size:12px;margin-top:2px;">把消费流水直接发给 AI 助手（或在下方粘贴），自动分类整理入账</p>
-              </div>
-              <div class="btn-group">
-                <select id="bills-month-select" class="select-pill"></select>
-                <button id="btn-bills-export" class="btn btn-xs btn-soft">导出 CSV</button>
-              </div>
-            </div>
-
-            <!-- AI 快速记账框 -->
-            <div class="lt-ai-box">
-              <textarea id="bills-ai-input" class="field-input" rows="2" placeholder="直接粘贴账单或用大白话输入，例如：今天午饭外卖 32.5，打车 18，昨晚充了 B站大会员 15，工资到账 8500..."></textarea>
-              <div class="btn-group" style="margin-top:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;">
-                <span class="muted-text" style="font-size:11.5px;">💡 也可以直接在「AI 助手」对话里发送账单，会自动同步到这里</span>
-                <button id="btn-bills-ai-submit" class="btn btn-sm btn-primary">🤖 AI 智能整理入账</button>
-              </div>
-              <div id="bills-ai-reply" class="lt-ai-reply hidden"></div>
-            </div>
-
-            <!-- 汇总指标卡 -->
-            <div class="lt-kpi-grid" style="margin-top:14px;">
-              <div class="lt-kpi-card">
-                <div class="lt-kpi-label">本月支出</div>
-                <div id="bills-kpi-expense" class="lt-kpi-val lt-red">¥0.00</div>
-              </div>
-              <div class="lt-kpi-card">
-                <div class="lt-kpi-label">本月收入</div>
-                <div id="bills-kpi-income" class="lt-kpi-val lt-green">¥0.00</div>
-              </div>
-              <div class="lt-kpi-card">
-                <div class="lt-kpi-label">本月结余</div>
-                <div id="bills-kpi-net" class="lt-kpi-val">¥0.00</div>
-              </div>
-              <div class="lt-kpi-card">
-                <div class="lt-kpi-label" style="display:flex;justify-content:space-between;align-items:center;">
-                  <span>月度预算</span>
-                  <button id="btn-bills-budget" class="btn btn-xs btn-ghost" style="padding:2px 6px;font-size:11px;">修改</button>
+          <div class="surface-card bills-shell">
+            <!-- 顶栏 -->
+            <div class="card-title-row bills-head-row">
+              <div class="bills-title-block">
+                <div class="bills-title-line">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#d4b483" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M2 10h20M6 15h4"/></svg>
+                  <h2 class="section-title" style="margin:0;">账单统计与智能账本</h2>
                 </div>
-                <div id="bills-kpi-budget" class="lt-kpi-val" style="font-size:16px;">¥3000 (0%)</div>
-                <div class="lt-bar-track"><div id="bills-budget-bar" class="lt-bar-fill" style="width:0%"></div></div>
+                <p class="muted-text" style="font-size:12px;margin:3px 0 0;">今日消费实时汇总 · 日历热力与趋势图表 · AI 拆笔归类与预算提醒</p>
+              </div>
+              <div class="btn-group bills-head-acts">
+                <select id="bills-month-select" class="select-pill"></select>
+                <button type="button" id="btn-bills-insight" class="btn btn-xs btn-soft">AI 消费分析</button>
+                <button type="button" id="btn-bills-export" class="btn btn-xs btn-soft">导出 CSV</button>
               </div>
             </div>
 
-            <!-- 分类占比 & 近期趋势 -->
-            <div class="lt-two-col" style="margin-top:14px;">
-              <div class="lt-subcard">
-                <h3 class="lt-subcard-title">📊 支出分类占比</h3>
-                <div id="bills-cat-chart" class="lt-cat-list"></div>
+            <!-- AI 消费分析结果区 -->
+            <div id="bills-insight-box" class="bills-insight-box hidden"></div>
+
+            <!-- 5 联核心 KPI 指标区（含今日支出、本周支出、本月支出、结余、预算日均可花） -->
+            <div class="bills-kpi-grid">
+              <div id="bills-today-card" class="bills-kpi-card bills-kpi-today" title="点击查看今日明细">
+                <div class="bills-kpi-top">
+                  <span class="bills-kpi-lbl">今日支出</span>
+                  <span id="bills-today-cnt" class="bills-mini-pill">0 笔</span>
+                </div>
+                <div id="bills-kpi-today" class="bills-kpi-val lt-gold">¥0.00</div>
+                <div id="bills-kpi-today-sub" class="bills-kpi-sub">昨日 ¥0.00</div>
               </div>
+
+              <div class="bills-kpi-card">
+                <div class="bills-kpi-top">
+                  <span class="bills-kpi-lbl">本周支出</span>
+                  <span id="bills-week-cnt" class="bills-mini-pill">0 笔</span>
+                </div>
+                <div id="bills-kpi-week" class="bills-kpi-val">¥0.00</div>
+                <div id="bills-kpi-week-sub" class="bills-kpi-sub">周一至今</div>
+              </div>
+
+              <div class="bills-kpi-card">
+                <div class="bills-kpi-top">
+                  <span class="bills-kpi-lbl">本月支出</span>
+                  <span id="bills-prev-delta" class="bills-mini-pill hidden"></span>
+                </div>
+                <div id="bills-kpi-expense" class="bills-kpi-val lt-red">¥0.00</div>
+                <div id="bills-kpi-exp-sub" class="bills-kpi-sub">日均 ¥0.00</div>
+              </div>
+
+              <div class="bills-kpi-card">
+                <div class="bills-kpi-top">
+                  <span class="bills-kpi-lbl">本月结余</span>
+                  <span class="bills-kpi-sub-inline">收 <b id="bills-kpi-income" class="lt-green">¥0.00</b></span>
+                </div>
+                <div id="bills-kpi-net" class="bills-kpi-val">¥0.00</div>
+                <div id="bills-kpi-net-sub" class="bills-kpi-sub">收支净额</div>
+              </div>
+
+              <div class="bills-kpi-card bills-kpi-budget-card">
+                <div class="bills-kpi-top">
+                  <span class="bills-kpi-lbl">月度预算</span>
+                  <button type="button" id="btn-bills-budget" class="btn btn-xs btn-ghost" style="padding:1px 7px;font-size:11px;">修改</button>
+                </div>
+                <div id="bills-kpi-budget" class="bills-kpi-val" style="font-size:16.5px;">¥3000 (0%)</div>
+                <div class="lt-bar-track" style="margin:6px 0 4px;"><div id="bills-budget-bar" class="lt-bar-fill" style="width:0%"></div></div>
+                <div id="bills-kpi-allow" class="bills-kpi-sub">剩余 ¥3000 · 日均可花 ¥100</div>
+              </div>
+            </div>
+
+            <!-- 极速记账双引擎（AI 记账 + 一秒快捷模板 & 手动记账） -->
+            <div class="bills-entry-grid">
+              <div class="lt-subcard bills-ai-card">
+                <div class="bills-card-head">
+                  <h3 class="lt-subcard-title" style="margin:0;">AI 一句话记账</h3>
+                  <span class="muted-text" style="font-size:11.5px;">支持粘贴多条流水自动分类</span>
+                </div>
+                <textarea id="bills-ai-input" class="field-input bills-ai-ta" rows="2" placeholder="例：午饭外卖 28，买烟两包 24，剪映会员续费 12，电动车充电 4..."></textarea>
+                <div class="bills-ai-foot">
+                  <span class="muted-text" style="font-size:11.5px;">在「AI 助手」对话里直接说消费也会同步入账</span>
+                  <button type="button" id="btn-bills-ai-submit" class="btn btn-sm btn-primary">AI 整理入账</button>
+                </div>
+                <div id="bills-ai-reply" class="lt-ai-reply hidden"></div>
+              </div>
+
               <div class="lt-subcard">
-                <h3 class="lt-subcard-title">➕ 手动记一笔</h3>
-                <form id="bills-manual-form" class="lt-manual-form">
+                <div class="bills-card-head">
+                  <h3 class="lt-subcard-title" style="margin:0;">快捷记一笔</h3>
+                  <span class="muted-text" style="font-size:11.5px;">点模板快速填入</span>
+                </div>
+                <div id="bills-quick-tpls" class="bills-quick-tpls">
+                  <button type="button" class="img-chip" data-btpl="expense|餐饮|6|早餐">早餐 ¥6</button>
+                  <button type="button" class="img-chip" data-btpl="expense|餐饮|30|买菜">买菜 ¥30</button>
+                  <button type="button" class="img-chip" data-btpl="expense|零食饮品|15|奶茶咖啡">饮品 ¥15</button>
+                  <button type="button" class="img-chip" data-btpl="expense|烟酒茶|12|买烟">买烟 ¥12</button>
+                  <button type="button" class="img-chip" data-btpl="expense|交通|4|电动车充电">充电 ¥4</button>
+                  <button type="button" class="img-chip" data-btpl="expense|餐饮|28|外卖">外卖 ¥28</button>
+                </div>
+                <form id="bills-manual-form" class="lt-manual-form" style="margin-top:9px;">
                   <div class="lt-form-row">
                     <select id="bill-type" class="select-pill">
                       <option value="expense">支出</option>
@@ -992,35 +1677,1328 @@
                   </div>
                   <div class="lt-form-row">
                     <select id="bill-category" class="select-pill">
-                      <option value="餐饮">餐饮</option>
-                      <option value="交通">交通</option>
-                      <option value="购物">购物</option>
-                      <option value="娱乐">娱乐</option>
-                      <option value="居住">居住</option>
-                      <option value="会员订阅">会员订阅</option>
-                      <option value="医疗">医疗</option>
-                      <option value="社交">社交</option>
-                      <option value="其他">其他</option>
-                      <option value="工资">工资</option>
-                      <option value="兼职">兼职</option>
-                      <option value="理财">理财</option>
-                      <option value="退款">退款</option>
+                      <optgroup label="日常支出">
+                        <option value="餐饮">餐饮</option>
+                        <option value="零食饮品">零食饮品</option>
+                        <option value="烟酒茶">烟酒茶</option>
+                        <option value="交通">交通</option>
+                        <option value="居住">居住</option>
+                        <option value="会员订阅">会员订阅</option>
+                        <option value="数码云服务">数码云服务</option>
+                        <option value="礼品鲜花">礼品鲜花</option>
+                        <option value="购物">购物</option>
+                        <option value="娱乐">娱乐</option>
+                        <option value="运动健身">运动健身</option>
+                        <option value="医疗">医疗</option>
+                        <option value="社交">社交</option>
+                        <option value="其他">其他</option>
+                      </optgroup>
+                      <optgroup label="收入分类">
+                        <option value="工资">工资</option>
+                        <option value="兼职">兼职</option>
+                        <option value="理财">理财</option>
+                        <option value="退款">退款</option>
+                      </optgroup>
                     </select>
                     <input id="bill-date" class="field-input" type="date" />
                   </div>
                   <div class="lt-form-row">
-                    <input id="bill-note" class="field-input" type="text" placeholder="备注（如：瑞幸咖啡、地铁）" />
+                    <input id="bill-note" class="field-input" type="text" placeholder="备注（如：排骨和肉、瑞幸咖啡）" />
                     <button type="submit" class="btn btn-sm btn-primary">记账</button>
                   </div>
                 </form>
               </div>
             </div>
 
-            <!-- 账单明细 -->
-            <div class="card-title-row" style="margin:16px 0 8px;">
-              <h3 style="margin:0;font-size:14.5px;">账单明细 <span id="bills-count-badge" class="note-ttl">0 笔</span></h3>
+            <!-- 可视化分析双栏：左 Donut 分类占比 + 右 趋势/消费日历/大额Top5 -->
+            <div class="bills-viz-grid">
+              <div class="lt-subcard">
+                <div class="bills-card-head">
+                  <h3 class="lt-subcard-title" style="margin:0;">支出分类占比</h3>
+                  <span class="muted-text" style="font-size:11.5px;">点击分类可筛选明细</span>
+                </div>
+                <div class="bills-donut-layout">
+                  <div id="bills-donut-wrap" class="bills-donut-wrap"></div>
+                  <div id="bills-cat-chart" class="lt-cat-list" style="flex:1;min-width:0;"></div>
+                </div>
+              </div>
+
+              <div class="lt-subcard">
+                <div class="bills-card-head" style="margin-bottom:10px;">
+                  <div id="bills-viz-tabs" class="img-seg">
+                    <button type="button" class="img-seg-btn active" data-bviz="trend">每日趋势</button>
+                    <button type="button" class="img-seg-btn" data-bviz="calendar">消费日历</button>
+                    <button type="button" class="img-seg-btn" data-bviz="top">大额排行</button>
+                  </div>
+                  <span id="bills-viz-hint" class="muted-text" style="font-size:11.5px;">点击柱子/日期查当天明细</span>
+                </div>
+                <div id="bills-viz-trend" class="bills-viz-pane active"></div>
+                <div id="bills-viz-calendar" class="bills-viz-pane"></div>
+                <div id="bills-viz-top" class="bills-viz-pane"></div>
+              </div>
             </div>
-            <div id="bills-list" class="lt-record-list"></div>
+
+            <!-- 账单明细：默认折叠（含按天分组、搜索与多维筛选） -->
+            <details id="bills-ledger-details" class="bills-ledger-details">
+              <summary class="bills-ledger-summary">
+                <div class="bills-ledger-sum-l">
+                  <svg class="bills-ledger-chev" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="9 6 15 12 9 18"/></svg>
+                  <span class="bills-ledger-title">账单明细</span>
+                  <span id="bills-count-badge" class="note-ttl">0 笔</span>
+                  <span id="bills-ledger-today-pill" class="bills-mini-pill">今日 ¥0.00</span>
+                </div>
+                <span class="bills-ledger-tip">点击展开 / 收起按日明细</span>
+              </summary>
+
+              <div class="bills-ledger-body">
+                <div class="bills-filter-bar">
+                  <input id="bills-search" type="text" class="input-field bills-search-inp" placeholder="搜索备注或关键词..." />
+                  <select id="bills-filter-cat" class="input-field bills-flt-sel">
+                    <option value="">全部分类</option>
+                  </select>
+                  <select id="bills-filter-type" class="input-field bills-flt-sel">
+                    <option value="">收支全部</option>
+                    <option value="expense">仅看支出</option>
+                    <option value="income">仅看收入</option>
+                  </select>
+                  <button type="button" id="bills-filter-clear" class="btn btn-xs btn-soft hidden">清除筛选</button>
+                </div>
+                <div id="bills-filter-active-bar" class="bills-filter-active-bar hidden"></div>
+                <div id="bills-list" class="bills-day-groups"></div>
+              </div>
+            </details>
+          </div>
+        </section>
+
+        <!-- 3.7b2 健身与饮食中心（居家新手私教 + 拍照识餐 + 专业力量追踪） -->
+        <section id="page-fitness" class="page">
+          <div class="surface-card fit-shell">
+            <!-- 顶栏：标题 + 目标/连续打卡 + 日期切换 + 操作 -->
+            <div class="fit-head">
+              <div class="fit-head-l">
+                <h2 class="section-title" style="margin:0;">健身与饮食</h2>
+                <button type="button" id="fit-goal-pill" class="ais-gold-tag fit-clickable-tag" title="点击修改身体数据与每日目标">减脂塑形</button>
+                <span id="fit-streak-badge" class="ais-soft-tag">连续打卡 0 天</span>
+              </div>
+              <div class="fit-head-r">
+                <div class="fit-date-nav">
+                  <button type="button" id="btn-fit-prev-day" class="fit-day-btn" title="前一天">‹</button>
+                  <input type="date" id="fit-date-input" class="fit-date-inp" />
+                  <button type="button" id="btn-fit-next-day" class="fit-day-btn" title="后一天">›</button>
+                  <button type="button" id="btn-fit-today" class="btn btn-xs btn-ghost">今天</button>
+                </div>
+                <button type="button" id="btn-fit-profile-toggle" class="btn btn-xs btn-soft">目标设置</button>
+                <button type="button" id="btn-fit-export" class="btn btn-xs btn-ghost">导出 CSV</button>
+              </div>
+            </div>
+
+            <!-- 新手 30 秒建档 / 目标设置折叠卡 -->
+            <div id="fit-profile-card" class="fit-panel-card fit-onboard-card hidden">
+              <div class="fit-card-head">
+                <div>
+                  <div class="fit-card-title">身体参数与每日目标（大白话自动测算）</div>
+                  <div class="fit-card-sub">填好基本参数，系统自动按科学公式算出每日推荐热量、蛋白质与饮水量，也可随时手动微调。</div>
+                </div>
+                <button type="button" id="btn-fit-profile-close" class="btn btn-xs btn-ghost">收起</button>
+              </div>
+              <form id="fit-profile-form" class="fit-prof-grid">
+                <label class="fit-field">
+                  <span>性别</span>
+                  <select id="fit-p-gender" class="field-input">
+                    <option value="male">男</option>
+                    <option value="female">女</option>
+                  </select>
+                </label>
+                <label class="fit-field">
+                  <span>年龄（岁）</span>
+                  <input id="fit-p-age" class="field-input" type="number" min="14" max="85" value="25" />
+                </label>
+                <label class="fit-field">
+                  <span>身高（cm）</span>
+                  <input id="fit-p-height" class="field-input" type="number" step="0.5" min="130" max="220" value="175" />
+                </label>
+                <label class="fit-field">
+                  <span>当前体重（kg）</span>
+                  <input id="fit-p-weight" class="field-input" type="number" step="0.1" min="35" max="200" value="70" />
+                </label>
+                <label class="fit-field">
+                  <span>核心目标</span>
+                  <select id="fit-p-goal" class="field-input">
+                    <option value="cut">新手减脂塑形（适度热量缺口）</option>
+                    <option value="maintain">健康维持 / 改善体态</option>
+                    <option value="bulk">居家增肌强体（温和热量盈余）</option>
+                  </select>
+                </label>
+                <label class="fit-field">
+                  <span>平时活动强度</span>
+                  <select id="fit-p-activity" class="field-input">
+                    <option value="sedentary">久坐办公为主（刚开始运动）</option>
+                    <option value="light" selected>轻度活动（每周居家练 2~3 次）</option>
+                    <option value="moderate">中度活动（每周练 3~5 次）</option>
+                    <option value="active">高频活动（每周练 6 次以上）</option>
+                  </select>
+                </label>
+                <label class="fit-field">
+                  <span>每周计划练几天</span>
+                  <input id="fit-p-days" class="field-input" type="number" min="1" max="7" value="3" />
+                </label>
+                <div class="fit-field fit-field-switch">
+                  <span>手动覆写每日目标</span>
+                  <label class="ais-switch"><input id="fit-p-custom" type="checkbox" /><span class="ais-slider"></span></label>
+                </div>
+                <div id="fit-p-custom-row" class="fit-prof-custom hidden">
+                  <label class="fit-field"><span>热量目标 (kcal)</span><input id="fit-p-cal" class="field-input" type="number" min="1000" max="5000" /></label>
+                  <label class="fit-field"><span>蛋白质 (g)</span><input id="fit-p-pro" class="field-input" type="number" min="30" max="350" /></label>
+                  <label class="fit-field"><span>碳水 (g)</span><input id="fit-p-carb" class="field-input" type="number" min="30" max="600" /></label>
+                  <label class="fit-field"><span>脂肪 (g)</span><input id="fit-p-fat" class="field-input" type="number" min="20" max="200" /></label>
+                  <label class="fit-field"><span>喝水目标 (ml)</span><input id="fit-p-water" class="field-input" type="number" min="1000" max="5000" step="100" /></label>
+                </div>
+                <div class="fit-prof-foot">
+                  <span id="fit-p-bmr-hint" class="fit-card-sub">基础代谢与每日总消耗将在保存后自动更新</span>
+                  <button type="submit" class="btn btn-sm btn-primary">保存并计算目标</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- 悬浮组间休息倒计时条（勾选动作组后自动弹出） -->
+            <div id="fit-rest-bar" class="fit-rest-bar hidden">
+              <div class="fit-rest-l">
+                <span class="fit-rest-label" id="fit-rest-label">组间休息倒计时</span>
+                <span class="fit-rest-clock" id="fit-rest-clock">01:00</span>
+              </div>
+              <div class="fit-rest-track"><div id="fit-rest-fill" class="fit-rest-fill" style="width:100%"></div></div>
+              <div class="fit-rest-acts">
+                <button type="button" class="btn btn-xs btn-soft" data-rest-add="15">+15s</button>
+                <button type="button" class="btn btn-xs btn-soft" data-rest-set="45">45s</button>
+                <button type="button" class="btn btn-xs btn-soft" data-rest-set="60">60s</button>
+                <button type="button" class="btn btn-xs btn-soft" data-rest-set="90">90s</button>
+                <button type="button" id="btn-fit-rest-stop" class="btn btn-xs btn-ghost">结束</button>
+              </div>
+            </div>
+
+            <!-- 子导航 Tab -->
+            <div class="lt-tab-bar fit-tabs" id="fit-tabs">
+              <button type="button" class="lt-tab active" data-fit-tab="overview">今日概览</button>
+              <button type="button" class="lt-tab" data-fit-tab="diet">饮食记录</button>
+              <button type="button" class="lt-tab" data-fit-tab="workout">居家训练</button>
+              <button type="button" class="lt-tab" data-fit-tab="trend">趋势与复盘</button>
+            </div>
+
+            <!-- ===== Tab 1: 今日概览 ===== -->
+            <div id="fit-tab-overview" class="fit-tab-pane">
+              <!-- Apple Fitness 风格三环能量仪表盘 + 三大营养素 -->
+              <div class="fit-hero-grid">
+                <div class="fit-ring-card">
+                  <div class="fit-ring-wrap">
+                    <svg class="fit-ring-svg" viewBox="0 0 156 156">
+                      <!-- 外环：热量摄入 -->
+                      <circle class="fit-ring-bg" cx="78" cy="78" r="64" />
+                      <circle id="fit-ring-arc" class="fit-ring-arc" cx="78" cy="78" r="64" stroke-dasharray="402.12" stroke-dashoffset="402.12" />
+                      <!-- 中环：运动时长 -->
+                      <circle class="fit-ring-bg inner" cx="78" cy="78" r="51" />
+                      <circle id="fit-ring-ex" class="fit-ring-arc ex" cx="78" cy="78" r="51" stroke-dasharray="320.44" stroke-dashoffset="320.44" />
+                      <!-- 内环：饮水进度 -->
+                      <circle class="fit-ring-bg inner" cx="78" cy="78" r="38" />
+                      <circle id="fit-ring-water" class="fit-ring-arc water" cx="78" cy="78" r="38" stroke-dasharray="238.76" stroke-dashoffset="238.76" />
+                    </svg>
+                    <div class="fit-ring-center">
+                      <div class="fit-ring-lbl" id="fit-ring-lbl">剩余可吃</div>
+                      <div class="fit-ring-val" id="fit-ring-val">1950</div>
+                      <div class="fit-ring-unit">kcal</div>
+                    </div>
+                  </div>
+                  <div class="fit-ring-legend">
+                    <span><i class="dot gold"></i>热量</span>
+                    <span><i class="dot green"></i>运动 <b id="fit-ring-ex-txt">0/25分</b></span>
+                    <span><i class="dot blue"></i>饮水 <b id="fit-ring-wa-txt">0%</b></span>
+                  </div>
+                  <div class="fit-ring-stats">
+                    <div class="fit-stat-col">
+                      <span class="fit-stat-k">饮食摄入</span>
+                      <strong id="fit-stat-in" class="fit-stat-v">0</strong>
+                    </div>
+                    <div class="fit-stat-col">
+                      <span class="fit-stat-k">运动消耗</span>
+                      <strong id="fit-stat-out" class="fit-stat-v gold">0</strong>
+                    </div>
+                    <div class="fit-stat-col">
+                      <span class="fit-stat-k">每日目标</span>
+                      <strong id="fit-stat-target" class="fit-stat-v">1950</strong>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="fit-macro-card">
+                  <div class="fit-card-head" style="margin-bottom:8px;">
+                    <div class="fit-card-title">三大营养素进度</div>
+                    <span id="fit-week-prog-pill" class="ais-soft-tag">本周已练 0/3 天</span>
+                  </div>
+                  <div class="fit-macro-row">
+                    <div class="fit-macro-head">
+                      <span>蛋白质 <small class="fit-dim">饱腹与塑形关键</small></span>
+                      <span id="fit-m-pro-txt" class="ais-mono">0 / 125g</span>
+                    </div>
+                    <div class="fit-bar"><div id="fit-m-pro-bar" class="fit-bar-fill pro" style="width:0%"></div></div>
+                  </div>
+                  <div class="fit-macro-row">
+                    <div class="fit-macro-head">
+                      <span>碳水化合物 <small class="fit-dim">日常与训练供能</small></span>
+                      <span id="fit-m-carb-txt" class="ais-mono">0 / 210g</span>
+                    </div>
+                    <div class="fit-bar"><div id="fit-m-carb-bar" class="fit-bar-fill carb" style="width:0%"></div></div>
+                  </div>
+                  <div class="fit-macro-row">
+                    <div class="fit-macro-head">
+                      <span>健康脂肪 <small class="fit-dim">激素与代谢基础</small></span>
+                      <span id="fit-m-fat-txt" class="ais-mono">0 / 60g</span>
+                    </div>
+                    <div class="fit-bar"><div id="fit-m-fat-bar" class="fit-bar-fill fat" style="width:0%"></div></div>
+                  </div>
+                  <div id="fit-coach-tip" class="fit-coach-tip">正在加载今日状态...</div>
+
+                  <!-- 今日排班课表直达条 -->
+                  <div id="fit-today-sched-bar" class="fit-today-sched">
+                    <div class="fit-today-sched-l">
+                      <span class="ais-gold-tag">今日课表</span>
+                      <span id="fit-today-plan-name" class="fit-today-plan-name">居家零器械 · 全身激活</span>
+                    </div>
+                    <button type="button" id="btn-fit-start-guided-today" class="btn btn-xs btn-primary">▶ 沉浸语音跟练</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- AI 极速录入 + 拍照识餐 + 下顿吃啥 -->
+              <div class="fit-panel-card fit-ai-card">
+                <div class="fit-card-head">
+                  <div>
+                    <div class="fit-card-title">AI 私教极速记录 &amp; 拍照识餐</div>
+                    <div class="fit-card-sub">用大白话说一句吃过/练过什么，或直接拍餐盘照片，自动估算热量、红绿灯评级与训练组数</div>
+                  </div>
+                  <div class="ais-seg" id="fit-ai-hint-seg">
+                    <button type="button" class="ais-seg-btn active" data-fhint="auto">自动</button>
+                    <button type="button" class="ais-seg-btn" data-fhint="meal">记饮食</button>
+                    <button type="button" class="ais-seg-btn" data-fhint="workout">记训练</button>
+                  </div>
+                </div>
+                <textarea id="fit-ai-input" class="field-input fit-ai-ta" rows="2" placeholder="例：中午吃了1碗米饭、1盘番茄炒蛋和1掌心鸡胸肉 / 刚在家做了3组15个深蹲和20分钟跳绳..."></textarea>
+                <div id="fit-photo-preview-bar" class="fit-photo-bar hidden">
+                  <img id="fit-photo-thumb" alt="待识别餐食照片" />
+                  <div class="fit-photo-info">
+                    <div class="fit-card-title" style="font-size:12.5px;">已选择餐食照片（将调用当前多模态视觉模型识餐）</div>
+                    <div id="fit-photo-meta" class="fit-card-sub">已自动压缩优化，点击「AI 智能识别并入库」开始估算</div>
+                  </div>
+                  <button type="button" id="btn-fit-photo-clear" class="btn btn-xs btn-ghost">移除</button>
+                </div>
+                <div class="fit-ai-acts">
+                  <input type="file" id="fit-photo-input" accept="image/*" class="hidden" />
+                  <button type="button" id="btn-fit-photo" class="btn btn-xs btn-soft">拍照 / 选图识餐</button>
+                  <button type="button" id="btn-fit-next-meal" class="btn btn-xs btn-soft">下顿吃什么？</button>
+                  <button type="button" id="btn-fit-ai-parse" class="btn btn-xs btn-primary" style="margin-left:auto;">AI 智能识别并入库</button>
+                </div>
+                <div id="fit-ai-result" class="fit-ai-result hidden"></div>
+              </div>
+
+              <!-- 三联效率卡片：16:8 轻断食 + 饮水打卡 + 晨起体重 -->
+              <div class="fit-triple-grid">
+                <!-- 16:8 轻断食计时器 -->
+                <div class="fit-panel-card" id="fit-fasting-card">
+                  <div class="fit-card-head" style="margin-bottom:6px;">
+                    <div class="fit-card-title">轻断食计时器</div>
+                    <select id="fit-fast-plan" class="fit-mini-sel" title="选择断食方案">
+                      <option value="12">12:12 入门</option>
+                      <option value="14">14:10 温和</option>
+                      <option value="16" selected>16:8 经典</option>
+                      <option value="18">18:6 进阶</option>
+                    </select>
+                  </div>
+                  <div class="fit-fast-clock-row">
+                    <strong id="fit-fast-clock" class="fit-fast-clock">未开始</strong>
+                    <span id="fit-fast-stage" class="ais-soft-tag">待开启</span>
+                  </div>
+                  <div class="fit-bar" style="margin:7px 0 8px;"><div id="fit-fast-bar" class="fit-bar-fill pro" style="width:0%"></div></div>
+                  <div class="fit-quick-foot">
+                    <span id="fit-fast-sub" class="fit-card-sub">饭后开启，自动追踪燃脂阶段</span>
+                    <button type="button" id="btn-fit-fast-toggle" class="btn btn-xs btn-primary">开始断食</button>
+                  </div>
+                </div>
+
+                <!-- 饮水打卡 -->
+                <div class="fit-panel-card">
+                  <div class="fit-card-head" style="margin-bottom:8px;">
+                    <div class="fit-card-title">每日饮水打卡</div>
+                    <span id="fit-water-txt" class="ais-mono" style="color:#f3dfb8;">0 / 2200 ml</span>
+                  </div>
+                  <div class="fit-bar" style="margin-bottom:10px;"><div id="fit-water-bar" class="fit-bar-fill water" style="width:0%"></div></div>
+                  <div class="btn-group" style="flex-wrap:wrap;">
+                    <button type="button" class="btn btn-xs btn-soft" data-water-delta="250">+250ml（1杯）</button>
+                    <button type="button" class="btn btn-xs btn-soft" data-water-delta="500">+500ml（1瓶）</button>
+                    <button type="button" class="btn btn-xs btn-ghost" data-water-delta="-250">-250ml</button>
+                  </div>
+                </div>
+
+                <!-- 体重快登 -->
+                <div class="fit-panel-card">
+                  <div class="fit-card-head" style="margin-bottom:8px;">
+                    <div class="fit-card-title">体重与训练状态</div>
+                    <span id="fit-quick-wk-badge" class="ais-soft-tag">今日未训练</span>
+                  </div>
+                  <div class="fit-quick-wt-row">
+                    <input id="fit-quick-weight" class="field-input ais-mono" type="number" step="0.1" min="30" max="200" placeholder="今日空腹体重 (kg)" />
+                    <button type="button" id="btn-fit-quick-weight" class="btn btn-xs btn-primary">记体重</button>
+                  </div>
+                  <div class="fit-quick-foot">
+                    <span id="fit-latest-wt-txt" class="fit-card-sub">尚未记录体重</span>
+                    <button type="button" id="btn-fit-go-workout" class="btn btn-xs btn-soft">训练详情 →</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ===== Tab 2: 饮食记录 ===== -->
+            <div id="fit-tab-diet" class="fit-tab-pane hidden">
+              <!-- 一键整餐套餐（薄荷式低思考跟吃） -->
+              <div class="fit-panel-card" style="margin-bottom:12px;">
+                <div class="fit-card-head" style="margin-bottom:8px;">
+                  <div>
+                    <div class="fit-card-title">一键整餐套餐（小白闭眼跟吃）</div>
+                    <div class="fit-card-sub">点一下直接把整顿搭配记入对应餐次，省去逐个搜食物的麻烦</div>
+                  </div>
+                </div>
+                <div id="fit-combos-row" class="fit-combos-grid"></div>
+              </div>
+
+              <!-- 早中晚加餐热量分布条 -->
+              <div id="fit-meal-dist-wrap" class="fit-dist-wrap">
+                <div class="fit-dist-bar" id="fit-meal-dist-bar"></div>
+                <div class="fit-dist-legend" id="fit-meal-dist-legend"></div>
+              </div>
+
+              <div class="fit-diet-toolbar">
+                <div class="ais-seg" id="fit-meal-type-seg">
+                  <button type="button" class="ais-seg-btn active" data-mtype="breakfast">早餐</button>
+                  <button type="button" class="ais-seg-btn" data-mtype="lunch">午餐</button>
+                  <button type="button" class="ais-seg-btn" data-mtype="dinner">晚餐</button>
+                  <button type="button" class="ais-seg-btn" data-mtype="snack">加餐</button>
+                </div>
+                <div class="btn-group" style="flex-wrap:wrap;">
+                  <button type="button" id="btn-fit-copy-yest" class="btn btn-xs btn-soft" title="一键把昨天同一餐复制到今天">复制昨日同餐</button>
+                  <button type="button" id="btn-fit-toggle-foodlib" class="btn btn-xs btn-primary">常用食物库</button>
+                  <button type="button" id="btn-fit-toggle-manual-meal" class="btn btn-xs btn-soft">＋ 手动录入</button>
+                </div>
+              </div>
+
+              <!-- 常用食物库快选（含红绿灯健康评级） -->
+              <div id="fit-foodlib-box" class="fit-panel-card">
+                <div class="fit-foodlib-top">
+                  <div class="fit-cat-pills" id="fit-food-cats">
+                    <button type="button" class="ais-preset-chip active" data-fcat="全部">全部</button>
+                    <button type="button" class="ais-preset-chip" data-fcat="蛋白">高蛋白</button>
+                    <button type="button" class="ais-preset-chip" data-fcat="主食">主食</button>
+                    <button type="button" class="ais-preset-chip" data-fcat="餐食">便利店/外卖</button>
+                    <button type="button" class="ais-preset-chip" data-fcat="蔬果">蔬果</button>
+                    <button type="button" class="ais-preset-chip" data-fcat="饮品">饮品</button>
+                    <button type="button" class="ais-preset-chip" data-fcat="自定义">自定义</button>
+                  </div>
+                  <div class="fit-foodlib-ctrl">
+                    <input id="fit-food-search" class="ais-mini-search" type="text" placeholder="搜食物/便利店..." />
+                    <select id="fit-food-mult" class="fit-mini-sel" title="份量倍数">
+                      <option value="0.5">0.5 份</option>
+                      <option value="1" selected>1 份</option>
+                      <option value="1.5">1.5 份</option>
+                      <option value="2">2 份</option>
+                    </select>
+                  </div>
+                </div>
+                <div id="fit-foodlib-grid" class="fit-foodlib-grid"></div>
+              </div>
+
+              <!-- 手动录入 / 编辑饮食表单 -->
+              <form id="fit-manual-meal-form" class="fit-panel-card hidden" style="margin-top:10px;">
+                <input id="fit-mm-id" type="hidden" />
+                <div class="fit-card-title" id="fit-mm-title" style="margin-bottom:10px;">手动添加饮食条目</div>
+                <div class="fit-prof-grid">
+                  <label class="fit-field"><span>食物名称</span><input id="fit-mm-name" class="field-input" type="text" placeholder="如：鸡胸肉沙拉" required /></label>
+                  <label class="fit-field"><span>直观份量</span><input id="fit-mm-portion" class="field-input" type="text" placeholder="如：1份 / 150g / 1碗" value="1份" /></label>
+                  <label class="fit-field"><span>热量 (kcal)</span><input id="fit-mm-kcal" class="field-input" type="number" step="1" min="0" required /></label>
+                  <label class="fit-field"><span>蛋白质 (g)</span><input id="fit-mm-pro" class="field-input" type="number" step="0.1" min="0" value="0" /></label>
+                  <label class="fit-field"><span>碳水 (g)</span><input id="fit-mm-carb" class="field-input" type="number" step="0.1" min="0" value="0" /></label>
+                  <label class="fit-field"><span>脂肪 (g)</span><input id="fit-mm-fat" class="field-input" type="number" step="0.1" min="0" value="0" /></label>
+                </div>
+                <div class="fit-prof-foot" style="margin-top:10px;">
+                  <label style="display:flex;align-items:center;gap:7px;font-size:12px;color:rgba(245,242,235,0.72);cursor:pointer;">
+                    <input id="fit-mm-fav" type="checkbox" />
+                    <span>同时收藏到常用食物库</span>
+                  </label>
+                  <div class="btn-group">
+                    <button type="button" id="btn-fit-mm-cancel" class="btn btn-xs btn-ghost">取消</button>
+                    <button type="submit" id="btn-fit-mm-submit" class="btn btn-xs btn-primary">添加到当前餐次</button>
+                  </div>
+                </div>
+              </form>
+
+              <div id="fit-meals-groups" class="fit-meals-groups"></div>
+            </div>
+
+            <!-- ===== Tab 3: 居家训练 ===== -->
+            <div id="fit-tab-workout" class="fit-tab-pane hidden">
+              <!-- 本周居家训练排班表 -->
+              <div class="fit-panel-card" style="margin-bottom:12px;">
+                <div class="fit-card-head" style="margin-bottom:8px;">
+                  <div>
+                    <div class="fit-card-title">每周居家训练日程</div>
+                    <div class="fit-card-sub">点击任意一天可自定义当天安排（选择课表或设为休息恢复日）</div>
+                  </div>
+                  <div class="btn-group">
+                    <button type="button" id="btn-fit-toggle-ai-plan" class="btn btn-xs btn-primary">AI 定制专属课表</button>
+                    <button type="button" id="btn-fit-toggle-exlib" class="btn btn-xs btn-soft">动作百科库</button>
+                  </div>
+                </div>
+                <div id="fit-week-sched-grid" class="fit-week-grid"></div>
+              </div>
+
+              <!-- AI 定制专属居家课表折叠面板 -->
+              <form id="fit-ai-plan-form" class="fit-panel-card fit-onboard-card hidden" style="margin-bottom:12px;">
+                <div class="fit-card-head" style="margin-bottom:8px;">
+                  <div>
+                    <div class="fit-card-title">AI 私人教练 · 一键定制居家课表</div>
+                    <div class="fit-card-sub">自动生成「热身 + 主训 + 拉伸」完整课表并附带动作要领与语音口令，可直接全屏跟练</div>
+                  </div>
+                  <button type="button" id="btn-fit-ai-plan-close" class="btn btn-xs btn-ghost">收起</button>
+                </div>
+                <div class="fit-prof-grid">
+                  <label class="fit-field">
+                    <span>现有器材</span>
+                    <select id="fit-ap-equip" class="field-input">
+                      <option value="纯徒手+瑜伽垫">纯徒手 + 瑜伽垫</option>
+                      <option value="一对哑铃+瑜伽垫">一对哑铃 + 瑜伽垫</option>
+                      <option value="弹力带+瑜伽垫">弹力带 + 瑜伽垫</option>
+                      <option value="徒手+毛巾+稳固椅面">徒手 + 毛巾 + 椅子</option>
+                    </select>
+                  </label>
+                  <label class="fit-field">
+                    <span>单次时长</span>
+                    <select id="fit-ap-min" class="field-input">
+                      <option value="15">15 分钟（快手微汗）</option>
+                      <option value="25" selected>25 分钟（黄金效率）</option>
+                      <option value="35">35 分钟（充分强化）</option>
+                    </select>
+                  </label>
+                  <label class="fit-field">
+                    <span>训练侧重</span>
+                    <select id="fit-ap-focus" class="field-input">
+                      <option value="全身减脂塑形">全身减脂塑形</option>
+                      <option value="紧致核心与马甲线">紧致核心与腰腹</option>
+                      <option value="改善久坐圆肩驼背">改善圆肩驼背体态</option>
+                      <option value="居家上肢增肌（胸背肩臂）">上肢增肌（胸背肩臂）</option>
+                      <option value="下肢臀腿强化">下肢臀腿强化</option>
+                    </select>
+                  </label>
+                  <label class="fit-field">
+                    <span>特殊避坑（可选）</span>
+                    <input id="fit-ap-note" class="field-input" type="text" placeholder="如：膝盖怕跳 / 不扰楼下" />
+                  </label>
+                </div>
+                <div class="ais-form-actions" style="margin-top:10px;">
+                  <button type="submit" id="btn-fit-ai-plan-go" class="btn btn-xs btn-primary">生成并保存专属课表</button>
+                </div>
+              </form>
+
+              <!-- 居家动作百科库浏览器 -->
+              <div id="fit-exlib-box" class="fit-panel-card hidden" style="margin-bottom:12px;">
+                <div class="fit-foodlib-top">
+                  <div class="fit-cat-pills" id="fit-ex-cats">
+                    <button type="button" class="ais-preset-chip active" data-ecat="全部">全部</button>
+                    <button type="button" class="ais-preset-chip" data-ecat="热身">热身</button>
+                    <button type="button" class="ais-preset-chip" data-ecat="胸部">胸部</button>
+                    <button type="button" class="ais-preset-chip" data-ecat="背部">背部</button>
+                    <button type="button" class="ais-preset-chip" data-ecat="下肢">下肢</button>
+                    <button type="button" class="ais-preset-chip" data-ecat="臀腿">臀腿</button>
+                    <button type="button" class="ais-preset-chip" data-ecat="肩部">肩部</button>
+                    <button type="button" class="ais-preset-chip" data-ecat="手臂">手臂</button>
+                    <button type="button" class="ais-preset-chip" data-ecat="核心">核心</button>
+                    <button type="button" class="ais-preset-chip" data-ecat="有氧">有氧</button>
+                    <button type="button" class="ais-preset-chip" data-ecat="拉伸">拉伸</button>
+                  </div>
+                  <input id="fit-ex-search" class="ais-mini-search" type="text" placeholder="搜动作或器材..." />
+                </div>
+                <div id="fit-exlib-grid" class="fit-exlib-grid"></div>
+              </div>
+
+              <!-- 开箱即用居家课表 -->
+              <div class="ais-sec-head">
+                <div>
+                  <div class="ais-sec-title">开箱即用居家课表（含热身 + 主训 + 拉伸）</div>
+                  <div class="ais-sec-desc">支持「沉浸语音跟练（Keep 式全屏引导）」或「加入列表自由勾选」两种练法</div>
+                </div>
+                <button type="button" id="btn-fit-manual-rest" class="btn btn-xs btn-soft">启动 60s 计时</button>
+              </div>
+              <div id="fit-plans-grid" class="fit-plans-grid"></div>
+
+              <!-- 今日进行中 / 已记录训练 -->
+              <div class="ais-sec-head" style="margin-top:16px;">
+                <div>
+                  <div class="ais-sec-title">今日训练记录与实时跟练</div>
+                  <div class="ais-sec-desc" id="fit-wk-today-meta">完成力量组自动对比上次成绩并统计容量与 PR</div>
+                </div>
+              </div>
+              <div id="fit-workouts-list" class="fit-workouts-list"></div>
+
+              <!-- 快速添加有氧 / 自定义动作 -->
+              <div class="fit-dual-grid" style="margin-top:14px;">
+                <form id="fit-cardio-form" class="fit-panel-card">
+                  <div class="fit-card-title" style="margin-bottom:9px;">快速记录有氧 / 居家跟练操</div>
+                  <div class="fit-cardio-grid">
+                    <select id="fit-cd-name" class="field-input">
+                      <option value="原地慢跑/跑步">原地慢跑 / 跑步</option>
+                      <option value="跳绳">跳绳</option>
+                      <option value="居家跟练操/帕梅拉">居家跟练操 / 帕梅拉</option>
+                      <option value="HIIT 高强度间歇">HIIT 高强度间歇</option>
+                      <option value="开合跳/有氧循环">开合跳 / 有氧循环</option>
+                      <option value="快走">快走</option>
+                      <option value="拉伸/瑜伽">拉伸 / 瑜伽</option>
+                      <option value="骑行/动感单车">骑行 / 动感单车</option>
+                    </select>
+                    <input id="fit-cd-min" class="field-input ais-mono" type="number" min="5" max="240" value="20" placeholder="时长(分钟)" required />
+                    <button type="submit" class="btn btn-xs btn-primary">记录有氧</button>
+                  </div>
+                </form>
+
+                <form id="fit-custom-ex-form" class="fit-panel-card">
+                  <div class="fit-card-title" style="margin-bottom:9px;">快速追加单个力量动作</div>
+                  <div class="fit-ex-add-grid">
+                    <input id="fit-ex-name" class="field-input" type="text" placeholder="动作名，如：俯卧撑 / 哑铃深蹲" required />
+                    <input id="fit-ex-weight" class="field-input ais-mono" type="number" step="0.5" min="0" value="0" title="重量(kg)，徒手填 0" placeholder="kg(0徒手)" />
+                    <input id="fit-ex-reps" class="field-input ais-mono" type="number" min="1" value="12" title="每组次数" placeholder="次数" />
+                    <input id="fit-ex-sets" class="field-input ais-mono" type="number" min="1" max="12" value="3" title="组数" placeholder="组数" />
+                    <button type="submit" class="btn btn-xs btn-primary">加入今日训练</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            <!-- ===== Tab 4: 趋势与复盘 ===== -->
+            <div id="fit-tab-trend" class="fit-tab-pane hidden">
+              <!-- Hevy 风格：近 7 天肌群热力图 + 35 天打卡活跃日历 -->
+              <div class="fit-dual-grid" style="margin-bottom:12px;">
+                <div class="fit-panel-card">
+                  <div class="fit-card-head" style="margin-bottom:8px;">
+                    <div>
+                      <div class="fit-card-title">近 7 天肌群训练热力图</div>
+                      <div class="fit-card-sub">香槟金越亮代表本周该肌群练得越充分，暗区提醒下次重点补齐</div>
+                    </div>
+                  </div>
+                  <div id="fit-muscle-map" class="fit-muscle-wrap"></div>
+                </div>
+
+                <div class="fit-panel-card">
+                  <div class="fit-card-head" style="margin-bottom:8px;">
+                    <div>
+                      <div class="fit-card-title">近 35 天自律打卡日历</div>
+                      <div class="fit-card-sub">点击格子可直接切换查看当天记录（颜色越深完成项越多）</div>
+                    </div>
+                  </div>
+                  <div id="fit-calendar-grid" class="fit-cal-grid"></div>
+                  <div class="fit-card-title" style="margin:14px 0 8px;">成就徽章墙</div>
+                  <div id="fit-badges-grid" class="fit-badges-grid"></div>
+                </div>
+              </div>
+
+              <!-- 纯本地 SVG 体重 + 7日均线趋势图 -->
+              <div class="fit-panel-card">
+                <div class="fit-card-head">
+                  <div>
+                    <div class="fit-card-title">近 30 天体重趋势与 7 日均线</div>
+                    <div class="fit-card-sub">单日 ±0.5~1kg 波动多为水分与盐分影响，不必焦虑，盯住香槟金 7 日均线方向即可</div>
+                  </div>
+                  <span id="fit-trend-wt-delta" class="ais-gold-tag">记录 2 天起显示变化</span>
+                </div>
+                <div id="fit-weight-chart" class="fit-svg-chart"></div>
+              </div>
+
+              <!-- 近 14 天热量与打卡柱状图 -->
+              <div class="fit-panel-card" style="margin-top:12px;">
+                <div class="fit-card-head">
+                  <div>
+                    <div class="fit-card-title">近 14 天热量摄入与训练打卡</div>
+                    <div class="fit-card-sub">虚线为每日目标热量，柱顶金点代表当日已完成健身打卡</div>
+                  </div>
+                </div>
+                <div id="fit-cal-chart" class="fit-svg-chart"></div>
+              </div>
+
+              <!-- 身体指标记录 + PR 荣誉墙 -->
+              <div class="fit-dual-grid" style="margin-top:12px;">
+                <form id="fit-body-form" class="fit-panel-card">
+                  <div class="fit-card-title" style="margin-bottom:9px;">详细体测记录（当日）</div>
+                  <div class="fit-prof-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">
+                    <label class="fit-field"><span>体重 (kg)</span><input id="fit-b-wt" class="field-input ais-mono" type="number" step="0.1" min="30" max="200" /></label>
+                    <label class="fit-field"><span>体脂率 (%)</span><input id="fit-b-fat" class="field-input ais-mono" type="number" step="0.1" min="3" max="60" placeholder="可选" /></label>
+                    <label class="fit-field"><span>腰围 (cm)</span><input id="fit-b-waist" class="field-input ais-mono" type="number" step="0.5" min="40" max="160" placeholder="可选" /></label>
+                  </div>
+                  <div class="fit-prof-foot" style="margin-top:10px;">
+                    <input id="fit-b-note" class="field-input" type="text" placeholder="备注（如：晨起空腹 / 练后状态不错）" style="flex:1;" />
+                    <button type="submit" class="btn btn-xs btn-primary">保存体测</button>
+                  </div>
+                </form>
+
+                <div class="fit-panel-card">
+                  <div class="fit-card-title" style="margin-bottom:9px;">个人最佳记录（PR 里程碑）</div>
+                  <div id="fit-pr-list" class="fit-pr-list"></div>
+                </div>
+              </div>
+
+              <!-- AI 私教周复盘 & 定时提醒开关 -->
+              <div class="fit-panel-card" style="margin-top:12px;">
+                <div class="fit-card-head">
+                  <div>
+                    <div class="fit-card-title">AI 私教周期复盘 &amp; 温柔定时提醒</div>
+                    <div class="fit-card-sub">结合近 7 天热量、蛋白质、肌群分布与体重趋势给出新手可执行建议；提醒直连 Agent 收件箱与外部推送</div>
+                  </div>
+                  <button type="button" id="btn-fit-ai-review" class="btn btn-xs btn-primary">生成近 7 天 AI 复盘</button>
+                </div>
+                <div id="fit-review-box" class="fit-ai-result hidden" style="margin-top:10px;"></div>
+                <div class="ais-card-group" style="margin-top:12px;">
+                  <div class="ais-setting-row">
+                    <div class="ais-row-meta">
+                      <div class="ais-row-title">每日晚间营养与打卡提醒（21:00）</div>
+                      <div class="ais-row-sub">每晚检查蛋白质缺口、喝水量与今日训练，温柔提醒补齐</div>
+                    </div>
+                    <label class="ais-switch"><input id="fit-rem-daily" type="checkbox" /><span class="ais-slider"></span></label>
+                  </div>
+                  <div class="ais-setting-row">
+                    <div class="ais-row-meta">
+                      <div class="ais-row-title">每周日 AI 健身与饮食周报（20:30）</div>
+                      <div class="ais-row-sub">自动汇总本周数据并推送下周居家训练与饮食微调建议</div>
+                    </div>
+                    <label class="ais-switch"><input id="fit-rem-weekly" type="checkbox" /><span class="ais-slider"></span></label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3.7b+ 图片工坊 (Image Studio) -->
+        <section id="page-imgstudio" class="page">
+          <!-- 全页拖拽高亮遮罩 -->
+          <div id="img-drag-overlay" class="img-drag-overlay hidden">
+            <div class="img-drag-overlay-box">
+              <svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <div class="img-drag-title">松开鼠标即可批量导入图片 / 视频</div>
+              <div class="img-drag-sub">支持 JPG / PNG / WebP / AVIF / GIF / BMP / TIFF 及 MP4/MOV（视频转 GIF）</div>
+            </div>
+          </div>
+
+          <div class="img-shell">
+            <!-- 顶部标题栏 -->
+            <div class="surface-card img-header-card">
+              <div class="img-header-left">
+                <div class="img-title-line">
+                  <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="#d4b483" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                  <h2 class="section-title" style="margin:0;">图片工坊</h2>
+                  <span id="img-caps-badge" class="img-cap-pill">Pillow + FFmpeg</span>
+                </div>
+                <p class="muted-text" style="font-size:12px;margin:4px 0 0;">本地私有处理 · 支持 Ctrl+V 粘贴截图、拖拽批量上传或从 NAS 网盘直选</p>
+              </div>
+              <div class="img-header-acts">
+                <input id="img-file-input" type="file" accept="image/*,video/mp4,video/quicktime,video/webm,.avif,.webp,.tif,.tiff,.ico,.bmp" multiple class="hidden" />
+                <button type="button" id="btn-img-upload" class="btn btn-sm btn-primary">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <span>选择 / 批量上传</span>
+                </button>
+                <button type="button" id="btn-img-nas-pick" class="btn btn-sm btn-soft">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                  <span>从 NAS 选取</span>
+                </button>
+                <button type="button" id="btn-img-clear-all" class="btn btn-sm btn-soft">清空队列</button>
+              </div>
+            </div>
+
+            <!-- 投放区 & 批量素材队列 -->
+            <div class="surface-card img-queue-card">
+              <div id="img-dropzone" class="img-dropzone">
+                <div class="img-dz-icon">
+                  <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                </div>
+                <div class="img-dz-text">
+                  <div class="img-dz-main">点击选图、拖拽文件到此处，或直接按 <kbd>Ctrl+V</kbd> 粘贴截图</div>
+                  <div class="img-dz-sub">支持批量多图 · JPG / PNG / WebP / AVIF / GIF / BMP / TIFF / ICO · 支持 MP4 / MOV 视频转 GIF</div>
+                </div>
+                <div id="img-upload-progress" class="img-upload-progress hidden">正在上传...</div>
+              </div>
+
+              <div id="img-queue-section" class="img-queue-section hidden">
+                <div class="img-queue-bar">
+                  <div class="img-queue-meta">
+                    <span id="img-queue-count" class="img-queue-count">队列 0 项</span>
+                    <span class="muted-text" style="font-size:11.5px;">点击卡片切换当前编辑对象 · 左右箭头调整 GIF / 拼图顺序</span>
+                  </div>
+                  <div class="img-queue-bar-acts">
+                    <button type="button" id="btn-img-add-more" class="btn btn-xs btn-soft">继续添加</button>
+                    <button type="button" id="btn-img-select-all" class="btn btn-xs btn-soft">全选/反选</button>
+                  </div>
+                </div>
+                <div id="img-queue-grid" class="img-queue-grid"></div>
+              </div>
+            </div>
+
+            <!-- 5 大模式切换条 -->
+            <div id="img-mode-tabs" class="img-mode-tabs">
+              <button type="button" class="img-tab active" data-imgtab="edit">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6.13 1L6 16a2 2 0 0 0 2 2h15"/><path d="M1 6.13L16 6a2 2 0 0 1 2 2v15"/></svg>
+                <span>基础编辑</span>
+              </button>
+              <button type="button" class="img-tab" data-imgtab="compress">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                <span>批量压缩</span>
+              </button>
+              <button type="button" class="img-tab" data-imgtab="convert">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                <span>格式转换</span>
+              </button>
+              <button type="button" class="img-tab" data-imgtab="gif">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"/><polygon points="10 9 15 12 10 15 10 9"/></svg>
+                <span>GIF 动图</span>
+              </button>
+              <button type="button" class="img-tab" data-imgtab="tools">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+                <span>水印 / 拼图 / 工具箱</span>
+              </button>
+            </div>
+
+            <!-- 面板 1: 基础编辑 (裁剪 / 旋转翻转 / 缩放 / 调色滤镜 / 圆角留白 / 隐私打码) -->
+            <div id="img-panel-edit" class="img-panel active">
+              <div class="img-edit-layout">
+                <div class="surface-card img-stage-card">
+                  <div class="img-stage-toolbar">
+                    <div class="img-seg" id="img-canvas-tool">
+                      <button type="button" class="img-seg-btn active" data-ctool="view">预览</button>
+                      <button type="button" class="img-seg-btn" data-ctool="crop">框选裁剪</button>
+                      <button type="button" class="img-seg-btn" data-ctool="mosaic">马赛克打码</button>
+                      <button type="button" class="img-seg-btn" data-ctool="blur">模糊打码</button>
+                    </div>
+                    <div class="img-stage-meta">
+                      <span id="img-stage-info" class="muted-text" style="font-size:12px;">请先上传或选中一张图片</span>
+                      <button type="button" id="btn-img-undo-mask" class="btn btn-xs btn-soft hidden">撤销打码</button>
+                      <button type="button" id="btn-img-clear-crop" class="btn btn-xs btn-soft hidden">清除裁剪框</button>
+                    </div>
+                  </div>
+                  <div id="img-stage-viewport" class="img-stage-viewport">
+                    <div id="img-stage-empty" class="img-stage-empty">上传图片后将在此实时预览编辑效果</div>
+                    <div id="img-canvas-wrap" class="img-canvas-wrap hidden">
+                      <canvas id="img-edit-canvas"></canvas>
+                    </div>
+                  </div>
+                  <div id="img-crop-ratios" class="img-ratio-bar hidden">
+                    <span class="img-lbl-mini">裁剪比例</span>
+                    <button type="button" class="img-chip active" data-ratio="0">自由</button>
+                    <button type="button" class="img-chip" data-ratio="1">1:1</button>
+                    <button type="button" class="img-chip" data-ratio="1.3333">4:3</button>
+                    <button type="button" class="img-chip" data-ratio="1.7778">16:9</button>
+                    <button type="button" class="img-chip" data-ratio="0.5625">9:16</button>
+                    <button type="button" class="img-chip" data-ratio="1.5">3:2</button>
+                    <button type="button" class="img-chip" data-ratio="0.7143">一寸证件照</button>
+                  </div>
+                </div>
+
+                <div class="surface-card img-controls-card">
+                  <!-- 旋转与翻转 -->
+                  <div class="img-ctrl-group">
+                    <div class="img-ctrl-title">旋转与翻转</div>
+                    <div class="img-btn-grid4">
+                      <button type="button" id="btn-img-rot-l" class="btn btn-xs btn-soft">左旋 90°</button>
+                      <button type="button" id="btn-img-rot-r" class="btn btn-xs btn-soft">右旋 90°</button>
+                      <button type="button" id="btn-img-flip-h" class="btn btn-xs btn-soft">水平翻转</button>
+                      <button type="button" id="btn-img-flip-v" class="btn btn-xs btn-soft">垂直翻转</button>
+                    </div>
+                    <div class="img-slider-row" style="margin-top:8px;">
+                      <span>角度微调</span>
+                      <input id="img-ed-rot" type="range" min="0" max="359" value="0" />
+                      <span id="img-ed-rot-val" class="img-val">0°</span>
+                    </div>
+                  </div>
+
+                  <!-- 尺寸缩放 -->
+                  <div class="img-ctrl-group">
+                    <div class="img-ctrl-title">尺寸调整</div>
+                    <div class="img-row-2">
+                      <select id="img-ed-resize-mode" class="input-field">
+                        <option value="keep">保持原尺寸</option>
+                        <option value="pixels">指定像素宽高</option>
+                        <option value="percent">按百分比缩放</option>
+                        <option value="max_side">限制最长边</option>
+                      </select>
+                      <label class="img-check-inline" id="img-ed-lock-wrap">
+                        <input id="img-ed-lock" type="checkbox" checked /> 锁定比例
+                      </label>
+                    </div>
+                    <div id="img-ed-px-row" class="img-row-2 hidden" style="margin-top:8px;">
+                      <input id="img-ed-w" type="number" class="input-field" placeholder="宽 px" min="1" max="12000" />
+                      <input id="img-ed-h" type="number" class="input-field" placeholder="高 px" min="1" max="12000" />
+                    </div>
+                    <div id="img-ed-pct-row" class="img-slider-row hidden" style="margin-top:8px;">
+                      <span>缩放比例</span>
+                      <input id="img-ed-pct" type="range" min="10" max="200" step="5" value="100" />
+                      <span id="img-ed-pct-val" class="img-val">100%</span>
+                    </div>
+                    <div id="img-ed-max-row" class="hidden" style="margin-top:8px;">
+                      <input id="img-ed-max" type="number" class="input-field" value="1920" min="64" max="12000" placeholder="最长边像素" />
+                    </div>
+                  </div>
+
+                  <!-- 滤镜预设与光影 -->
+                  <div class="img-ctrl-group">
+                    <div class="img-ctrl-title">滤镜与光影调色</div>
+                    <div id="img-ed-presets" class="img-chip-wrap">
+                      <button type="button" class="img-chip active" data-preset="none">原图</button>
+                      <button type="button" class="img-chip" data-preset="vivid">鲜明</button>
+                      <button type="button" class="img-chip" data-preset="warm">暖阳</button>
+                      <button type="button" class="img-chip" data-preset="cool">冷调</button>
+                      <button type="button" class="img-chip" data-preset="vintage">复古胶片</button>
+                      <button type="button" class="img-chip" data-preset="bw">黑白</button>
+                      <button type="button" class="img-chip" data-preset="sharpen">通透锐化</button>
+                      <button type="button" class="img-chip" data-preset="invert">反色</button>
+                    </div>
+                    <div class="img-sliders-stack">
+                      <div class="img-slider-row"><span>亮度</span><input id="img-ed-br" type="range" min="40" max="180" value="100" /><span id="img-ed-br-val" class="img-val">100%</span></div>
+                      <div class="img-slider-row"><span>对比度</span><input id="img-ed-co" type="range" min="40" max="180" value="100" /><span id="img-ed-co-val" class="img-val">100%</span></div>
+                      <div class="img-slider-row"><span>饱和度</span><input id="img-ed-sa" type="range" min="0" max="200" value="100" /><span id="img-ed-sa-val" class="img-val">100%</span></div>
+                      <div class="img-slider-row"><span>锐化</span><input id="img-ed-sh" type="range" min="0" max="250" value="100" /><span id="img-ed-sh-val" class="img-val">100%</span></div>
+                      <div class="img-slider-row"><span>模糊</span><input id="img-ed-bl" type="range" min="0" max="20" step="0.5" value="0" /><span id="img-ed-bl-val" class="img-val">0</span></div>
+                    </div>
+                  </div>
+
+                  <!-- 圆角与边框留白 -->
+                  <div class="img-ctrl-group">
+                    <div class="img-ctrl-title">圆角与留白边框</div>
+                    <div class="img-slider-row"><span>圆角</span><input id="img-ed-rad" type="range" min="0" max="50" value="0" /><span id="img-ed-rad-val" class="img-val">0%</span></div>
+                    <div class="img-row-2" style="margin-top:8px;">
+                      <div class="img-inline-field"><span>留白 px</span><input id="img-ed-pad" type="number" class="input-field" value="0" min="0" max="300" /></div>
+                      <div class="img-inline-field"><span>边框色</span><input id="img-ed-pad-col" type="color" value="#ffffff" class="img-color-inp" /></div>
+                    </div>
+                  </div>
+
+                  <!-- 导出参数与操作 -->
+                  <div class="img-ctrl-group">
+                    <div class="img-row-2">
+                      <select id="img-ed-fmt" class="input-field">
+                        <option value="keep">保持原格式</option>
+                        <option value="jpeg">输出 JPEG</option>
+                        <option value="png">输出 PNG</option>
+                        <option value="webp">输出 WebP</option>
+                        <option value="avif">输出 AVIF</option>
+                      </select>
+                      <div class="img-inline-field"><span>画质</span><input id="img-ed-qual" type="number" class="input-field" value="90" min="20" max="100" /></div>
+                    </div>
+                    <div class="img-ctrl-actions" style="margin-top:10px;">
+                      <button type="button" id="btn-img-ed-reset" class="btn btn-sm btn-soft">重置参数</button>
+                      <button type="button" id="btn-img-ed-apply" class="btn btn-sm btn-primary" style="flex:1;">生成编辑结果</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 面板 2: 批量压缩 -->
+            <div id="img-panel-compress" class="img-panel">
+              <div class="surface-card img-form-card">
+                <div class="img-form-head">
+                  <div>
+                    <h3 class="img-sub-title">批量智能压缩</h3>
+                    <p class="muted-text" style="font-size:12px;margin:2px 0 0;">支持画质压缩、二分逼近指定体积（如 ≤300KB）、限制分辨率并自动抹除 EXIF 隐私</p>
+                  </div>
+                  <div id="img-cmp-presets" class="img-chip-wrap">
+                    <button type="button" class="img-chip" data-cmppreset="tiny">极致瘦身</button>
+                    <button type="button" class="img-chip active" data-cmppreset="balanced">均衡推荐</button>
+                    <button type="button" class="img-chip" data-cmppreset="hq">高清保真</button>
+                    <button type="button" class="img-chip" data-cmppreset="social">社交 ≤300KB</button>
+                  </div>
+                </div>
+                <div class="img-form-grid">
+                  <div class="img-field">
+                    <label>压缩画质 (<span id="img-cmp-q-val">78</span>%)</label>
+                    <input id="img-cmp-q" type="range" min="15" max="100" value="78" />
+                  </div>
+                  <div class="img-field">
+                    <label>目标体积上限 KB（0 = 不限）</label>
+                    <input id="img-cmp-kb" type="number" class="input-field" value="0" min="0" max="20480" placeholder="例如 300" />
+                  </div>
+                  <div class="img-field">
+                    <label>限制最长边分辨率</label>
+                    <select id="img-cmp-max" class="input-field">
+                      <option value="0">保持原分辨率</option>
+                      <option value="2560">最长边 2560px (2K)</option>
+                      <option value="1920">最长边 1920px (1080P)</option>
+                      <option value="1280">最长边 1280px (720P)</option>
+                      <option value="800">最长边 800px</option>
+                    </select>
+                  </div>
+                  <div class="img-field">
+                    <label>输出格式</label>
+                    <select id="img-cmp-fmt" class="input-field">
+                      <option value="keep">保持原格式</option>
+                      <option value="webp">转为 WebP（体积更小）</option>
+                      <option value="avif">转为 AVIF（极致压缩）</option>
+                      <option value="jpeg">转为 JPEG</option>
+                      <option value="png">转为 PNG（智能量化）</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="img-form-footer">
+                  <label class="img-check-inline"><input id="img-cmp-strip" type="checkbox" checked /> 顺便移除 EXIF / GPS 隐私元数据</label>
+                  <button type="button" id="btn-img-run-compress" class="btn btn-primary">批量压缩全部已选图片</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 面板 3: 批量格式转换 -->
+            <div id="img-panel-convert" class="img-panel">
+              <div class="surface-card img-form-card">
+                <div class="img-form-head">
+                  <div>
+                    <h3 class="img-sub-title">批量格式转换与 PDF 合成</h3>
+                    <p class="muted-text" style="font-size:12px;margin:2px 0 0;">原生支持 WebP / AVIF / JPG / PNG / ICO 多尺寸图标，以及将多图一键合并为单个 PDF</p>
+                  </div>
+                </div>
+                <div id="img-conv-formats" class="img-fmt-grid">
+                  <button type="button" class="img-fmt-tile active" data-fmt="webp"><strong>WEBP</strong><span>网页高压缩比</span></button>
+                  <button type="button" class="img-fmt-tile" data-fmt="jpeg"><strong>JPEG</strong><span>通用照片格式</span></button>
+                  <button type="button" class="img-fmt-tile" data-fmt="png"><strong>PNG</strong><span>无损透明通道</span></button>
+                  <button type="button" class="img-fmt-tile" data-fmt="avif"><strong>AVIF</strong><span>新一代极致画质</span></button>
+                  <button type="button" class="img-fmt-tile" data-fmt="ico"><strong>ICO</strong><span>网站/应用图标</span></button>
+                  <button type="button" class="img-fmt-tile" data-fmt="pdf_single"><strong>合并 PDF</strong><span>多图合为单份文档</span></button>
+                  <button type="button" class="img-fmt-tile" data-fmt="bmp"><strong>BMP</strong><span>无压缩位图</span></button>
+                  <button type="button" class="img-fmt-tile" data-fmt="tiff"><strong>TIFF</strong><span>印刷归档格式</span></button>
+                </div>
+                <div class="img-form-grid" style="margin-top:14px;">
+                  <div class="img-field">
+                    <label>编码画质 (<span id="img-conv-q-val">88</span>%)</label>
+                    <input id="img-conv-q" type="range" min="20" max="100" value="88" />
+                  </div>
+                  <div class="img-field">
+                    <label>限制最长边</label>
+                    <select id="img-conv-max" class="input-field">
+                      <option value="0">保持原分辨率</option>
+                      <option value="2560">2560px</option>
+                      <option value="1920">1920px</option>
+                      <option value="1280">1280px</option>
+                    </select>
+                  </div>
+                  <div class="img-field">
+                    <label>透明底填充色（转 JPG/BMP/PDF 时）</label>
+                    <div class="img-color-row">
+                      <input id="img-conv-bg" type="color" value="#ffffff" class="img-color-inp" />
+                      <button type="button" class="img-chip" data-convbg="#ffffff">纯白</button>
+                      <button type="button" class="img-chip" data-convbg="#000000">纯黑</button>
+                      <button type="button" class="img-chip" data-convbg="#12141a">黑曜石</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="img-form-footer">
+                  <label class="img-check-inline"><input id="img-conv-strip" type="checkbox" checked /> 清除 EXIF 元数据</label>
+                  <button type="button" id="btn-img-run-convert" class="btn btn-primary">一键批量转换</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 面板 4: GIF 动图工坊 -->
+            <div id="img-panel-gif" class="img-panel">
+              <div class="surface-card img-form-card">
+                <div class="img-subtabs" id="img-gif-subtabs">
+                  <button type="button" class="img-subtab active" data-gifsub="make">多图合成 GIF</button>
+                  <button type="button" class="img-subtab" data-gifsub="video">视频转 GIF (FFmpeg)</button>
+                  <button type="button" class="img-subtab" data-gifsub="split">GIF 拆帧 / 优化压缩</button>
+                </div>
+
+                <!-- 4a: 多图合成 GIF -->
+                <div id="img-gif-sub-make" class="img-subpanel active">
+                  <p class="muted-text" style="font-size:12px;margin:0 0 12px;">将上方队列中勾选的图片按当前顺序合成为动图（可在队列卡片上点左右箭头调整帧顺序）。</p>
+                  <div class="img-form-grid">
+                    <div class="img-field">
+                      <label>单帧停留时长 (<span id="img-gif-delay-val">350</span> ms · 约 <span id="img-gif-fps-est">2.9</span> fps)</label>
+                      <input id="img-gif-delay" type="range" min="40" max="2000" step="10" value="350" />
+                    </div>
+                    <div class="img-field">
+                      <label>输出宽度</label>
+                      <select id="img-gif-w" class="input-field">
+                        <option value="320">320px（表情包轻量）</option>
+                        <option value="480" selected>480px（均衡推荐）</option>
+                        <option value="640">640px（清晰展示）</option>
+                        <option value="800">800px（高清大图）</option>
+                      </select>
+                    </div>
+                    <div class="img-field">
+                      <label>不同尺寸画幅适配</label>
+                      <select id="img-gif-fit" class="input-field">
+                        <option value="cover">居中裁剪铺满（无黑边）</option>
+                        <option value="contain">等比缩放留白居中</option>
+                        <option value="stretch">拉伸填满</option>
+                      </select>
+                    </div>
+                    <div class="img-field">
+                      <label>循环次数（0 = 无限循环）</label>
+                      <input id="img-gif-loop" type="number" class="input-field" value="0" min="0" max="999" />
+                    </div>
+                  </div>
+                  <div class="img-form-footer" style="flex-wrap:wrap;gap:12px;">
+                    <div class="img-checks-row">
+                      <label class="img-check-inline"><input id="img-gif-pingpong" type="checkbox" /> 往返循环 (Boomerang)</label>
+                      <label class="img-check-inline"><input id="img-gif-reverse" type="checkbox" /> 倒放</label>
+                      <label class="img-check-inline"><input id="img-gif-ffmpeg" type="checkbox" checked /> FFmpeg 高清调色板</label>
+                    </div>
+                    <button type="button" id="btn-img-run-gif-make" class="btn btn-primary">合成 GIF 动图</button>
+                  </div>
+                </div>
+
+                <!-- 4b: 视频转 GIF -->
+                <div id="img-gif-sub-video" class="img-subpanel">
+                  <p id="img-vid-hint" class="muted-text" style="font-size:12px;margin:0 0 12px;">请先上传或从 NAS 选取一段视频（MP4 / MOV / WebM，建议截取 15 秒以内以控制 GIF 体积）。</p>
+                  <div class="img-form-grid">
+                    <div class="img-field">
+                      <label>起始时间（秒）</label>
+                      <input id="img-vgif-start" type="number" class="input-field" value="0" min="0" step="0.5" />
+                    </div>
+                    <div class="img-field">
+                      <label>截取时长（秒，最长 30s）</label>
+                      <input id="img-vgif-dur" type="number" class="input-field" value="5" min="0.5" max="30" step="0.5" />
+                    </div>
+                    <div class="img-field">
+                      <label>帧率 FPS (<span id="img-vgif-fps-val">12</span>)</label>
+                      <input id="img-vgif-fps" type="range" min="5" max="24" value="12" />
+                    </div>
+                    <div class="img-field">
+                      <label>输出宽度 & 播放倍速</label>
+                      <div class="img-row-2">
+                        <select id="img-vgif-w" class="input-field">
+                          <option value="320">320px</option>
+                          <option value="480" selected>480px</option>
+                          <option value="640">640px</option>
+                          <option value="720">720px</option>
+                        </select>
+                        <select id="img-vgif-spd" class="input-field">
+                          <option value="0.5">0.5x 慢放</option>
+                          <option value="1" selected>1.0x 原速</option>
+                          <option value="1.5">1.5x 加速</option>
+                          <option value="2">2.0x 二倍速</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="img-form-footer">
+                    <span class="muted-text" style="font-size:12px;">使用 FFmpeg 双遍调色板算法，色彩细腻无花屏</span>
+                    <button type="button" id="btn-img-run-vgif" class="btn btn-primary">将当前视频转为 GIF</button>
+                  </div>
+                </div>
+
+                <!-- 4c: GIF 拆帧与优化 -->
+                <div id="img-gif-sub-split" class="img-subpanel">
+                  <p class="muted-text" style="font-size:12px;margin:0 0 12px;">对队列中当前选中的 GIF 动图进行拆帧导出或瘦身调速。</p>
+                  <div class="img-form-grid">
+                    <div class="img-field">
+                      <label>优化缩放宽度（0 = 保持原宽）</label>
+                      <select id="img-gopt-w" class="input-field">
+                        <option value="0">保持原宽</option>
+                        <option value="320">缩至 320px</option>
+                        <option value="480">缩至 480px</option>
+                        <option value="640">缩至 640px</option>
+                      </select>
+                    </div>
+                    <div class="img-field">
+                      <label>倍速调整</label>
+                      <select id="img-gopt-spd" class="input-field">
+                        <option value="0.5">0.5x 变慢</option>
+                        <option value="1" selected>1.0x 原速</option>
+                        <option value="1.5">1.5x 加快</option>
+                        <option value="2">2.0x 两倍速</option>
+                      </select>
+                    </div>
+                    <div class="img-field">
+                      <label>抽帧压缩</label>
+                      <select id="img-gopt-step" class="input-field">
+                        <option value="1" selected>保留全部帧</option>
+                        <option value="2">每 2 帧保留 1 帧（减半）</option>
+                        <option value="3">每 3 帧保留 1 帧</option>
+                      </select>
+                    </div>
+                    <div class="img-field">
+                      <label>调色板色数</label>
+                      <select id="img-gopt-colors" class="input-field">
+                        <option value="256">256 色（高画质）</option>
+                        <option value="128" selected>128 色（均衡瘦身）</option>
+                        <option value="64">64 色（极限瘦身）</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="img-form-footer">
+                    <button type="button" id="btn-img-run-gif-split" class="btn btn-soft">拆解全部帧为 PNG (ZIP)</button>
+                    <button type="button" id="btn-img-run-gif-opt" class="btn btn-primary">优化压缩此 GIF</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 面板 5: 水印 / 拼图 / 九宫格 / EXIF & 调色板 -->
+            <div id="img-panel-tools" class="img-panel">
+              <div class="surface-card img-form-card">
+                <div class="img-subtabs" id="img-tool-subtabs">
+                  <button type="button" class="img-subtab active" data-toolsub="watermark">批量水印</button>
+                  <button type="button" class="img-subtab" data-toolsub="stitch">长图 / 网格拼图</button>
+                  <button type="button" class="img-subtab" data-toolsub="grid">九宫格切图</button>
+                  <button type="button" class="img-subtab" data-toolsub="inspect">EXIF / 调色板 / Base64</button>
+                </div>
+
+                <!-- 5a: 批量水印 -->
+                <div id="img-tool-sub-watermark" class="img-subpanel active">
+                  <div class="img-form-grid">
+                    <div class="img-field">
+                      <label>水印类型</label>
+                      <select id="img-wm-type" class="input-field">
+                        <option value="text">文字水印（支持中文）</option>
+                        <option value="logo">图片 Logo 水印</option>
+                      </select>
+                    </div>
+                    <div class="img-field" id="img-wm-text-wrap">
+                      <label>水印文字</label>
+                      <input id="img-wm-text" type="text" class="input-field" value="NovaNAS 私有相册" placeholder="输入水印文字" />
+                    </div>
+                    <div class="img-field hidden" id="img-wm-logo-wrap">
+                      <label>选择 Logo 图片（从队列中选一张）</label>
+                      <select id="img-wm-logo-sel" class="input-field"></select>
+                    </div>
+                    <div class="img-field">
+                      <label>位置布局</label>
+                      <select id="img-wm-pos" class="input-field">
+                        <option value="br">右下角</option>
+                        <option value="bl">左下角</option>
+                        <option value="tr">右上角</option>
+                        <option value="tl">左上角</option>
+                        <option value="mc">正中央</option>
+                        <option value="tile">全图斜向平铺（防盗）</option>
+                      </select>
+                    </div>
+                    <div class="img-field">
+                      <label>透明度 (<span id="img-wm-op-val">45</span>%)</label>
+                      <input id="img-wm-op" type="range" min="10" max="100" value="45" />
+                    </div>
+                    <div class="img-field" id="img-wm-size-wrap">
+                      <label>字号 px（0 = 按图片大小自动适配）</label>
+                      <input id="img-wm-size" type="number" class="input-field" value="0" min="0" max="260" />
+                    </div>
+                    <div class="img-field" id="img-wm-color-wrap">
+                      <label>文字颜色</label>
+                      <div class="img-color-row">
+                        <input id="img-wm-color" type="color" value="#ffffff" class="img-color-inp" />
+                        <button type="button" class="img-chip" data-wmcol="#ffffff">纯白</button>
+                        <button type="button" class="img-chip" data-wmcol="#d4b483">香槟金</button>
+                        <button type="button" class="img-chip" data-wmcol="#000000">纯黑</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="img-form-footer">
+                    <span class="muted-text" style="font-size:12px;">将批量应用到队列中全部已勾选的图片</span>
+                    <button type="button" id="btn-img-run-wm" class="btn btn-primary">批量添加水印</button>
+                  </div>
+                </div>
+
+                <!-- 5b: 长图 / 网格拼图 -->
+                <div id="img-tool-sub-stitch" class="img-subpanel">
+                  <div class="img-form-grid">
+                    <div class="img-field">
+                      <label>拼接模式</label>
+                      <select id="img-st-layout" class="input-field">
+                        <option value="vertical">纵向长图拼接（聊天记录/攻略）</option>
+                        <option value="horizontal">横向并排对比</option>
+                        <option value="grid">正方形网格拼图</option>
+                      </select>
+                    </div>
+                    <div class="img-field">
+                      <label>网格列数（仅网格模式）</label>
+                      <select id="img-st-cols" class="input-field">
+                        <option value="2">2 列</option>
+                        <option value="3" selected>3 列</option>
+                        <option value="4">4 列</option>
+                      </select>
+                    </div>
+                    <div class="img-field">
+                      <label>图片间距 px / 圆角 %</label>
+                      <div class="img-row-2">
+                        <input id="img-st-gap" type="number" class="input-field" value="12" min="0" max="80" placeholder="间距 px" />
+                        <input id="img-st-rad" type="number" class="input-field" value="0" min="0" max="20" placeholder="圆角 %" />
+                      </div>
+                    </div>
+                    <div class="img-field">
+                      <label>背景色 & 最大宽度</label>
+                      <div class="img-row-2">
+                        <input id="img-st-bg" type="color" value="#12141a" class="img-color-inp" />
+                        <select id="img-st-maxw" class="input-field">
+                          <option value="1080">1080px</option>
+                          <option value="1440" selected>1440px</option>
+                          <option value="2048">2048px</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="img-form-footer">
+                    <span class="muted-text" style="font-size:12px;">按队列先后顺序拼接已勾选图片（至少 2 张）</span>
+                    <button type="button" id="btn-img-run-stitch" class="btn btn-primary">生成拼接长图</button>
+                  </div>
+                </div>
+
+                <!-- 5c: 九宫格切图 -->
+                <div id="img-tool-sub-grid" class="img-subpanel">
+                  <div class="img-form-grid">
+                    <div class="img-field">
+                      <label>切图模板</label>
+                      <select id="img-grid-tpl" class="input-field">
+                        <option value="3x3" selected>3 × 3 九宫格（朋友圈/小红书）</option>
+                        <option value="2x2">2 × 2 四宫格</option>
+                        <option value="1x3">1 × 3 横向三连图</option>
+                        <option value="3x1">3 × 1 纵向三连图</option>
+                      </select>
+                    </div>
+                    <div class="img-field">
+                      <label>正方形居中裁切</label>
+                      <label class="img-check-inline" style="margin-top:8px;"><input id="img-grid-sq" type="checkbox" checked /> 自动裁成等比正方形格子</label>
+                    </div>
+                  </div>
+                  <div class="img-form-footer">
+                    <span class="muted-text" style="font-size:12px;">对当前选中图片一键切图并自动打包 ZIP</span>
+                    <button type="button" id="btn-img-run-grid" class="btn btn-primary">开始切图</button>
+                  </div>
+                </div>
+
+                <!-- 5d: EXIF / 调色板 / Base64 -->
+                <div id="img-tool-sub-inspect" class="img-subpanel">
+                  <div class="img-inspect-head">
+                    <span class="muted-text" style="font-size:12px;">查看当前选中图片的 EXIF 拍摄信息、GPS 隐私、主色调色板与 Base64 编码</span>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                      <button type="button" id="btn-img-run-inspect" class="btn btn-xs btn-soft">重新解析当前图</button>
+                      <button type="button" id="btn-img-strip-exif" class="btn btn-xs btn-primary">一键批量抹除 EXIF 隐私</button>
+                    </div>
+                  </div>
+                  <div id="img-inspect-body" class="img-inspect-body">
+                    <div class="muted-text" style="font-size:12.5px;padding:12px 0;">请先选中一张图片并点击「重新解析当前图」</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 输出结果工作区 -->
+            <div id="img-results-card" class="surface-card img-results-card hidden">
+              <div class="img-res-head">
+                <div>
+                  <h3 class="img-sub-title" style="margin:0;">处理结果</h3>
+                  <div id="img-res-summary" class="muted-text" style="font-size:12px;margin-top:2px;"></div>
+                </div>
+                <div class="img-res-acts">
+                  <input id="img-save-folder" type="text" class="input-field img-folder-inp" value="/Photos/ImageStudio" title="NAS 保存目录" />
+                  <button type="button" id="btn-img-save-all-nas" class="btn btn-xs btn-soft">全部存入 NAS</button>
+                  <a id="btn-img-zip-dl" class="btn btn-xs btn-primary hidden" href="#" download>打包下载 ZIP</a>
+                  <button type="button" id="btn-img-clear-res" class="btn btn-xs btn-soft">清空结果</button>
+                </div>
+              </div>
+              <div id="img-results-grid" class="img-results-grid"></div>
+            </div>
           </div>
         </section>
 
@@ -1370,7 +3348,7 @@
         <section id="page-connect" class="page">
           <div class="surface-card" id="wol-card" style="margin-bottom:16px;">
             <h3 style="margin-bottom:6px;">🖥️ 远程开机棒 (Wake-on-LAN)</h3>
-            <p class="muted-text" style="margin-bottom:12px;">手机 7×24 在线，出门通过 <code>https://gdynas.top</code> 点一下即可发送局域网魔术包唤醒家里电脑（需电脑主板 BIOS 开启 Wake on LAN）。</p>
+            <p class="muted-text" style="margin-bottom:12px;">手机 7×24 在线，出门通过已配置的外网入口 点一下即可发送局域网魔术包唤醒家里电脑（需电脑主板 BIOS 开启 Wake on LAN）。</p>
             <form id="wol-form" class="ai-cron-form">
               <input id="wol-name" class="field-input" type="text" placeholder="设备名称（如：书房台式机）" required />
               <input id="wol-mac" class="field-input" type="text" placeholder="MAC 地址（如 AA:BB:CC:DD:EE:FF）" required />
@@ -1473,15 +3451,15 @@
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
                   </div>
                   <div class="ios-row-body">
-                    <div class="ios-row-title">桌面壁纸设置 <span id="wp-mode-badge" class="pill-state">随机切换</span></div>
-                    <div class="ios-row-sub">选择固定壁纸、每次刷新随机切换，或上传自定义壁纸</div>
+                    <div class="ios-row-title">桌面壁纸设置 <span id="wp-mode-badge" class="pill-state">定时轮换</span></div>
+                    <div class="ios-row-sub">选择固定壁纸、定时自动轮换，或上传自定义壁纸</div>
                   </div>
                   <span class="ios-chev">›</span>
                 </summary>
                 <div class="ios-details-body">
                   <div class="wp-toolbar">
                     <div class="segmented-tabs" id="wp-mode-tabs">
-                      <button type="button" class="seg-btn active" data-wpmode="random">刷新随机</button>
+                      <button type="button" class="seg-btn active" data-wpmode="random">定时轮换</button>
                       <button type="button" class="seg-btn" data-wpmode="fixed">固定壁纸</button>
                       <button type="button" class="seg-btn" data-wpmode="none">纯净暗黑</button>
                     </div>
@@ -1489,6 +3467,21 @@
                       <button type="button" id="btn-wp-shuffle" class="btn btn-xs btn-soft">换一张</button>
                       <button type="button" id="btn-wp-upload" class="btn btn-xs btn-primary">＋ 上传壁纸</button>
                       <input id="wp-upload-input" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" />
+                    </div>
+                  </div>
+                  <div id="wp-rotate-bar" class="wp-rotate-bar">
+                    <div class="wp-rotate-input-wrap">
+                      <span class="wp-rotate-lbl">轮换间隔</span>
+                      <input id="wp-interval-input" type="number" class="input-field wp-interval-inp" min="5" max="86400" step="5" value="30" />
+                      <span class="wp-rotate-unit">s</span>
+                      <button type="button" id="btn-wp-interval-save" class="btn btn-xs btn-primary">应用</button>
+                    </div>
+                    <div id="wp-interval-presets" class="wp-rotate-presets">
+                      <button type="button" class="img-chip" data-wpiv="15">15s</button>
+                      <button type="button" class="img-chip" data-wpiv="30">30s</button>
+                      <button type="button" class="img-chip" data-wpiv="60">60s</button>
+                      <button type="button" class="img-chip" data-wpiv="180">180s</button>
+                      <button type="button" class="img-chip" data-wpiv="300">300s</button>
                     </div>
                   </div>
                   <div class="lt-tab-bar" id="wp-src-tabs" style="margin-bottom:10px;">
@@ -1576,7 +3569,7 @@
                     <div class="px-addr-block">
                       <span class="px-addr-lbl">局域网代理地址（HTTP / SOCKS5）</span>
                       <button type="button" id="btn-px-copy-lan" class="px-addr-chip" title="点击复制局域网代理地址">
-                        <span id="px-lan-addr">192.168.1.17:7890</span>
+                        <span id="px-lan-addr">—</span>
                         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                       </button>
                     </div>
@@ -1873,49 +3866,6 @@
     </div>
   </div>
 
-  <!-- AI Agent API 配置弹窗 -->
-  <div id="ai-config-modal" class="dialog-overlay hidden">
-    <div class="dialog-card">
-      <div class="dialog-head">
-        <span>AI Agent · API 配置</span>
-        <button id="ai-config-close" class="icon-btn">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-        </button>
-      </div>
-      <form id="ai-config-form" class="stack-form" style="padding:16px;">
-        <div class="btn-group" style="align-items:center;">
-          <select id="ai-cfg-profile-select" class="select-pill" style="flex:1;height:36px;" title="选择已保存的 API 配置"></select>
-          <button type="button" id="btn-ai-add-profile" class="btn btn-sm btn-soft">+ 新增</button>
-          <button type="button" id="btn-ai-del-profile" class="btn btn-sm btn-ghost">删</button>
-        </div>
-        <input id="ai-cfg-name" class="field-input" type="text" placeholder="配置名称，如：DeepSeek / AIHub / Gemini" required />
-        <input id="ai-cfg-baseurl" class="field-input" type="text" placeholder="Base URL，如 https://aihub.dog/v1" required />
-        <input id="ai-cfg-key" class="field-input" type="password" placeholder="API Key（已保存可留空不改）" />
-        <div class="btn-group">
-          <input id="ai-cfg-model" class="field-input" type="text" placeholder="默认模型，如 gpt-6.2-sol" style="flex:1;" />
-          <button type="button" id="btn-ai-fetch-models" class="btn btn-sm btn-soft">拉取模型</button>
-        </div>
-        <textarea id="ai-cfg-prompt" class="field-input" rows="3" placeholder="系统提示词（留空使用默认 NAS 管家设定）" style="padding:10px 12px;height:auto;"></textarea>
-        <div class="btn-group" style="gap:14px;flex-wrap:wrap;font-size:13px;color:var(--text-2);">
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
-            <input id="ai-cfg-tools" type="checkbox" checked />
-            <span>NAS 与联网工具</span>
-          </label>
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
-            <input id="ai-cfg-shell" type="checkbox" />
-            <span>允许 Shell 命令</span>
-          </label>
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
-            <input id="ai-cfg-proxy" type="checkbox" />
-            <span>走全局代理</span>
-          </label>
-        </div>
-        <div id="ai-cfg-status" class="muted-text"></div>
-        <button type="submit" class="btn btn-primary btn-full">保存并启用此配置</button>
-      </form>
-    </div>
-  </div>
-
   <!-- Pica 账号与代理配置弹窗 -->
   <div id="pica-config-modal" class="dialog-overlay hidden">
     <div class="dialog-card">
@@ -1998,89 +3948,551 @@
     </div>
   </div>
 
-  <!-- AI 专属设置中心弹窗（统一收纳模型、API、记忆、技能、定时任务） -->
+  <!-- AI Agent Core v4 专属设置控制台（双栏黑曜石工作室，彻底告别弹窗套弹窗） -->
   <div id="ai-settings-modal" class="dialog-backdrop glass-modal-backdrop hidden">
-    <div class="dialog-card glass-storage-card ai-settings-card">
-      <div class="dialog-head" style="margin-bottom:12px;">
-        <h3 style="margin:0;">AI 助手设置</h3>
-        <button id="btn-close-ai-settings" class="icon-btn" title="关闭">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
-        </button>
-      </div>
+    <div class="ais-studio" role="dialog" aria-modal="true" aria-labelledby="ais-stage-title">
+      <!-- 左侧导航栏（桌面端纵栏 / 移动端顶部横滑胶囊栏） -->
+      <aside class="ais-sidebar">
+        <div class="ais-brand">
+          <div class="ais-brand-icon">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+          </div>
+          <div class="ais-brand-text">
+            <div class="ais-brand-name">Agent Core <span class="ais-ver-pill">v4</span></div>
+            <div class="ais-brand-sub">自主智能体控制台</div>
+          </div>
+          <button type="button" class="icon-btn ais-mobile-close" data-ais-close title="关闭">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+          </button>
+        </div>
 
-      <div class="lt-tab-bar" id="ai-settings-tabs" style="margin-bottom:14px;">
-        <button type="button" class="lt-tab active" data-ais-tab="model">模型与 API</button>
-        <button type="button" class="lt-tab" data-ais-tab="memory">长期记忆</button>
-        <button type="button" class="lt-tab" data-ais-tab="skills">技能插件</button>
-        <button type="button" class="lt-tab" data-ais-tab="cron">定时任务</button>
-      </div>
+        <nav class="ais-nav" id="ai-settings-tabs">
+          <div class="ais-nav-group">基础配置</div>
+          <button type="button" class="ais-nav-item active" data-ais-tab="model">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
+            <span>模型与接口</span>
+            <span id="ais-badge-model" class="ais-nav-badge"></span>
+          </button>
+          <button type="button" class="ais-nav-item" data-ais-tab="core">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <span>自治与人设</span>
+            <span id="ais-badge-core" class="ais-nav-badge"></span>
+          </button>
 
-      <div class="ai-settings-scroll">
-        <!-- Tab 1: 模型与 API -->
-        <div id="ais-panel-model" class="ais-panel">
-          <div class="ios-group" style="margin-bottom:12px;">
-            <div class="ios-row" style="flex-wrap:wrap;gap:10px;">
-              <div class="ios-row-body">
-                <div class="ios-row-title">当前对话模型</div>
-                <div class="ios-row-sub">切换后立即对下一条对话生效</div>
+          <div class="ais-nav-group">扩展能力</div>
+          <button type="button" class="ais-nav-item" data-ais-tab="skills">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+            <span>按需技能</span>
+            <span id="ais-badge-skills" class="ais-nav-badge"></span>
+          </button>
+          <button type="button" class="ais-nav-item" data-ais-tab="mcp">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2v6"/><path d="M8 8h8l-1 5a3 3 0 0 1-6 0L8 8z"/><path d="M12 16v6"/><path d="M5 10H2"/><path d="M22 10h-3"/></svg>
+            <span>MCP 插件</span>
+            <span id="ais-badge-mcp" class="ais-nav-badge"></span>
+          </button>
+          <button type="button" class="ais-nav-item" data-ais-tab="memory">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            <span>长期记忆</span>
+          </button>
+
+          <div class="ais-nav-group">后台自动化</div>
+          <button type="button" class="ais-nav-item" data-ais-tab="cron">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
+            <span>定时任务</span>
+            <span id="ais-badge-cron" class="ais-nav-badge"></span>
+          </button>
+          <button type="button" class="ais-nav-item" data-ais-tab="notify">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span>巡检与通知</span>
+            <span id="ais-badge-notify" class="ais-nav-badge"></span>
+          </button>
+        </nav>
+      </aside>
+
+      <!-- 右侧内容工作区 -->
+      <div class="ais-stage">
+        <header class="ais-stage-head">
+          <div class="ais-stage-titles">
+            <h3 id="ais-stage-title">模型与接口</h3>
+            <p id="ais-stage-sub">管理多套 OpenAI 兼容接口、一键热切服务商并持久化默认对话模型</p>
+          </div>
+          <button id="btn-close-ai-settings" type="button" class="icon-btn ais-desktop-close" data-ais-close title="关闭 (ESC)">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+          </button>
+        </header>
+
+        <div class="ais-stage-body">
+          <!-- ===== 1. 模型与接口 ===== -->
+          <section id="ais-panel-model" class="ais-panel">
+            <!-- 当前生效模型与服务商总览 -->
+            <div class="ais-hero-card">
+              <div class="ais-hero-top">
+                <div class="ais-hero-meta">
+                  <div class="ais-hero-kicker">
+                    <span class="ais-live-dot"></span>
+                    <span>当前生效配置</span>
+                    <span id="ais-active-provider-badge" class="ais-gold-tag">加载中...</span>
+                    <span id="ais-active-proxy-badge" class="ais-soft-tag hidden">代理</span>
+                    <span id="ais-active-test-badge" class="ais-soft-tag hidden"></span>
+                  </div>
+                  <div id="ais-active-url-preview" class="ais-mono-sub">—</div>
+                </div>
+                <div class="ais-hero-picker">
+                  <select id="ai-model-select" class="ais-select" title="切换当前对话模型（自动保存）"></select>
+                  <button type="button" id="btn-ais-test-active" class="btn btn-xs btn-soft" title="向当前接口发送最小对话请求验证真实连通性与延迟">测试连通</button>
+                  <button type="button" id="btn-ais-refresh-models" class="btn btn-xs btn-soft" title="从当前接口实时拉取可用模型列表">刷新列表</button>
+                </div>
               </div>
-              <select id="ai-model-select" class="select-pill" style="min-width:180px;"></select>
+              <div id="ais-quick-model-bar" class="ais-chip-row hidden"></div>
             </div>
-            <div class="ios-row">
-              <div class="ios-row-body">
-                <div class="ios-row-title">API 密钥、多配置与系统提示词</div>
-                <div class="ios-row-sub">管理多套模型接口、工具开关与人设</div>
+
+            <!-- 已保存 API 接口卡片列表 -->
+            <div class="ais-sec-head">
+              <div>
+                <div class="ais-sec-title">API 接口配置集</div>
+                <div class="ais-sec-desc">点击卡片「切换启用」即时生效，所有 Key 仅加密存于手机本地</div>
               </div>
-              <button id="btn-ai-config" type="button" class="btn btn-xs btn-primary">打开配置</button>
+              <button type="button" id="btn-ais-add-profile" class="btn btn-xs btn-primary">＋ 新增接口</button>
             </div>
-          </div>
-        </div>
+            <div id="ais-profiles-list" class="ais-provider-grid"></div>
 
-        <!-- Tab 2: 长期记忆 -->
-        <div id="ais-panel-memory" class="ais-panel hidden">
-          <div class="card-title-row" style="margin-bottom:8px;">
-            <h4 style="margin:0;font-size:13.5px;">长期记忆 (MEMORY.md)</h4>
-            <button id="btn-ai-save-mem" class="btn btn-xs btn-primary">保存记忆</button>
-          </div>
-          <p class="muted-text" style="font-size:12px;margin-bottom:8px;">这里的事实与偏好每次对话会自动注入上下文，也可以直接对话让它记住。</p>
-          <textarea id="ai-memory-editor" class="field-input ai-code-area" rows="7"></textarea>
-          <div class="card-title-row" style="margin:12px 0 6px;">
-            <h4 style="margin:0;font-size:13.5px;">事件日志 (HISTORY.md)</h4>
-            <button id="btn-ai-refresh-mem" class="btn btn-xs btn-soft">刷新</button>
-          </div>
-          <pre id="ai-history-log" class="log-viewer" style="max-height:150px;"></pre>
-        </div>
+            <!-- 内联 API 接口编辑器（不再弹第二层窗口） -->
+            <div id="ais-profile-editor" class="ais-editor-card hidden">
+              <div class="ais-editor-head">
+                <div class="ais-editor-title" id="ais-pe-title">编辑 API 接口</div>
+                <div class="ais-preset-row">
+                  <span class="ais-preset-lbl">快速填充：</span>
+                  <button type="button" class="ais-preset-chip" data-preset="deepseek">DeepSeek</button>
+                  <button type="button" class="ais-preset-chip" data-preset="openai">OpenAI</button>
+                  <button type="button" class="ais-preset-chip" data-preset="openrouter">OpenRouter</button>
+                  <button type="button" class="ais-preset-chip" data-preset="gemini">Gemini</button>
+                  <button type="button" class="ais-preset-chip" data-preset="siliconflow">硅基流动</button>
+                  <button type="button" class="ais-preset-chip" data-preset="ollama">本地 Ollama</button>
+                </div>
+              </div>
 
-        <!-- Tab 3: 技能插件 -->
-        <div id="ais-panel-skills" class="ais-panel hidden">
-          <div class="card-title-row" style="margin-bottom:10px;">
-            <h4 style="margin:0;font-size:13.5px;">Markdown 技能插件</h4>
-            <button id="btn-ai-new-skill" class="btn btn-xs btn-primary">＋ 新建技能</button>
-          </div>
-          <div id="ai-skills-list" class="ai-card-list"></div>
-          <form id="ai-skill-form" class="stack-form ai-inline-form hidden" style="margin-top:12px;">
-            <input id="ai-skill-id" type="hidden" />
-            <input id="ai-skill-name" class="field-input" type="text" placeholder="技能名称，如：番剧追更专家" required />
-            <textarea id="ai-skill-content" class="field-input ai-code-area" rows="5" placeholder="用 Markdown 写明触发场景和执行步骤..." required></textarea>
-            <div class="btn-group">
-              <button type="submit" class="btn btn-sm btn-primary">保存技能</button>
-              <button type="button" id="btn-ai-cancel-skill" class="btn btn-sm btn-soft">取消</button>
+              <form id="ai-config-form" class="ais-form-grid">
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-cfg-name">配置名称</label>
+                  <input id="ai-cfg-name" class="field-input" type="text" placeholder="如：DeepSeek / AIHub / Gemini" required />
+                </div>
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-cfg-baseurl">Base URL（OpenAI 兼容地址）</label>
+                  <input id="ai-cfg-baseurl" class="field-input ais-mono" type="text" placeholder="如：https://api.deepseek.com/v1" required />
+                </div>
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-cfg-key">API Key</label>
+                  <div class="ais-input-combo">
+                    <input id="ai-cfg-key" class="field-input ais-mono" type="password" autocomplete="off" placeholder="sk-...（留空保持原有密钥）" />
+                    <button type="button" id="btn-ais-toggle-key" class="ais-eye-btn" title="显示 / 隐藏密钥">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
+                  </div>
+                </div>
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-cfg-model">默认模型 ID</label>
+                  <div class="ais-input-combo">
+                    <input id="ai-cfg-model" class="field-input ais-mono" type="text" placeholder="如：deepseek-chat / gpt-4o" />
+                    <button type="button" id="btn-ai-fetch-models" class="btn btn-xs btn-soft" style="flex-shrink:0;">拉取模型</button>
+                  </div>
+                </div>
+
+                <!-- 实时探测返回的模型快选区 -->
+                <div id="ais-fetched-models-wrap" class="ais-fetched-box hidden">
+                  <div class="ais-fetched-top">
+                    <span id="ais-fetched-meta" class="ais-fetched-meta"></span>
+                    <input id="ais-fetched-search" class="ais-mini-search" type="text" placeholder="过滤模型名..." />
+                  </div>
+                  <div id="ais-fetched-chips" class="ais-chip-row"></div>
+                </div>
+
+                <div class="ais-toggle-row">
+                  <div>
+                    <div class="ais-row-title">走全局代理访问</div>
+                    <div class="ais-row-sub">通过手机内置 Mihomo（127.0.0.1:7890）转发请求，直连国内接口建议关闭</div>
+                  </div>
+                  <label class="ais-switch"><input id="ai-cfg-proxy" type="checkbox" /><span class="ais-slider"></span></label>
+                </div>
+
+                <div id="ai-cfg-status" class="ais-status-bar hidden"></div>
+
+                <div class="ais-form-actions">
+                  <button type="button" id="btn-ais-test-profile" class="btn btn-xs btn-soft" style="margin-right:auto;">测试连通性</button>
+                  <button type="button" id="btn-ais-cancel-profile" class="btn btn-xs btn-ghost">取消</button>
+                  <button type="button" id="btn-ais-save-only" class="btn btn-xs btn-soft">仅保存</button>
+                  <button type="submit" id="btn-ais-save-activate" class="btn btn-xs btn-primary">保存并立即启用</button>
+                </div>
+              </form>
             </div>
-          </form>
-        </div>
+          </section>
 
-        <!-- Tab 4: 定时任务 -->
-        <div id="ais-panel-cron" class="ais-panel hidden">
-          <form id="ai-cron-form" class="ai-cron-form">
-            <input id="ai-cron-name" class="field-input" type="text" placeholder="任务名称（如：每日科技早报）" required />
-            <input id="ai-cron-time" class="field-input" type="text" placeholder="每天时间 HH:MM（如 08:00）" />
-            <input id="ai-cron-interval" class="field-input" type="number" min="0" placeholder="或每隔 N 分钟（>=5）" />
-            <input id="ai-cron-prompt" class="field-input" type="text" placeholder="定时指令（如：搜今日科技新闻写进剪贴板）" style="grid-column:1/-1;" required />
-            <button type="submit" class="btn btn-sm btn-primary" style="grid-column:1/-1;">＋ 添加定时任务</button>
-          </form>
-          <div id="ai-cron-list" class="ai-card-list" style="margin-top:12px;"></div>
+          <!-- ===== 2. 自治与人设 ===== -->
+          <section id="ais-panel-core" class="ais-panel hidden">
+            <!-- v4 能力架构条 -->
+            <div class="ais-v4-strip">
+              <div class="ais-v4-head">
+                <span class="ais-gold-tag">Agent Core v4</span>
+                <span class="ais-v4-desc">按需动态工具集（省 ~65% Schema Token）+ 独立子代理 + 后台 SSE 引擎</span>
+              </div>
+              <div class="ais-v4-pills">
+                <span class="ais-tool-pill active">核心 9 工具</span>
+                <span class="ais-tool-pill">code_dev</span>
+                <span class="ais-tool-pill">nas_ops</span>
+                <span class="ais-tool-pill">media_files</span>
+                <span class="ais-tool-pill">life_pc</span>
+                <span class="ais-tool-pill">web_net</span>
+                <span class="ais-tool-pill">automation</span>
+                <span class="ais-tool-pill">mcp</span>
+                <span class="ais-tool-pill sub">Subagent: research / coder / ops</span>
+              </div>
+            </div>
+
+            <form id="ai-core-form" class="ais-stack">
+              <div class="ais-card-group">
+                <div class="ais-setting-row">
+                  <div class="ais-row-meta">
+                    <div class="ais-row-title">新对话默认工作模式</div>
+                    <div class="ais-row-sub">决定对话开始时的工具路由策略与技能预挂载</div>
+                  </div>
+                  <div class="ais-seg" id="ais-default-mode-group">
+                    <button type="button" class="ais-seg-btn active" data-mode="auto">⚡ 自动</button>
+                    <button type="button" class="ais-seg-btn" data-mode="chat">💬 闲聊</button>
+                    <button type="button" class="ais-seg-btn" data-mode="dev">🛠️ 开发</button>
+                    <button type="button" class="ais-seg-btn" data-mode="ops">📡 运维</button>
+                  </div>
+                </div>
+
+                <div class="ais-setting-row">
+                  <div class="ais-row-meta">
+                    <div class="ais-row-title">启用 NAS 与联网工具</div>
+                    <div class="ais-row-sub">允许读写文件、查询系统状态、搜索网络、记账与控制电脑</div>
+                  </div>
+                  <label class="ais-switch"><input id="ai-cfg-tools" type="checkbox" checked /><span class="ais-slider"></span></label>
+                </div>
+
+                <div class="ais-setting-row">
+                  <div class="ais-row-meta">
+                    <div class="ais-row-title">最高系统权限（代码编辑 + Shell + 热部署）</div>
+                    <div class="ais-row-sub">允许读写 <code>~/novanas</code> 源码、执行 Termux 命令与 <code>safe_deploy.sh</code> 自动回滚部署</div>
+                  </div>
+                  <label class="ais-switch"><input id="ai-core-shell" type="checkbox" checked /><span class="ais-slider"></span></label>
+                </div>
+
+                <div class="ais-setting-row ais-setting-row-col">
+                  <div class="ais-range-head">
+                    <div class="ais-row-meta">
+                      <div class="ais-row-title">单次最大自主思考轮次</div>
+                      <div class="ais-row-sub">复杂代码改造或运维排障建议 16~25 轮</div>
+                    </div>
+                    <span id="ai-core-rounds-val" class="ais-gold-tag">20 轮</span>
+                  </div>
+                  <input id="ai-core-rounds" class="ais-range" type="range" min="4" max="30" step="1" value="20" />
+                </div>
+              </div>
+
+              <!-- 系统提示词 / 人设 -->
+              <div class="ais-card-group ais-prompt-card">
+                <div class="ais-prompt-head">
+                  <div>
+                    <div class="ais-row-title">自定义系统提示词（人设与行为偏好）</div>
+                    <div class="ais-row-sub">留空使用内置 NovaNAS 全能管家设定，会与长期记忆和按需技能目录自动融合</div>
+                  </div>
+                  <div class="ais-preset-row">
+                    <button type="button" class="ais-preset-chip ais-prompt-preset" data-prompt-preset="default">恢复默认</button>
+                    <button type="button" class="ais-preset-chip ais-prompt-preset" data-prompt-preset="engineer">极客工程师</button>
+                    <button type="button" class="ais-preset-chip ais-prompt-preset" data-prompt-preset="concise">极简干练</button>
+                  </div>
+                </div>
+                <textarea id="ai-cfg-prompt" class="field-input ais-code-editor" rows="5" placeholder="例：回答一律简洁直给，优先用表格展示数据，涉及系统修改前先说明影响范围..."></textarea>
+                <div class="ais-prompt-foot">
+                  <span id="ais-prompt-count" class="ais-mono-sub">0 / 4000 字符</span>
+                  <button type="submit" class="btn btn-xs btn-primary">保存自治与人设配置</button>
+                </div>
+              </div>
+            </form>
+          </section>
+
+          <!-- ===== 3. 按需技能 ===== -->
+          <section id="ais-panel-skills" class="ais-panel hidden">
+            <div class="ais-toolbar">
+              <div class="ais-search-wrap">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                <input id="ais-skill-search" type="text" placeholder="搜索技能名称或触发条件..." />
+              </div>
+              <button id="btn-ai-new-skill" type="button" class="btn btn-xs btn-primary">＋ 新建技能</button>
+            </div>
+            <p class="ais-hint-line">平时仅注入 1 行触发目录（零冗余）；只有命中场景时 Agent 才会调用 <code>load_skill</code> 按需读取完整操作手册。</p>
+
+            <form id="ai-skill-form" class="ais-editor-card hidden">
+              <div class="ais-editor-head">
+                <div class="ais-editor-title" id="ai-skill-editor-title">新建按需技能</div>
+              </div>
+              <div class="ais-form-grid">
+                <input id="ai-skill-id" type="hidden" />
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-skill-name">技能名称</label>
+                  <input id="ai-skill-name" class="field-input" type="text" placeholder="如：番剧追更专家 / 家庭运维规范" required />
+                </div>
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-skill-desc">一句话触发条件（展示在索引中）</label>
+                  <input id="ai-skill-desc" class="field-input" type="text" placeholder="当用户询问某某场景时加载本技能" />
+                </div>
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-skill-content">完整 Markdown 手册</label>
+                  <textarea id="ai-skill-content" class="field-input ais-code-editor" rows="7" placeholder="用 Markdown 写明操作步骤、工具用法与避坑规范..." required></textarea>
+                </div>
+                <div class="ais-form-actions">
+                  <button type="button" id="btn-ai-cancel-skill" class="btn btn-xs btn-ghost">取消</button>
+                  <button type="submit" class="btn btn-xs btn-primary">保存技能</button>
+                </div>
+              </div>
+            </form>
+
+            <div id="ai-skills-list" class="ais-list-grid"></div>
+          </section>
+
+          <!-- ===== 4. MCP 插件 ===== -->
+          <section id="ais-panel-mcp" class="ais-panel hidden">
+            <div class="ais-toolbar">
+              <div class="ais-hint-line" style="margin:0;">零依赖原生 JSON-RPC 2.0 客户端，支持远程 Streamable HTTP/SSE 与本地 Stdio Server；探测后通过 <code>load_toolset(['mcp'])</code> 按需挂载。</div>
+              <button id="btn-ai-new-mcp" type="button" class="btn btn-xs btn-primary" style="flex-shrink:0;">＋ 接入 MCP</button>
+            </div>
+
+            <form id="ai-mcp-form" class="ais-editor-card hidden">
+              <div class="ais-editor-head">
+                <div class="ais-editor-title" id="ai-mcp-editor-title">接入 MCP 外部插件</div>
+                <div class="ais-seg" id="ais-mcp-tp-seg">
+                  <button type="button" class="ais-seg-btn active" data-tp="http">HTTP / SSE</button>
+                  <button type="button" class="ais-seg-btn" data-tp="stdio">本地 Stdio</button>
+                </div>
+              </div>
+              <div class="ais-form-grid">
+                <input id="ai-mcp-id" type="hidden" />
+                <input id="ai-mcp-transport" type="hidden" value="http" />
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-mcp-name">插件名称</label>
+                  <input id="ai-mcp-name" class="field-input" type="text" placeholder="如：GitHub / Context7 / Memory Server" required />
+                </div>
+                <div id="ai-mcp-http-fields" class="ais-form-grid">
+                  <div class="ais-field">
+                    <label class="ais-label" for="ai-mcp-url">Endpoint URL</label>
+                    <input id="ai-mcp-url" class="field-input ais-mono" type="url" placeholder="https://mcp.example.com/mcp" />
+                  </div>
+                  <div class="ais-field">
+                    <label class="ais-label" for="ai-mcp-auth">Authorization Header（可选，加密存本地）</label>
+                    <input id="ai-mcp-auth" class="field-input ais-mono" type="password" autocomplete="off" placeholder="Bearer xxx（编辑时留空保留原有鉴权）" />
+                  </div>
+                </div>
+                <div id="ai-mcp-stdio-fields" class="ais-form-grid hidden">
+                  <div class="ais-field">
+                    <label class="ais-label" for="ai-mcp-cmd">可执行命令</label>
+                    <input id="ai-mcp-cmd" class="field-input ais-mono" type="text" placeholder="如：npx 或 python3" />
+                  </div>
+                  <div class="ais-field">
+                    <label class="ais-label" for="ai-mcp-args">启动参数（空格分隔）</label>
+                    <input id="ai-mcp-args" class="field-input ais-mono" type="text" placeholder="如：-y @modelcontextprotocol/server-memory" />
+                  </div>
+                </div>
+                <div class="ais-form-actions">
+                  <button type="button" id="btn-ai-cancel-mcp" class="btn btn-xs btn-ghost">取消</button>
+                  <button type="submit" class="btn btn-xs btn-primary">保存并探测工具</button>
+                </div>
+              </div>
+            </form>
+
+            <div id="ai-mcp-list" class="ais-list-grid"></div>
+          </section>
+
+          <!-- ===== 5. 长期记忆 ===== -->
+          <section id="ais-panel-memory" class="ais-panel hidden">
+            <div class="ais-card-group ais-prompt-card">
+              <div class="ais-prompt-head">
+                <div>
+                  <div class="ais-row-title">长期记忆 <code>MEMORY.md</code></div>
+                  <div class="ais-row-sub">每次对话自动注入上下文，支持 Ctrl/Cmd + S 快速保存</div>
+                </div>
+                <div class="btn-group">
+                  <span id="ais-mem-stats" class="ais-mono-sub"></span>
+                  <button id="btn-ai-save-mem" type="button" class="btn btn-xs btn-primary">保存记忆</button>
+                </div>
+              </div>
+              <textarea id="ai-memory-editor" class="field-input ais-code-editor" rows="10" placeholder="记录你的设备拓扑、习惯偏好与经验教训..."></textarea>
+            </div>
+
+            <div class="ais-card-group ais-prompt-card" style="margin-top:12px;">
+              <div class="ais-prompt-head">
+                <div>
+                  <div class="ais-row-title">自动事件日志 <code>HISTORY.md</code></div>
+                  <div class="ais-row-sub">记录 Agent 执行过的重要变更、定时任务与记账流水（最近 80 条）</div>
+                </div>
+                <button id="btn-ai-refresh-mem" type="button" class="btn btn-xs btn-soft">刷新</button>
+              </div>
+              <pre id="ai-history-log" class="ais-log-box"></pre>
+            </div>
+          </section>
+
+          <!-- ===== 6. 定时任务 ===== -->
+          <section id="ais-panel-cron" class="ais-panel hidden">
+            <div class="ais-toolbar">
+              <div class="ais-hint-line" style="margin:0;">后台自动按计划唤醒 Agent 执行并推送结果到收件箱/外部通知。</div>
+              <button id="btn-ai-new-cron" type="button" class="btn btn-xs btn-primary" style="flex-shrink:0;">＋ 新建任务</button>
+            </div>
+
+            <form id="ai-cron-form" class="ais-editor-card hidden">
+              <div class="ais-editor-head">
+                <div class="ais-editor-title" id="ai-cron-editor-title">新建定时任务</div>
+                <div class="ais-seg" id="ais-cron-mode-seg">
+                  <button type="button" class="ais-seg-btn active" data-cmode="daily">每天定时</button>
+                  <button type="button" class="ais-seg-btn" data-cmode="interval">循环间隔</button>
+                  <button type="button" class="ais-seg-btn" data-cmode="manual">仅手动</button>
+                </div>
+              </div>
+              <div class="ais-form-grid">
+                <input id="ai-cron-id" type="hidden" />
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-cron-name">任务名称</label>
+                  <input id="ai-cron-name" class="field-input" type="text" placeholder="如：每日科技早报 / 晚间磁盘健康巡检" required />
+                </div>
+                <div id="ais-cron-daily-wrap" class="ais-field">
+                  <label class="ais-label" for="ai-cron-time">每日触发时间（24 小时制）</label>
+                  <input id="ai-cron-time" class="field-input ais-mono" type="time" value="08:30" />
+                </div>
+                <div id="ais-cron-interval-wrap" class="ais-field hidden">
+                  <label class="ais-label" for="ai-cron-interval">间隔分钟数（至少 5 分钟）</label>
+                  <div class="ais-input-combo">
+                    <input id="ai-cron-interval" class="field-input ais-mono" type="number" min="5" max="1440" value="60" />
+                    <div class="ais-preset-row">
+                      <button type="button" class="ais-preset-chip ais-iv-chip" data-iv="15">15分</button>
+                      <button type="button" class="ais-preset-chip ais-iv-chip" data-iv="30">30分</button>
+                      <button type="button" class="ais-preset-chip ais-iv-chip" data-iv="60">1小时</button>
+                      <button type="button" class="ais-preset-chip ais-iv-chip" data-iv="360">6小时</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-cron-prompt">自动执行指令</label>
+                  <textarea id="ai-cron-prompt" class="field-input ais-code-editor" rows="3" placeholder="如：汇总今日科技与 AI 热榜要点，精炼为 5 条写入剪贴板并通知我" required></textarea>
+                </div>
+                <div class="ais-form-actions">
+                  <button type="button" id="btn-ai-cancel-cron" class="btn btn-xs btn-ghost">取消</button>
+                  <button type="submit" id="btn-ai-cron-submit" class="btn btn-xs btn-primary">创建定时任务</button>
+                </div>
+              </div>
+            </form>
+
+            <div id="ai-cron-list" class="ais-list-grid"></div>
+          </section>
+
+          <!-- ===== 7. 巡检与通知 ===== -->
+          <section id="ais-panel-notify" class="ais-panel hidden">
+            <form id="ai-notify-form" class="ais-stack">
+              <div class="ais-card-group">
+                <div class="ais-setting-row">
+                  <div class="ais-row-meta">
+                    <div class="ais-row-title">零 Token 心跳巡检</div>
+                    <div class="ais-row-sub" id="ai-hb-status-txt">定时检测磁盘/温度/服务/外网，无异常静默 0 Token</div>
+                  </div>
+                  <div class="ais-hb-ctrl">
+                    <div class="ais-num-unit">
+                      <span>每</span>
+                      <input id="ai-core-hb-min" class="ais-num-inp" type="number" min="5" max="360" value="30" />
+                      <span>分钟</span>
+                    </div>
+                    <label class="ais-switch"><input id="ai-core-hb" type="checkbox" checked /><span class="ais-slider"></span></label>
+                  </div>
+                </div>
+
+                <div class="ais-setting-row">
+                  <div class="ais-row-meta">
+                    <div class="ais-row-title">后台长任务完成主动推送</div>
+                    <div class="ais-row-sub">锁屏/切后台时 Agent 跑完长任务自动触发外部消息提醒</div>
+                  </div>
+                  <label class="ais-switch"><input id="ai-core-notify-long" type="checkbox" checked /><span class="ais-slider"></span></label>
+                </div>
+
+                <div class="ais-setting-row ais-setting-row-col">
+                  <div class="ais-row-meta">
+                    <div class="ais-row-title">外部推送通道（Bark / 企业微信 / 钉钉 / Telegram / Webhook）</div>
+                    <div class="ais-row-sub">填入推送 Webhook 后，异常告警、定时任务与长任务完成将直达手机弹窗</div>
+                  </div>
+                  <div class="ais-input-combo">
+                    <input id="ai-core-notify-url" class="field-input ais-mono" type="url" placeholder="例：https://api.day.app/你的BarkKey/ 或企微/钉钉/Telegram Webhook" />
+                    <button type="button" id="btn-ai-clear-notify" class="btn btn-xs btn-ghost hidden" title="清除已保存的推送通道">清除</button>
+                  </div>
+                  <div class="ais-form-actions" style="margin-top:4px;">
+                    <button type="button" id="btn-ai-hb-now" class="btn btn-xs btn-soft">立即体检</button>
+                    <button type="button" id="btn-ai-test-notify" class="btn btn-xs btn-soft">测试推送</button>
+                    <button type="submit" class="btn btn-xs btn-primary">保存巡检与推送</button>
+                  </div>
+                </div>
+              </div>
+            </form>
+
+            <div class="ais-sec-head" style="margin-top:16px;">
+              <div>
+                <div class="ais-sec-title">后台实时运行 &amp; 收件箱</div>
+                <div class="ais-sec-desc">定时任务产出、后台长任务汇报与异常告警</div>
+              </div>
+              <div class="btn-group">
+                <button type="button" id="btn-ai-inbox-refresh" class="btn btn-xs btn-soft">刷新</button>
+                <button type="button" id="btn-ai-inbox-clear" class="btn btn-xs btn-ghost">清空</button>
+              </div>
+            </div>
+            <div id="ai-inbox-list" class="ais-list-grid"></div>
+          </section>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Keep 风格沉浸式居家语音跟练播放器 -->
+  <div id="fit-player-modal" class="dialog-backdrop glass-modal-backdrop hidden">
+    <div class="fit-pl-shell" role="dialog" aria-modal="true">
+      <header class="fit-pl-head">
+        <div class="fit-pl-head-l">
+          <span id="fit-pl-step-badge" class="ais-gold-tag">1 / 6</span>
+          <span id="fit-pl-title" class="fit-pl-title">居家全身激活</span>
+        </div>
+        <div class="fit-pl-head-r">
+          <button type="button" id="btn-fit-pl-voice" class="btn btn-xs btn-soft">语音：开</button>
+          <button type="button" id="btn-fit-pl-close" class="icon-btn" title="退出跟练 (进度已实时保存)">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </header>
+      <div class="fit-pl-prog-track"><div id="fit-pl-prog-fill" class="fit-pl-prog-fill" style="width:0%"></div></div>
+      <div id="fit-pl-stage" class="fit-pl-stage"></div>
+    </div>
+  </div>
+
+  <!-- AI 产物黑曜石实时预览浮窗（SVG/HTML 动画、图片、Markdown 文档、代码、音视频、PDF 一键直开） -->
+  <div id="ai-artifact-modal" class="dialog-backdrop glass-modal-backdrop hidden">
+    <div class="ai-art-dialog" role="dialog" aria-modal="true" aria-labelledby="ai-art-title">
+      <header class="ai-art-head">
+        <div class="ai-art-head-l">
+          <span id="ai-art-kind" class="ais-gold-tag">FILE</span>
+          <div class="ai-art-titles">
+            <h3 id="ai-art-title">产物预览</h3>
+            <div id="ai-art-meta" class="ais-mono-sub" style="margin-top:2px;">—</div>
+          </div>
+        </div>
+        <div class="ai-art-head-r">
+          <div id="ai-art-view-seg" class="ais-seg hidden">
+            <button type="button" class="ais-seg-btn active" data-art-view="preview">预览</button>
+            <button type="button" class="ais-seg-btn" data-art-view="source">源码</button>
+          </div>
+          <button type="button" id="btn-ai-art-bg" class="btn btn-xs btn-soft hidden" title="切换浅色 / 深色画布背景">浅色画布</button>
+          <button type="button" id="btn-ai-art-copy" class="btn btn-xs btn-soft hidden">复制</button>
+          <button type="button" id="btn-ai-art-edit" class="btn btn-xs btn-soft hidden">在线编辑</button>
+          <button type="button" id="btn-ai-art-locate" class="btn btn-xs btn-soft hidden">所在目录</button>
+          <a id="btn-ai-art-newtab" class="btn btn-xs btn-soft" target="_blank" rel="noopener">新窗口</a>
+          <a id="btn-ai-art-download" class="btn btn-xs btn-primary" download>下载</a>
+          <button type="button" id="btn-close-ai-artifact" class="icon-btn" title="关闭 (ESC)">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </header>
+      <div id="ai-art-body" class="ai-art-body"></div>
     </div>
   </div>
 
@@ -2120,6 +4532,55 @@
     </div>
   </div>
 
+  <!-- 图片工坊：前后对比预览弹窗 -->
+  <div id="img-compare-modal" class="dialog-backdrop glass-modal-backdrop hidden">
+    <div class="dialog-card img-cmp-modal-card">
+      <div class="img-modal-head">
+        <div id="img-cmp-title" class="img-modal-title">画质对比预览</div>
+        <button type="button" id="btn-img-cmp-close" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="img-cmp-body">
+        <div id="img-cmp-stage" class="img-cmp-stage">
+          <img id="img-cmp-after" class="img-cmp-img" alt="after" />
+          <div id="img-cmp-before-clip" class="img-cmp-before-clip">
+            <img id="img-cmp-before" class="img-cmp-img" alt="before" />
+          </div>
+          <div id="img-cmp-divider" class="img-cmp-divider"><span>⇄</span></div>
+          <div class="img-cmp-tag img-cmp-tag-l" id="img-cmp-tag-l">原图</div>
+          <div class="img-cmp-tag img-cmp-tag-r" id="img-cmp-tag-r">处理后</div>
+          <input id="img-cmp-slider" type="range" min="0" max="100" value="50" class="img-cmp-range" />
+        </div>
+        <div id="img-cmp-single" class="img-cmp-single hidden">
+          <img id="img-cmp-single-img" alt="preview" />
+        </div>
+      </div>
+      <div class="img-cmp-foot">
+        <span id="img-cmp-meta" class="muted-text" style="font-size:12px;"></span>
+        <a id="img-cmp-dl" class="btn btn-xs btn-primary" href="#" download>下载原图</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- 图片工坊：从 NAS 选图弹窗 -->
+  <div id="img-nas-modal" class="dialog-backdrop glass-modal-backdrop hidden">
+    <div class="dialog-card img-nas-modal-card">
+      <div class="img-modal-head">
+        <div class="img-modal-title">从 NAS 网盘选取图片 / 视频</div>
+        <button type="button" id="btn-img-nas-close" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="img-nas-bar">
+        <button type="button" id="btn-img-nas-up" class="btn btn-xs btn-soft">上级目录</button>
+        <span id="img-nas-path" class="img-nas-path">/Photos</span>
+        <div class="img-nas-quick">
+          <button type="button" class="img-chip" data-nasdir="/Photos">/Photos</button>
+          <button type="button" class="img-chip" data-nasdir="/Files">/Files</button>
+          <button type="button" class="img-chip" data-nasdir="/Downloads">/Downloads</button>
+        </div>
+      </div>
+      <div id="img-nas-list" class="img-nas-list"></div>
+    </div>
+  </div>
+
   <!-- Spotlight / Raycast 风格全局快捷搜索 (Ctrl+K) -->
   <div id="cmdk-modal" class="dialog-backdrop glass-modal-backdrop hidden">
     <div class="cmdk-box">
@@ -2138,6 +4599,6 @@
 
   <div id="toast" class="toast hidden"></div>
   <script src="/hls.min.js"></script>
-  <script src="/app.js?v=20261127px1"></script>
+  <script src="/app.js?v=20261201archive"></script>
 </body>
 </html>

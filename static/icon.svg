@@ -1,18 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="novaBg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#f472b6"/>
-      <stop offset="50%" stop-color="#8b5cf6"/>
-      <stop offset="100%" stop-color="#38bdf8"/>
+    <linearGradient id="novaObsidian" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22252d"/>
+      <stop offset="55%" stop-color="#14161b"/>
+      <stop offset="100%" stop-color="#0b0c10"/>
     </linearGradient>
-    <linearGradient id="novaCore" x1="18" y1="14" x2="46" y2="50" gradientUnits="userSpaceOnUse">
+    <linearGradient id="novaBorder" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.32"/>
+      <stop offset="50%" stop-color="#d4b483" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.12"/>
+    </linearGradient>
+    <linearGradient id="novaStar" x1="18" y1="14" x2="46" y2="50" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="100%" stop-color="#fbcfe8"/>
+      <stop offset="100%" stop-color="#f3ead8"/>
     </linearGradient>
   </defs>
-  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#novaBg)"/>
-  <rect x="5.5" y="5.5" width="53" height="53" rx="14.5" stroke="#ffffff" stroke-opacity="0.28" stroke-width="1.5"/>
-  <path d="M32 13L37.4 26.6L51 32L37.4 37.4L32 51L26.6 37.4L13 32L26.6 26.6L32 13Z" fill="url(#novaCore)"/>
-  <circle cx="46.5" cy="17.5" r="2.6" fill="#ffffff" fill-opacity="0.9"/>
-  <circle cx="18.5" cy="45.5" r="1.8" fill="#ffffff" fill-opacity="0.7"/>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#novaObsidian)"/>
+  <rect x="5" y="5" width="54" height="54" rx="15" stroke="url(#novaBorder)" stroke-width="2"/>
+  <path d="M32 14L36.8 27.2L50 32L36.8 36.8L32 50L27.2 36.8L14 32L27.2 27.2L32 14Z" fill="url(#novaStar)"/>
+  <circle cx="45.5" cy="18.5" r="2.4" fill="#d4b483" fill-opacity="0.95"/>
 </svg>

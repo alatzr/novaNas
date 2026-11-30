@@ -3,129 +3,1053 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg?v=20261127gm11" />
   <title>NovaNAS 云游戏厅</title>
   <style>
+    :root {
+      --bg: #08090d;
+      --glass: rgba(14, 16, 22, 0.88);
+      --border: rgba(255, 255, 255, 0.11);
+      --gold: #d4b483;
+      --gold-soft: rgba(212, 180, 131, 0.16);
+      --gold-border: rgba(212, 180, 131, 0.44);
+      --text: #f6f3ec;
+      --muted: rgba(246, 243, 236, 0.58);
+    }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { width: 100%; height: 100%; background: #07090f; color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; overflow: hidden; display: flex; flex-direction: column; }
+    html, body {
+      width: 100%; height: 100%; background: var(--bg); color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      overflow: hidden; display: flex; flex-direction: column;
+      user-select: none; -webkit-user-select: none;
+    }
+
+    /* Top Bar */
     .play-bar {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
-      background: rgba(13, 17, 28, 0.88); backdrop-filter: blur(18px);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.12); flex-shrink: 0; z-index: 20;
+      padding: calc(7px + env(safe-area-inset-top)) 10px 7px;
+      background: var(--glass); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+      border-bottom: 1px solid var(--border); flex-shrink: 0; z-index: 30;
+      transition: transform 0.22s ease, opacity 0.22s ease;
     }
-    .play-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
-    .play-title { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .core-badge { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: rgba(139, 92, 246, 0.25); color: #ddd6fe; border: 1px solid rgba(167, 139, 250, 0.35); flex-shrink: 0; }
-    .play-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    body.bar-collapsed .play-bar {
+      display: none;
+    }
+    .play-left { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; overflow: hidden; }
+    .play-title {
+      font-size: 13.5px; font-weight: 700; color: var(--text);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1;
+    }
+    .core-badge {
+      font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+      background: var(--gold-soft); color: #ebd4a8; border: 1px solid var(--gold-border);
+      flex-shrink: 0; letter-spacing: 0.3px;
+    }
+    .auto-pill {
+      font-size: 10.5px; padding: 2px 7px; border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14); color: #6ee7b7;
+      border: 1px solid rgba(16, 185, 129, 0.32); flex-shrink: 0;
+    }
+    .play-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; flex-wrap: nowrap; }
+
+    /* Bottom Floating Virtual Gamepad Toggle */
+    #btn-toggle-vpad {
+      position: fixed;
+      bottom: calc(10px + env(safe-area-inset-bottom));
+      right: 12px;
+      z-index: 42;
+      display: none;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(14, 16, 22, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--gold-border);
+      color: #ebd4a8;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    }
+    #btn-toggle-vpad:active { transform: scale(0.96); }
     .pbtn {
-      border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.08);
-      color: #fff; font-size: 12px; padding: 5px 10px; border-radius: 9px; cursor: pointer;
+      border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06);
+      color: var(--text); font-size: 12px; padding: 5px 9px; border-radius: 9px;
+      cursor: pointer; white-space: nowrap; transition: all 0.15s ease;
+      display: inline-flex; align-items: center; gap: 4px;
     }
-    .pbtn.primary { background: linear-gradient(135deg, #ec4899, #8b5cf6); border-color: transparent; font-weight: 600; }
-    #game-wrap { flex: 1; width: 100%; min-height: 0; position: relative; }
+    .pbtn:hover { border-color: var(--gold-border); background: rgba(212, 180, 131, 0.12); }
+    .pbtn.primary {
+      background: linear-gradient(135deg, #d4b483, #b58d52);
+      border-color: transparent; color: #14110c; font-weight: 700;
+    }
+    .pbtn.primary:hover { filter: brightness(1.06); }
+    .pbtn.icon-only { padding: 5px 8px; }
+    .pselect {
+      border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(20, 22, 30, 0.9);
+      color: #ebd4a8; font-size: 11.5px; padding: 4px 7px; border-radius: 9px; cursor: pointer;
+      outline: none;
+    }
+
+    /* Floating Mini Toggle when bar collapsed */
+    #btn-bar-expand {
+      position: fixed; top: calc(8px + env(safe-area-inset-top)); right: 10px; z-index: 45;
+      display: none; align-items: center; gap: 5px;
+      padding: 5px 10px; border-radius: 999px;
+      background: rgba(14, 16, 22, 0.72); backdrop-filter: blur(12px);
+      border: 1px solid var(--gold-border); color: #ebd4a8;
+      font-size: 11.5px; font-weight: 600; cursor: pointer; opacity: 0.75;
+      transition: opacity 0.16s;
+    }
+    #btn-bar-expand:hover { opacity: 1; }
+    body.bar-collapsed #btn-bar-expand { display: inline-flex; }
+
+    /* Stage */
+    #game-wrap { flex: 1; width: 100%; min-height: 0; position: relative; background: #050608; }
     #game { width: 100%; height: 100%; }
+    #game canvas { touch-action: none; }
+    /* Prevent virtual gamepad wrapper divs from blocking NDS touchscreen clicks */
+    .ejs_virtualGamepad_parent,
+    .ejs_virtualGamepad_top,
+    .ejs_virtualGamepad_bottom,
+    .ejs_virtualGamepad_left,
+    .ejs_virtualGamepad_right {
+      pointer-events: none !important;
+    }
+    .ejs_virtualGamepad_button,
+    .ejs_virtualGamepad_dpad,
+    .ejs_virtualGamepad_parent button,
+    .ejs_virtualGamepad_parent .ejs_dpad_main,
+    .ejs_virtualGamepad_parent [class*="zone"] {
+      pointer-events: auto !important;
+    }
+    body.hide-vpad .ejs_virtualGamepad_parent {
+      display: none !important;
+    }
+
+    /* Loading Overlay */
+    #loading-mask {
+      position: absolute; inset: 0; z-index: 20;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+      background: radial-gradient(circle at 50% 35%, rgba(212, 180, 131, 0.1), rgba(7, 9, 13, 0.96) 65%);
+      padding: 20px; text-align: center;
+    }
+    #loading-mask.hidden { display: none; }
+    .ld-spinner {
+      width: 34px; height: 34px; border-radius: 50%;
+      border: 3px solid rgba(212, 180, 131, 0.18);
+      border-top-color: var(--gold);
+      animation: spin 0.85s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .ld-title { font-size: 14px; font-weight: 600; color: var(--text); }
+    .ld-sub { font-size: 12px; color: var(--muted); max-width: 340px; line-height: 1.5; }
+    .ld-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
+
+    /* Resume Prompt Banner */
+    #resume-banner {
+      position: fixed; bottom: calc(18px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+      z-index: 60; display: none; align-items: center; gap: 10px;
+      padding: 9px 14px; border-radius: 14px; max-width: 92vw;
+      background: rgba(16, 18, 25, 0.94); backdrop-filter: blur(16px);
+      border: 1px solid var(--gold-border); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+      font-size: 12.5px; color: var(--text);
+    }
+    #resume-banner.show { display: flex; }
+
+    /* Cloud Saves Drawer */
+    #saves-backdrop {
+      position: fixed; inset: 0; z-index: 70; background: rgba(0, 0, 0, 0.58);
+      backdrop-filter: blur(4px); display: none; justify-content: flex-end;
+    }
+    #saves-backdrop.open { display: flex; }
+    .saves-drawer {
+      width: min(380px, 92vw); height: 100%;
+      background: rgba(14, 16, 22, 0.96); backdrop-filter: blur(22px);
+      border-left: 1px solid var(--gold-border);
+      display: flex; flex-direction: column;
+      padding: calc(14px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom));
+      gap: 12px; overflow-y: auto;
+    }
+    .drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .drawer-title { font-size: 15px; font-weight: 700; color: #ebd4a8; }
+    .drawer-sub { font-size: 11.5px; color: var(--muted); }
+    .slot-list { display: flex; flex-direction: column; gap: 10px; }
+    .slot-card {
+      background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 13px; padding: 10px; display: flex; flex-direction: column; gap: 8px;
+      transition: border-color 0.15s;
+    }
+    .slot-card.has-data { border-color: rgba(212, 180, 131, 0.3); }
+    .slot-top { display: flex; gap: 10px; align-items: center; }
+    .slot-thumb {
+      width: 76px; height: 50px; border-radius: 8px; flex-shrink: 0;
+      background: rgba(0, 0, 0, 0.52); border: 1px solid rgba(255, 255, 255, 0.08);
+      object-fit: cover; display: flex; align-items: center; justify-content: center;
+      font-size: 18px; color: rgba(255, 255, 255, 0.3);
+    }
+    .slot-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .slot-name { font-size: 13px; font-weight: 700; color: var(--text); display: flex; align-items: center; gap: 6px; }
+    .slot-tag {
+      font-size: 10px; padding: 1px 6px; border-radius: 999px;
+      background: var(--gold-soft); color: #ebd4a8; border: 1px solid var(--gold-border);
+    }
+    .slot-meta { font-size: 11.5px; color: var(--muted); }
+    .slot-btns { display: flex; gap: 6px; }
+    .slot-btns .pbtn { flex: 1; justify-content: center; font-size: 11.5px; padding: 5px 8px; }
+    .slot-btns .pbtn.del { flex: 0 0 auto; color: #fca5a5; border-color: rgba(239, 68, 68, 0.32); }
+
+    .hotkey-box {
+      margin-top: auto; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 11.5px; color: var(--muted); line-height: 1.7;
+    }
+    .kbd {
+      display: inline-block; padding: 0 5px; border-radius: 5px;
+      background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #ebd4a8; font-family: monospace; font-size: 11px;
+    }
+
+    /* Toast */
     #toast {
-      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
-      background: rgba(15, 23, 42, 0.92); color: #fff; padding: 8px 16px; border-radius: 999px;
-      font-size: 12.5px; border: 1px solid rgba(255, 255, 255, 0.16); z-index: 99; display: none;
+      position: fixed; top: calc(56px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+      background: rgba(15, 18, 26, 0.94); color: #f6f3ec; padding: 8px 16px; border-radius: 999px;
+      font-size: 12.5px; border: 1px solid var(--gold-border); z-index: 99; display: none;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); white-space: nowrap; max-width: 90vw;
+      overflow: hidden; text-overflow: ellipsis;
+    }
+
+    /* iOS / Mobile WebAudio Unlock Pill */
+    #btn-audio-unlock {
+      position: fixed; top: calc(58px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+      z-index: 90; display: none; align-items: center; gap: 6px;
+      padding: 8px 16px; border-radius: 999px; cursor: pointer;
+      background: linear-gradient(135deg, #d4b483, #b58d52); color: #14110c;
+      border: 1px solid rgba(255, 255, 255, 0.25); font-size: 13px; font-weight: 700;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+      -webkit-tap-highlight-color: transparent;
+    }
+    body.bar-collapsed #btn-audio-unlock {
+      top: calc(14px + env(safe-area-inset-top));
+    }
+
+    @media (max-width: 720px) {
+      .hide-sm { display: none !important; }
+      .play-bar { padding: calc(6px + env(safe-area-inset-top)) 8px 6px; gap: 6px; }
+      .play-title { font-size: 12.5px; }
+      .pbtn { padding: 5px 8px; font-size: 11.5px; }
     }
   </style>
 </head>
 <body>
   <header class="play-bar">
     <div class="play-left">
-      <button class="pbtn" onclick="history.length > 1 ? history.back() : (location.href='/')">← 返回</button>
-      <span id="core-badge" class="core-badge">EMU</span>
+      <button id="btn-back" class="pbtn" style="flex-shrink:0;">←</button>
+      <span id="core-badge" class="core-badge hide-sm">EMU</span>
       <span id="game-title" class="play-title">加载中...</span>
+      <span id="auto-pill" class="auto-pill hide-sm" style="display:none;">自动存档</span>
     </div>
     <div class="play-actions">
-      <button id="btn-cloud-load" class="pbtn">☁ 读档</button>
-      <button id="btn-cloud-save" class="pbtn primary">☁ 存档</button>
+      <select id="cdn-select" class="pselect hide-sm" title="EmulatorJS 加速源">
+        <option value="local">⚡ NAS 本地缓存</option>
+        <option value="jsdelivr">🌐 jsDelivr</option>
+        <option value="fastly">🌐 Fastly</option>
+        <option value="official">🌍 官方 CDN</option>
+      </select>
+      <button id="btn-nds-core" class="pbtn hide-sm" title="切换 NDS 内核" style="display:none;">⚙ 内核</button>
+      <button id="btn-quick-load" class="pbtn" title="读取最新云存档 (F8)">☁ 读档</button>
+      <button id="btn-quick-save" class="pbtn primary" title="保存到存档槽 1 (F5)">☁ 存档</button>
+      <button id="btn-saves-drawer" class="pbtn" title="打开存档与设置菜单">☰ 菜单</button>
+      <button id="btn-fullscreen" class="pbtn icon-only hide-sm" title="全屏切换">⛶</button>
+      <button id="btn-bar-collapse" class="pbtn icon-only hide-sm" title="收起顶栏 (F9)">⌃</button>
     </div>
   </header>
-  <div id="game-wrap"><div id="game"></div></div>
+
+  <button id="btn-bar-expand" title="展开控制栏">☰ 菜单</button>
+  <button id="btn-toggle-vpad" title="显示/隐藏虚拟手柄">🎮 隐藏手柄</button>
+  <button id="btn-audio-unlock" type="button" title="解锁 Safari 音频播放">🔊 点此开启声音</button>
+
+  <div id="game-wrap">
+    <div id="loading-mask">
+      <div class="ld-spinner"></div>
+      <div id="ld-title" class="ld-title">正在加载模拟器内核...</div>
+      <div id="ld-sub" class="ld-sub">首次使用「NAS 本地缓存」时，手机 NAS 会自动拉取并缓存核心文件，下次打开即可离线秒开。</div>
+      <div id="ld-actions" class="ld-actions" style="display:none;">
+        <button class="pbtn primary" onclick="switchCdnAndReload('jsdelivr')">切换 jsDelivr 镜像</button>
+        <button class="pbtn" onclick="switchCdnAndReload('official')">切换官方 CDN</button>
+        <button class="pbtn" onclick="location.reload()">重试</button>
+      </div>
+    </div>
+    <div id="game"></div>
+  </div>
+
+  <div id="resume-banner">
+    <span id="resume-text">检测到云端存档，是否立即恢复？</span>
+    <button id="btn-resume-now" class="pbtn primary">一键恢复</button>
+    <button id="btn-resume-dismiss" class="pbtn">忽略</button>
+  </div>
+
+  <div id="saves-backdrop">
+    <aside class="saves-drawer">
+      <div class="drawer-head">
+        <div>
+          <div class="drawer-title">☁ 多槽位云存档</div>
+          <div class="drawer-sub">存档与画面截图实时同步至手机 NAS</div>
+        </div>
+        <button id="btn-drawer-close" class="pbtn icon-only">✕</button>
+      </div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <span style="font-size:12px;color:var(--muted);">加速源：</span>
+        <select id="cdn-select-drawer" class="pselect" style="flex:1;">
+          <option value="local">⚡ NAS 本地离线缓存（推荐）</option>
+          <option value="jsdelivr">🌐 jsDelivr CDN 镜像</option>
+          <option value="fastly">🌐 Fastly jsDelivr 镜像</option>
+          <option value="official">🌍 EmulatorJS 官方 CDN</option>
+        </select>
+      </div>
+
+      <div id="drawer-nds-row" style="display:none;align-items:center;justify-content:space-between;gap:8px;">
+        <span style="font-size:12px;color:var(--muted);">NDS 内核：</span>
+        <select id="nds-engine-drawer" class="pselect" style="flex:1;">
+          <option value="desmume2015">⚡ DeSmuME 2015（手机流畅抗爆音）</option>
+          <option value="melonds">⚙ melonDS（高精度，手机易爆音）</option>
+        </select>
+      </div>
+
+      <div id="drawer-fskip-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <span style="font-size:12px;color:var(--muted);">跳帧防爆音：</span>
+        <select id="fskip-drawer" class="pselect" style="flex:1;">
+          <option value="0">关闭（原生 60 帧）</option>
+          <option value="1">1 帧（手机防爆音推荐）</option>
+          <option value="2">2 帧（重度 3D 游戏）</option>
+        </select>
+      </div>
+
+      <div id="drawer-perf-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:10px;background:rgba(212,180,131,0.08);border:1px solid rgba(212,180,131,0.22);font-size:11.5px;">
+        <span id="drawer-perf-status" style="color:#ebd4a8;">运行模式：检测中...</span>
+        <a id="btn-drawer-https" class="pbtn primary" style="display:none;text-decoration:none;font-size:11px;padding:3px 8px;" href="#">⚡ 切 HTTPS 开启多核</a>
+      </div>
+
+      <div style="display:flex;gap:8px;">
+        <button id="btn-drawer-collapse" class="pbtn" style="flex:1;justify-content:center;">⌃ 收起顶栏</button>
+        <button id="btn-drawer-fullscreen" class="pbtn" style="flex:1;justify-content:center;">⛶ 全屏切换</button>
+      </div>
+
+      <div id="slot-list" class="slot-list"></div>
+
+      <div class="hotkey-box">
+        <div><span class="kbd">F5</span> 快速云存档（槽位 1） · <span class="kbd">F8</span> 读取最新云存档</div>
+        <div><span class="kbd">F9</span> 收起 / 展开顶栏 · 手机横屏推荐收起顶栏沉浸游玩</div>
+      </div>
+    </aside>
+  </div>
+
   <div id="toast"></div>
 
   <script>
     const qs = new URLSearchParams(location.search);
     const gameId = qs.get("id") || "";
     const gamePath = qs.get("path") || "";
-    const gameCore = qs.get("core") || "gba";
+    const rawCore = qs.get("core") || "gba";
+    const ndsEngine = qs.get("engine") || ""; // "melonds" | "desmume2015"
+    const autoloadSlot = qs.get("autoload") || "";
+    const gameCore = rawCore;
     const gameName = qs.get("name") || "复古游戏";
+    const cdnMode = ["local", "jsdelivr", "fastly", "official"].includes(qs.get("cdn")) ? qs.get("cdn") : "local";
+    const autoSaveInterval = Math.max(0, Number(qs.get("autosave") ?? 120) || 0);
+    const isTouchEnv = ("ontouchstart" in window) || (navigator.maxTouchPoints > 0);
+    const isIOS = /iP(hone|ad|od)/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const fskipParam = qs.get("fskip");
+    const frameSkip = fskipParam !== null ? fskipParam : "0";
+
+    // iOS Safari WebAudio Unlocker (handles Autoplay suspended/interrupted state + iPhone mute switch via Playback AudioSession)
+    // Does NOT modify AudioContext constructor options, preserving Android 120Hz Emscripten timing.
+    let iosSilentUnlocked = false;
+    let userDismissedAudioPill = false;
+    let audioWatchTimer = null;
+    const SILENT_WAV_DATA_URI = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+
+    function collectEmulatorAudioContexts() {
+      const ctxs = new Set();
+      const emu = window.EJS_emulator;
+      if (!emu) return [];
+      const mods = [emu.Module, emu.gameManager && emu.gameManager.Module].filter(Boolean);
+      if (emu.audioContext) ctxs.add(emu.audioContext);
+      for (const m of mods) {
+        if (m.SDL2 && m.SDL2.audioContext) ctxs.add(m.SDL2.audioContext);
+        if (m.RA && m.RA.context) ctxs.add(m.RA.context);
+        if (m.AL) {
+          if (m.AL.currentCtx) {
+            if (m.AL.currentCtx.audioCtx) ctxs.add(m.AL.currentCtx.audioCtx);
+            const srcs = m.AL.currentCtx.sources;
+            if (srcs) {
+              const vals = typeof srcs.forEach === "function" ? Array.from(srcs.values ? srcs.values() : srcs) : Object.values(srcs);
+              for (const src of vals) {
+                if (src && src.gain && src.gain.context) ctxs.add(src.gain.context);
+              }
+            }
+          }
+          if (m.AL.contexts) {
+            for (const c of Object.values(m.AL.contexts)) {
+              if (c && c.audioCtx) ctxs.add(c.audioCtx);
+            }
+          }
+        }
+      }
+      return Array.from(ctxs);
+    }
+
+    function updateAudioUnlockPill() {
+      const pill = document.getElementById("btn-audio-unlock");
+      if (!pill || !gameStarted) return;
+      const ctxs = collectEmulatorAudioContexts();
+      const anySuspended = ctxs.some((c) => c && c.state && c.state !== "running");
+      const anyRunning = ctxs.some((c) => c && c.state === "running");
+      if (anyRunning && !anySuspended) {
+        iosSilentUnlocked = true;
+        pill.style.display = "none";
+        return;
+      }
+      pill.style.display = (anySuspended && !userDismissedAudioPill) ? "inline-flex" : "none";
+    }
+
+    function unlockSafariAudio(fromButton = false) {
+      if (fromButton) {
+        userDismissedAudioPill = true;
+        const pill = document.getElementById("btn-audio-unlock");
+        if (pill) pill.style.display = "none";
+      }
+      // 1. iOS 17+ Safari AudioSession API: switch from 'ambient' (muted by ringer switch) to 'playback'
+      try {
+        if (navigator.audioSession && navigator.audioSession.type !== "playback") {
+          navigator.audioSession.type = "playback";
+        }
+      } catch {}
+
+      // 2. Legacy iOS (<17) & WebKit hardware audio route wakeup via tiny silent HTML <audio>
+      if (isIOS && !iosSilentUnlocked && !navigator.audioSession) {
+        try {
+          const a = new Audio(SILENT_WAV_DATA_URI);
+          a.setAttribute("playsinline", "");
+          a.volume = 0.01;
+          const p = a.play();
+          if (p && typeof p.then === "function") {
+            p.then(() => { iosSilentUnlocked = true; updateAudioUnlockPill(); }).catch(() => {});
+          } else {
+            iosSilentUnlocked = true;
+          }
+        } catch {}
+      }
+
+      // 3. Synchronously resume all RetroArch / OpenAL / SDL2 AudioContexts inside user gesture
+      const ctxs = collectEmulatorAudioContexts();
+      let resumedAny = false;
+      for (const ctx of ctxs) {
+        if (!ctx) continue;
+        try {
+          if (ctx.state !== "running" && typeof ctx.resume === "function") {
+            resumedAny = true;
+            const rp = ctx.resume();
+            if (rp && typeof rp.then === "function") {
+              rp.then(() => updateAudioUnlockPill()).catch(() => {});
+            }
+          }
+          if (isIOS && resumedAny && typeof ctx.createBuffer === "function") {
+            const buf = ctx.createBuffer(1, 1, 22050);
+            const node = ctx.createBufferSource();
+            node.buffer = buf;
+            node.connect(ctx.destination);
+            node.start(0);
+          }
+        } catch {}
+      }
+
+      // 4. Ensure emulator gain is unmuted and at non-zero volume
+      try {
+        const emu = window.EJS_emulator;
+        if (emu && !emu.muted && typeof emu.setVolume === "function") {
+          const vol = (typeof emu.volume === "number" && emu.volume > 0) ? emu.volume : 1;
+          emu.setVolume(vol);
+        }
+      } catch {}
+
+      setTimeout(updateAudioUnlockPill, 150);
+      if (fromButton) {
+        showToast("🔊 已开启游戏声音", 1800);
+      } else if (resumedAny && isIOS) {
+        setTimeout(updateAudioUnlockPill, 500);
+      }
+    }
+
+    // Bind in capture phase so even touchstart on virtual gamepad buttons (which call preventDefault) unlocks iOS audio!
+    ["touchstart", "touchend", "pointerdown", "click", "keydown"].forEach((evt) => {
+      window.addEventListener(evt, () => unlockSafariAudio(false), { capture: true, passive: true });
+    });
+    document.getElementById("btn-audio-unlock")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      unlockSafariAudio(true);
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && gameStarted) {
+        userDismissedAudioPill = false;
+        setTimeout(updateAudioUnlockPill, 300);
+      }
+    });
+
+    const CDN_BASES = {
+      local: "/api/games/ejs/",
+      jsdelivr: "https://cdn.jsdelivr.net/gh/EmulatorJS/EmulatorJS@latest/data/",
+      fastly: "https://fastly.jsdelivr.net/gh/EmulatorJS/EmulatorJS@latest/data/",
+      official: "https://cdn.emulatorjs.org/stable/data/",
+    };
+    const dataBase = CDN_BASES[cdnMode] || CDN_BASES.local;
 
     document.getElementById("game-title").textContent = gameName;
     document.getElementById("core-badge").textContent = gameCore.toUpperCase();
     document.title = `${gameName} · NovaNAS 云游戏厅`;
+    document.getElementById("cdn-select").value = cdnMode;
+    document.getElementById("cdn-select-drawer").value = cdnMode;
 
-    function showToast(msg) {
+    if (autoSaveInterval > 0) {
+      const ap = document.getElementById("auto-pill");
+      ap.style.display = "inline-flex";
+      ap.textContent = `自动存档 ${autoSaveInterval >= 60 ? Math.round(autoSaveInterval / 60) + "m" : autoSaveInterval + "s"}`;
+    }
+
+    let gameStarted = false;
+    let savesCache = [];
+    let latestSlot = "1";
+    let autoSaveTimer = null;
+    let pingTimer = null;
+    let lastPingTs = Date.now();
+
+    function showToast(msg, ms = 2600) {
       const t = document.getElementById("toast");
       t.textContent = msg;
       t.style.display = "block";
       clearTimeout(showToast._tm);
-      showToast._tm = setTimeout(() => { t.style.display = "none"; }, 2600);
+      showToast._tm = setTimeout(() => { t.style.display = "none"; }, ms);
     }
 
-    window.EJS_player = "#game";
-    window.EJS_core = gameCore;
-    window.EJS_gameUrl = `/api/files/raw?path=${encodeURIComponent(gamePath)}`;
-    window.EJS_pathtodata = "https://cdn.emulatorjs.org/stable/data/";
-    window.EJS_language = "zh-CN";
-    window.EJS_color = "#8b5cf6";
-    window.EJS_startOnLoaded = true;
-    if (gameCore === "psp" && window.crossOriginIsolated) {
-      window.EJS_threads = true;
+    function fmtBytes(n) {
+      n = Number(n || 0);
+      if (n < 1024) return `${n} B`;
+      if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
+      return `${(n / 1048576).toFixed(2)} MB`;
     }
 
-    async function cloudSave() {
+    function fmtRelTime(ts) {
+      if (!ts) return "";
+      const d = Math.max(0, Math.floor(Date.now() / 1000) - Number(ts));
+      if (d < 60) return "刚刚";
+      if (d < 3600) return `${Math.floor(d / 60)} 分钟前`;
+      if (d < 86400) return `${Math.floor(d / 3600)} 小时前`;
+      const dt = new Date(Number(ts) * 1000);
+      return `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
+    }
+
+    function switchCdnAndReload(nextCdn) {
+      const u = new URL(location.href);
+      u.searchParams.set("cdn", nextCdn);
+      location.href = u.toString();
+    }
+
+    document.getElementById("cdn-select").addEventListener("change", (e) => switchCdnAndReload(e.target.value));
+    document.getElementById("cdn-select-drawer").addEventListener("change", (e) => switchCdnAndReload(e.target.value));
+
+    // Top bar collapse/expand
+    function setBarCollapsed(collapsed) {
+      document.body.classList.toggle("bar-collapsed", collapsed);
+    }
+    document.getElementById("btn-bar-collapse").onclick = () => setBarCollapsed(true);
+    document.getElementById("btn-bar-expand").onclick = () => setBarCollapsed(false);
+
+    // Virtual gamepad toggle (especially useful for touch-heavy NDS games)
+    const activeNdsEngine = gameCore === "nds" ? (ndsEngine || "melonds") : "";
+    const fskipSel = document.getElementById("fskip-drawer");
+    if (fskipSel) {
+      fskipSel.value = String(frameSkip);
+      fskipSel.addEventListener("change", (e) => {
+        const u = new URL(location.href);
+        u.searchParams.set("fskip", e.target.value);
+        location.href = u.toString();
+      });
+    }
+    const ndsCoreBtn = document.getElementById("btn-nds-core");
+    const ndsDrawerRow = document.getElementById("drawer-nds-row");
+    const ndsDrawerSel = document.getElementById("nds-engine-drawer");
+    function switchNdsEngine(nextEng, autoSlot = "") {
+      const u = new URL(location.href);
+      u.searchParams.set("engine", nextEng);
+      if (autoSlot) u.searchParams.set("autoload", autoSlot);
+      else u.searchParams.delete("autoload");
+      location.href = u.toString();
+    }
+    if (gameCore === "nds") {
+      if (ndsCoreBtn) {
+        ndsCoreBtn.style.display = "inline-flex";
+        ndsCoreBtn.textContent = activeNdsEngine === "desmume2015" ? "⚡ DeSmuME" : "⚙ melonDS";
+        ndsCoreBtn.onclick = () => switchNdsEngine(activeNdsEngine === "desmume2015" ? "melonds" : "desmume2015");
+      }
+      if (ndsDrawerRow && ndsDrawerSel) {
+        ndsDrawerRow.style.display = "flex";
+        ndsDrawerSel.value = activeNdsEngine;
+        ndsDrawerSel.addEventListener("change", (e) => switchNdsEngine(e.target.value));
+      }
+    }
+    document.getElementById("btn-drawer-collapse")?.addEventListener("click", () => {
+      document.getElementById("saves-backdrop").classList.remove("open");
+      setBarCollapsed(true);
+    });
+    document.getElementById("btn-drawer-fullscreen")?.addEventListener("click", () => {
+      document.getElementById("saves-backdrop").classList.remove("open");
+      document.getElementById("btn-fullscreen")?.click();
+    });
+    const vpadBtn = document.getElementById("btn-toggle-vpad");
+    if (vpadBtn && (isTouchEnv || gameCore === "nds")) {
+      vpadBtn.style.display = "inline-flex";
+      vpadBtn.onclick = () => {
+        const hidden = document.body.classList.toggle("hide-vpad");
+        vpadBtn.textContent = hidden ? "🎮 显示手柄" : "🎮 隐藏手柄";
+        showToast(hidden ? "已隐藏虚拟手柄，可全屏畅快触屏" : "已显示虚拟手柄");
+      };
+    }
+
+    // Bridge touch events on canvas -> mouse events for NDS touchscreen compatibility
+    function attachNdsTouchBridge() {
+      if (gameCore !== "nds") return;
+      const cvs = document.querySelector("#game canvas");
+      if (!cvs || cvs._ndsTouchBridged) return;
+      cvs._ndsTouchBridged = true;
+      let activeId = null;
+
+      const fireMouse = (type, touch, buttons) => {
+        const ev = new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          view: window,
+          clientX: touch.clientX,
+          clientY: touch.clientY,
+          screenX: touch.screenX,
+          screenY: touch.screenY,
+          button: 0,
+          buttons,
+        });
+        cvs.dispatchEvent(ev);
+      };
+
+      cvs.addEventListener("touchstart", (e) => {
+        if (!e.changedTouches.length) return;
+        const t = e.changedTouches[0];
+        activeId = t.identifier;
+        e.preventDefault();
+        fireMouse("mousemove", t, 0);
+        fireMouse("mousedown", t, 1);
+      }, { passive: false });
+
+      cvs.addEventListener("touchmove", (e) => {
+        if (activeId === null) return;
+        const t = Array.from(e.changedTouches).find((x) => x.identifier === activeId) || e.changedTouches[0];
+        if (!t) return;
+        e.preventDefault();
+        fireMouse("mousemove", t, 1);
+      }, { passive: false });
+
+      const onEnd = (e) => {
+        if (activeId === null) return;
+        const t = Array.from(e.changedTouches).find((x) => x.identifier === activeId) || e.changedTouches[0];
+        activeId = null;
+        if (t) {
+          e.preventDefault();
+          fireMouse("mouseup", t, 0);
+        }
+      };
+      cvs.addEventListener("touchend", onEnd, { passive: false });
+      cvs.addEventListener("touchcancel", onEnd, { passive: false });
+    }
+
+    // Fullscreen toggle
+    document.getElementById("btn-fullscreen").onclick = () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    };
+
+    // Capture screenshot from emulator canvas
+    async function captureCanvasBlob() {
+      try {
+        const cvs = document.querySelector("#game canvas");
+        if (!cvs || !cvs.width || !cvs.height) return null;
+        const w = Math.min(320, cvs.width);
+        const h = Math.max(1, Math.round((cvs.height / cvs.width) * w));
+        const off = document.createElement("canvas");
+        off.width = w;
+        off.height = h;
+        const ctx = off.getContext("2d");
+        ctx.drawImage(cvs, 0, 0, w, h);
+        return await new Promise((resolve) => off.toBlob((b) => resolve(b), "image/jpeg", 0.78));
+      } catch {
+        return null;
+      }
+    }
+
+    async function fetchSavesList() {
+      if (!gameId) return [];
+      try {
+        const res = await fetch(`/api/games/saves?id=${encodeURIComponent(gameId)}`, { cache: "no-store" });
+        if (!res.ok) return [];
+        const data = await res.json();
+        savesCache = data.saves || [];
+        const existing = savesCache.filter((s) => s.exists).sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
+        if (existing.length) latestSlot = existing[0].slot;
+        renderSlotsDrawer();
+        return savesCache;
+      } catch {
+        return [];
+      }
+    }
+
+    function renderSlotsDrawer() {
+      const box = document.getElementById("slot-list");
+      if (!box) return;
+      box.innerHTML = "";
+      for (const s of savesCache) {
+        const card = document.createElement("div");
+        card.className = `slot-card${s.exists ? " has-data" : ""}`;
+        const thumbHtml = s.has_thumb
+          ? `<img class="slot-thumb" src="${s.thumb_url}" alt="" />`
+          : `<div class="slot-thumb">${s.exists ? "💾" : "—"}</div>`;
+        const meta = s.exists ? `${fmtBytes(s.size)} · ${fmtRelTime(s.mtime)}` : "暂无存档";
+        card.innerHTML = `
+          <div class="slot-top">
+            ${thumbHtml}
+            <div class="slot-info">
+              <div class="slot-name">${s.label}${s.slot === "auto" ? `<span class="slot-tag">自动</span>` : ""}</div>
+              <div class="slot-meta">${meta}</div>
+            </div>
+          </div>
+          <div class="slot-btns">
+            <button type="button" class="pbtn primary btn-slot-save">☁ 存入</button>
+            <button type="button" class="pbtn btn-slot-load" ${s.exists ? "" : "disabled style='opacity:0.4;cursor:not-allowed;'"}>⬇ 读取</button>
+            ${s.exists ? `<button type="button" class="pbtn del btn-slot-del" title="删除此槽位">🗑</button>` : ""}
+          </div>
+        `;
+        card.querySelector(".btn-slot-save").onclick = () => cloudSave(s.slot, false);
+        card.querySelector(".btn-slot-load").onclick = () => { if (s.exists) cloudLoad(s.slot); };
+        card.querySelector(".btn-slot-del")?.addEventListener("click", async () => {
+          if (!confirm(`确定删除「${s.label}」吗？`)) return;
+          try {
+            const r = await fetch("/api/games/save_delete", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id: gameId, slot: s.slot }),
+            });
+            if (!r.ok) throw new Error("删除失败");
+            showToast(`已删除 ${s.label}`);
+            await fetchSavesList();
+          } catch (e) {
+            showToast("删除失败：" + e.message);
+          }
+        });
+        box.appendChild(card);
+      }
+    }
+
+    async function cloudSave(slot = "1", silent = false) {
       try {
         const emu = window.EJS_emulator;
         if (!emu || !emu.gameManager || !emu.gameManager.getState) {
-          showToast("请等待游戏启动完成后再存档");
-          return;
+          if (!silent) showToast("请等待游戏启动完成后再存档");
+          return false;
         }
         const stateBytes = emu.gameManager.getState();
         if (!stateBytes || !stateBytes.length) {
-          showToast("当前核心暂未返回存档数据");
-          return;
+          if (!silent) showToast("当前核心暂未返回存档数据");
+          return false;
         }
-        showToast("正在上传云存档到 NAS...");
-        const res = await fetch(`/api/games/save?id=${encodeURIComponent(gameId)}`, {
+        if (!silent) showToast(`正在上传到「${slot === "auto" ? "自动存档" : "存档槽 " + slot}」...`);
+        const res = await fetch(`/api/games/save?id=${encodeURIComponent(gameId)}&slot=${encodeURIComponent(slot)}`, {
           method: "POST",
           headers: { "Content-Type": "application/octet-stream" },
           body: stateBytes,
         });
         if (!res.ok) throw new Error("上传失败");
-        showToast("☁ 云存档已保存到 NAS！");
+
+        // Best-effort upload canvas thumbnail
+        const blob = await captureCanvasBlob();
+        if (blob && blob.size > 0) {
+          fetch(`/api/games/save_thumb?id=${encodeURIComponent(gameId)}&slot=${encodeURIComponent(slot)}`, {
+            method: "POST",
+            headers: { "Content-Type": "image/jpeg" },
+            body: blob,
+          }).catch(() => {});
+        }
+        latestSlot = slot;
+        if (!silent) showToast(`☁ 已保存到「${slot === "auto" ? "自动存档" : "存档槽 " + slot}」`);
+        fetchSavesList();
+        return true;
       } catch (e) {
-        showToast("云存档失败：" + e.message);
+        if (!silent) showToast("云存档失败：" + e.message);
+        return false;
       }
     }
 
-    async function cloudLoad() {
+    function detectSaveNdsEngine(buf) {
+      if (!buf || buf.length < 32) return "";
+      const head = String.fromCharCode(...buf.slice(0, Math.min(64, buf.length)));
+      if (head.includes("MELN")) return "melonds";
+      if (head.includes("DeSmuME") || head.includes("DESM")) return "desmume2015";
+      return "";
+    }
+
+    async function cloudLoad(slot) {
       try {
         const emu = window.EJS_emulator;
-        if (!emu || !emu.gameManager || !emu.gameManager.loadState) {
-          showToast("请等待游戏启动完成后再读档");
+        if (!gameStarted || !emu || !emu.gameManager || !emu.gameManager.loadState) {
+          showToast("请等待游戏进入画面后再读档");
           return;
         }
-        showToast("正在从 NAS 读取云存档...");
-        const res = await fetch(`/api/games/save?id=${encodeURIComponent(gameId)}`, { cache: "no-store" });
-        if (res.status === 404) { showToast("该游戏暂无云存档"); return; }
+        const targetSlot = slot || latestSlot || "1";
+        showToast(`正在恢复「${targetSlot === "auto" ? "自动存档" : "存档槽 " + targetSlot}」...`);
+        const res = await fetch(`/api/games/save?id=${encodeURIComponent(gameId)}&slot=${encodeURIComponent(targetSlot)}`, { cache: "no-store" });
+        if (res.status === 404) { showToast("该槽位暂无云存档"); return; }
         if (!res.ok) throw new Error("下载存档失败");
         const buf = new Uint8Array(await res.arrayBuffer());
+
+        // Detect NDS core mismatch (melonDS vs DeSmuME states are incompatible)
+        if (gameCore === "nds") {
+          const saveEng = detectSaveNdsEngine(buf);
+          if (saveEng && saveEng !== activeNdsEngine) {
+            const label = saveEng === "melonds" ? "melonDS" : "DeSmuME 2015";
+            if (confirm(`该存档是在 ${label} 内核下保存的，与当前内核不兼容。\n是否自动切换到 ${label} 并立即恢复存档？`)) {
+              switchNdsEngine(saveEng, targetSlot);
+            }
+            return;
+          }
+        }
+
         emu.gameManager.loadState(buf);
+        if (emu.paused && typeof emu.play === "function") {
+          emu.play();
+        }
+        document.getElementById("saves-backdrop").classList.remove("open");
+        document.getElementById("resume-banner").classList.remove("show");
         showToast("☁ 云存档已恢复！");
       } catch (e) {
         showToast("读档失败：" + e.message);
       }
     }
 
-    document.getElementById("btn-cloud-save").onclick = cloudSave;
-    document.getElementById("btn-cloud-load").onclick = cloudLoad;
+    // Drawer controls
+    const backdrop = document.getElementById("saves-backdrop");
+    document.getElementById("btn-saves-drawer").onclick = () => {
+      backdrop.classList.add("open");
+      fetchSavesList();
+    };
+    document.getElementById("btn-drawer-close").onclick = () => backdrop.classList.remove("open");
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) backdrop.classList.remove("open");
+    });
 
+    document.getElementById("btn-quick-save").onclick = () => cloudSave("1", false);
+    document.getElementById("btn-quick-load").onclick = async () => {
+      if (!savesCache.length) await fetchSavesList();
+      cloudLoad(latestSlot);
+    };
+
+    // Back button with optional auto-save before leaving
+    document.getElementById("btn-back").onclick = async () => {
+      if (gameStarted && autoSaveInterval > 0) {
+        showToast("正在自动云存档后返回...", 1500);
+        await cloudSave("auto", true);
+      }
+      if (history.length > 1) history.back();
+      else location.href = "/";
+    };
+
+    // Keyboard shortcuts
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "F5") {
+        e.preventDefault();
+        cloudSave("1", false);
+      } else if (e.key === "F8") {
+        e.preventDefault();
+        cloudLoad(latestSlot);
+      } else if (e.key === "F9") {
+        e.preventDefault();
+        setBarCollapsed(!document.body.classList.contains("bar-collapsed"));
+      }
+    });
+
+    // Play telemetry
+    function reportPlayMeta(action, seconds = 0) {
+      if (!gameId) return;
+      const body = JSON.stringify({ action, id: gameId, seconds });
+      if (action === "ping" && navigator.sendBeacon) {
+        navigator.sendBeacon("/api/games/meta", new Blob([body], { type: "application/json" }));
+        return;
+      }
+      fetch("/api/games/meta", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+      }).catch(() => {});
+    }
+
+    reportPlayMeta("start");
+    pingTimer = setInterval(() => {
+      const now = Date.now();
+      const sec = Math.round((now - lastPingTs) / 1000);
+      lastPingTs = now;
+      if (sec > 0 && !document.hidden) reportPlayMeta("ping", sec);
+    }, 30000);
+    window.addEventListener("pagehide", () => {
+      const sec = Math.round((Date.now() - lastPingTs) / 1000);
+      if (sec > 2) reportPlayMeta("ping", sec);
+    });
+
+    // EmulatorJS configuration
+    const hasSAB = typeof window.SharedArrayBuffer === "function";
+    const enableThreads = hasSAB && (gameCore === "nds" || gameCore === "n64" || gameCore === "psx");
+    const perfStatusEl = document.getElementById("drawer-perf-status");
+    const httpsBtn = document.getElementById("btn-drawer-https");
+    if (perfStatusEl) {
+      if (enableThreads) {
+        perfStatusEl.textContent = "⚡ 多核加速已开启 (WebWorker) · 120Hz 音频优化";
+      } else {
+        perfStatusEl.textContent = isTouchEnv ? "单线程模式 · 已启用 120Hz 音频防爆音" : "标准模式";
+        if (httpsBtn && gameCore === "nds" && location.protocol !== "https:") {
+          fetch("/api/auth/status").then(r => r.json()).then(status => {
+            if (!status.wan_url) return;
+            const target = new URL(status.wan_url);
+            if (target.protocol !== "https:") return;
+            target.pathname = location.pathname;
+            target.search = location.search;
+            httpsBtn.href = target.href;
+            httpsBtn.style.display = "inline-flex";
+          }).catch(() => {});
+        }
+      }
+    }
+
+    window.EJS_player = "#game";
+    window.EJS_core = gameCore === "nds" ? activeNdsEngine : gameCore;
+    window.EJS_gameUrl = `/api/files/raw?path=${encodeURIComponent(gamePath)}`;
+    window.EJS_pathtodata = dataBase;
+    window.EJS_language = "zh-CN";
+    window.EJS_color = "#d4b483";
+    window.EJS_startOnLoaded = false; // Auto-start inside EJS_ready after injecting RetroArch audio opts
+    if (enableThreads) {
+      window.EJS_threads = true;
+    }
+
+    // Core-specific optimizations
+    if (gameCore === "nds") {
+      window.EJS_defaultOptions = activeNdsEngine === "desmume2015"
+        ? {
+            desmume_pointer_type: "touch",
+            desmume_frameskip: String(frameSkip),
+          }
+        : {
+            melonds_touch_mode: "Touch",
+            melonds_threaded_renderer: enableThreads ? "enabled" : "disabled",
+            melonds_audio_bitrate: "10-bit",
+            melonds_audio_interpolation: "None",
+          };
+    } else if (gameCore === "gba" && frameSkip !== "0") {
+      window.EJS_defaultOptions = {
+        mgba_frameskip: String(frameSkip),
+      };
+    }
+
+    // Inject RetroArch 120Hz high-refresh anti-crackling config BEFORE core starts
+    window.EJS_ready = () => {
+      try {
+        const emu = window.EJS_emulator;
+        if (emu) {
+          if (!Array.isArray(emu.retroarchOpts)) emu.retroarchOpts = [];
+          if (isTouchEnv) {
+            emu.retroarchOpts.push(
+              { name: "audio_latency", default: "128", isString: false },
+              { name: "audio_sync", default: "true", isString: false },
+              { name: "audio_rate_control", default: "true", isString: false },
+              { name: "audio_max_timing_skew", default: "0.05", isString: false },
+              { name: "video_vsync", default: "false", isString: false }
+            );
+          }
+          if (typeof emu.startButtonClicked === "function") {
+            emu.startButtonClicked(new Event("click"));
+          }
+        }
+      } catch (e) {
+        console.warn("EJS_ready auto-start error:", e);
+      }
+    };
+
+    window.EJS_onGameStart = async () => {
+      gameStarted = true;
+      attachNdsTouchBridge();
+      document.getElementById("loading-mask").classList.add("hidden");
+      // Watch AudioContext state on iOS/mobile to surface unlock pill if Safari suspended WebAudio
+      clearInterval(audioWatchTimer);
+      updateAudioUnlockPill();
+      let watchTicks = 0;
+      audioWatchTimer = setInterval(() => {
+        updateAudioUnlockPill();
+        if (++watchTicks >= 12) clearInterval(audioWatchTimer);
+      }, 700);
+      const saves = await fetchSavesList();
+      if (autoloadSlot) {
+        setTimeout(() => cloudLoad(autoloadSlot), 400);
+      } else {
+        const existing = saves.filter((s) => s.exists).sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
+        if (existing.length) {
+          const newest = existing[0];
+          const banner = document.getElementById("resume-banner");
+          document.getElementById("resume-text").textContent = `检测到「${newest.label}」(${fmtRelTime(newest.mtime)})，是否立即恢复？`;
+          document.getElementById("btn-resume-now").onclick = () => cloudLoad(newest.slot);
+          document.getElementById("btn-resume-dismiss").onclick = () => banner.classList.remove("show");
+          banner.classList.add("show");
+          setTimeout(() => banner.classList.remove("show"), 9000);
+        }
+      }
+      if (autoSaveInterval > 0) {
+        clearInterval(autoSaveTimer);
+        autoSaveTimer = setInterval(() => {
+          if (!document.hidden && gameStarted) cloudSave("auto", true);
+        }, autoSaveInterval * 1000);
+      }
+    };
+
+    // Slow-load fallback hint
+    const slowTimer = setTimeout(() => {
+      if (!gameStarted) {
+        document.getElementById("ld-title").textContent = "加载耗时较长，请稍候或切换镜像源";
+        document.getElementById("ld-actions").style.display = "flex";
+      }
+    }, 15000);
+
+    // Load EmulatorJS loader script
     const s = document.createElement("script");
-    s.src = "https://cdn.emulatorjs.org/stable/data/loader.js";
+    s.src = dataBase + "loader.js";
+    s.onload = () => {
+      clearTimeout(slowTimer);
+      setTimeout(() => {
+        document.getElementById("loading-mask").classList.add("hidden");
+      }, 1500);
+    };
+    s.onerror = () => {
+      clearTimeout(slowTimer);
+      document.getElementById("ld-title").textContent = "模拟器内核加载失败";
+      document.getElementById("ld-sub").textContent = `无法从当前源 (${cdnMode}) 加载 loader.js，可尝试切换其他镜像源。`;
+      document.getElementById("ld-actions").style.display = "flex";
+    };
     document.body.appendChild(s);
+    fetchSavesList();
   </script>
 </body>
 </html>

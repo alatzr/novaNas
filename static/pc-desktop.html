@@ -544,7 +544,7 @@
       <button class="ik-btn close-kb" id="btn-close-ime" type="button">⌄ 触控</button>
     </div>
     <form class="ime-input-row" id="ime-form" action="javascript:void(0)">
-      <button id="ime-mode-chip" type="button" title="点击切换发送方式">粘贴</button>
+      <button id="ime-mode-chip" type="button" title="点击切换发送方式">通用</button>
       <input id="ime-input" type="text" enterkeyhint="send" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入中文/英文，点发送直达电脑..." />
       <button class="ime-send-btn" id="ime-send" type="button">发送</button>
       <button class="ime-send-enter" id="ime-send-enter" type="button" title="发送并按回车">+↵</button>
@@ -621,7 +621,7 @@
       <div class="field">
         <textarea id="text-send-box" rows="4" placeholder="在这里输入或粘贴要发送到电脑的中文/长文本..."></textarea>
       </div>
-      <button class="primary-btn" id="btn-do-send-paste">写入剪贴板并粘贴 (Ctrl+V)</button>
+      <button class="primary-btn" id="btn-do-send-paste">通用粘贴 (Shift+Insert · 终端/应用通用)</button>
       <button class="sub-btn" id="btn-do-send-term">终端粘贴 (Ctrl+Shift+V)</button>
       <button class="sub-btn" id="btn-do-send-only">仅写入电脑剪贴板</button>
     </div>
@@ -754,7 +754,7 @@
     let inputMode = isTouchDevice ? "touchpad" : "direct";
     let sensitivity = "normal"; // fine | normal | fast
     let showPortraitTrackpad = true;
-    let textSendMode = "paste"; // paste | term | unicode
+    let textSendMode = "smart"; // smart (Shift+Insert) | term (Ctrl+Shift+V) | paste (Ctrl+V) | unicode
     let dockCollapsed = !isTouchDevice;
     let imeDockOpen = false;
     let imeComposing = false;
@@ -767,8 +767,8 @@
     let lastOrientationW = window.innerWidth;
 
     const SENS_MAP = { fine: 0.68, normal: 1.0, fast: 1.45 };
-    const TEXT_MODE_LABELS = { paste: "粘贴", term: "终端", unicode: "直打" };
-    const TEXT_MODE_ORDER = ["paste", "term", "unicode"];
+    const TEXT_MODE_LABELS = { smart: "通用", term: "终端", paste: "Ctrl+V", unicode: "直打" };
+    const TEXT_MODE_ORDER = ["smart", "term", "paste", "unicode"];
     const MOD_KEYSYMS = { ctrl: 0xffe3, alt: 0xffe9, shift: 0xffe1, super: 0xffeb };
 
     // Singleton Desktop Keyboard + Official InputSink (Desktop Web only)
@@ -786,7 +786,7 @@
       if (e.data && /[^\x00-\x7f]/.test(e.data)) {
         e.stopImmediatePropagation();
         sinkEl.value = "";
-        deliverText(e.data, { mode: "paste", pressEnter: false });
+        deliverText(e.data, { mode: "smart", pressEnter: false });
       }
     }, true);
 
@@ -914,7 +914,10 @@
         if (prefs.inputMode) inputMode = prefs.inputMode;
         if (prefs.sensitivity && SENS_MAP[prefs.sensitivity]) sensitivity = prefs.sensitivity;
         if (typeof prefs.showPortraitTrackpad === "boolean") showPortraitTrackpad = prefs.showPortraitTrackpad;
-        if (prefs.textSendMode && TEXT_MODE_LABELS[prefs.textSendMode]) textSendMode = prefs.textSendMode;
+        if (prefs.textSendMode && TEXT_MODE_LABELS[prefs.textSendMode]) {
+          // One-time migrate legacy default "paste" (Ctrl+V) to "smart" (Shift+Insert) so terminals never get ^V
+          textSendMode = (!prefs.textSendModeV && prefs.textSendMode === "paste") ? "smart" : prefs.textSendMode;
+        }
       }
       syncControlUI();
       return prefs;
@@ -936,6 +939,7 @@
         sensitivity,
         showPortraitTrackpad,
         textSendMode,
+        textSendModeV: 2,
       };
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch {}
     }
@@ -1077,21 +1081,21 @@
       if (keys.length === 1) {
         const k = keys[0];
         client.sendKeyEvent(1, k);
-        setTimeout(() => { if (client && connState === "connected") client.sendKeyEvent(0, k); }, 35);
+        setTimeout(() => { if (client && connState === "connected") client.sendKeyEvent(0, k); }, 38);
         return;
       }
       keys.forEach((k, idx) => {
         setTimeout(() => {
           if (client && connState === "connected") client.sendKeyEvent(1, k);
-        }, idx * 20);
+        }, idx * 32);
       });
-      const releaseStart = keys.length * 20 + 38;
+      const releaseStart = keys.length * 32 + 52;
       for (let i = keys.length - 1; i >= 0; i--) {
         const step = (keys.length - 1 - i);
         const k = keys[i];
         setTimeout(() => {
           if (client && connState === "connected") client.sendKeyEvent(0, k);
-        }, releaseStart + step * 20);
+        }, releaseStart + step * 28);
       }
     }
 
@@ -1154,20 +1158,22 @@
         return;
       }
 
-      // Wait briefly so clipboard settles on Fedora before firing staggered paste combo
+      // Wait until dual CLIPBOARD+PRIMARY wl-copy finishes (capped at 450ms) before firing paste combo
       await Promise.race([
-        wlPromise.then(() => new Promise((r) => setTimeout(r, 70))),
-        new Promise((r) => setTimeout(r, 230)),
+        wlPromise.then(() => new Promise((r) => setTimeout(r, 55))),
+        new Promise((r) => setTimeout(r, 450)),
       ]);
 
-      if (pasteMode === "term") {
+      if (pasteMode === "smart") {
+        sendKeyCombo([0xffe1, 0xff63]); // Shift+Insert (pastes PRIMARY in terminals & CLIPBOARD in GUI apps!)
+      } else if (pasteMode === "term") {
         sendKeyCombo([0xffe3, 0xffe1, 0x0056]); // Ctrl+Shift+V
       } else {
         sendKeyCombo([0xffe3, 0x0076]); // Ctrl+V
       }
 
       if (pressEnter) {
-        setTimeout(() => sendKeyCombo([0xff0d]), 180);
+        setTimeout(() => sendKeyCombo([0xff0d]), 220);
       }
     }
 
@@ -1180,12 +1186,15 @@
       if (mode === "unicode") {
         sendUnicodeText(text, pressEnter);
         showToast(pressEnter ? "⌨️ 已直打并回车" : "⌨️ 已直打输入");
+      } else if (mode === "smart") {
+        sendClipboardText(text, "smart", pressEnter);
+        showToast(pressEnter ? "💬 已发送并回车" : "💬 已发送到电脑");
       } else if (mode === "term") {
         sendClipboardText(text, "term", pressEnter);
         showToast(pressEnter ? "💻 已终端粘贴并回车" : "💻 已终端粘贴");
       } else {
         sendClipboardText(text, "paste", pressEnter);
-        showToast(pressEnter ? "💬 已发送并回车" : "💬 已发送到电脑");
+        showToast(pressEnter ? "💬 已粘贴并回车" : "💬 已粘贴到电脑");
       }
     }
 
@@ -1943,11 +1952,13 @@
       textSendMode = TEXT_MODE_ORDER[idx];
       savePrefs();
       syncControlUI();
-      const desc = textSendMode === "paste"
-        ? "粘贴模式 (Ctrl+V · 通用中文推荐)"
+      const desc = textSendMode === "smart"
+        ? "通用粘贴 (Shift+Insert · 终端与软件均适用)"
         : textSendMode === "term"
           ? "终端模式 (Ctrl+Shift+V · 终端专用)"
-          : "Unicode 直打模式 (不占剪贴板)";
+          : textSendMode === "paste"
+            ? "常规粘贴 (Ctrl+V · 仅常规应用)"
+            : "Unicode 直打模式 (不占剪贴板)";
       showToast("发送方式：" + desc);
     });
     const btnCloseIme = document.getElementById("btn-close-ime");
@@ -2239,7 +2250,7 @@
       if (!txt) return;
       textSendBox.value = "";
       textModal.classList.add("hidden");
-      deliverText(txt, { mode: "paste", pressEnter: false });
+      deliverText(txt, { mode: "smart", pressEnter: false });
     });
     document.getElementById("btn-do-send-term").addEventListener("click", () => {
       const txt = textSendBox.value;
