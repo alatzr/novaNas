@@ -24,6 +24,7 @@ import tempfile
 import threading
 import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from PIL import (
@@ -39,12 +40,13 @@ from PIL import (
     features,
 )
 
-# Guard against decompression bombs while still allowing large panoramas (up to ~80MP)
-Image.MAX_IMAGE_PIXELS = 85_000_000
+# Allow ultra-high-res AI / panorama images (up to 250MP) without false warnings
+Image.MAX_IMAGE_PIXELS = 250_000_000
 
 _LOCK = threading.Lock()
 _TTL_SECONDS = 6 * 3600
-_MAX_WORKSPACE_BYTES = 450 * 1024 * 1024
+_MAX_WORKSPACE_BYTES = 2048 * 1024 * 1024  # 2 GB so large 18MB+ batches never evict themselves
+_PROTECT_RECENT_SECONDS = 1800  # Never evict items uploaded within the last 30 minutes
 
 IMAGE_EXTS = {
     ".jpg", ".jpeg", ".png", ".webp", ".avif", ".gif", ".bmp",
@@ -198,13 +200,15 @@ def _cleanup_locked(base_dir: str, idx: dict) -> None:
                         os.remove(os.path.join(sdir, fn))
                     except OSError:
                         pass
-    # Also enforce workspace total size budget
+    # Also enforce workspace total size budget (never evict items from active batches < 30 min old)
     total = sum(int(v.get("size", 0)) for v in idx.values())
     if total > _MAX_WORKSPACE_BYTES:
         ordered = sorted(idx.items(), key=lambda kv: float(kv[1].get("ts", 0)))
         for k, rec in ordered:
             if total <= _MAX_WORKSPACE_BYTES * 0.75:
                 break
+            if now - float(rec.get("ts", 0)) < _PROTECT_RECENT_SECONDS:
+                continue
             idx.pop(k, None)
             total -= int(rec.get("size", 0))
             for fn in (rec.get("file"), rec.get("thumb")):
@@ -269,14 +273,17 @@ def _make_thumb_image(src_path: str, thumb_path: str, is_video: bool = False) ->
         with Image.open(src_path) as im:
             if getattr(im, "is_animated", False):
                 im.seek(0)
+            if (im.format or "").upper() == "JPEG":
+                try:
+                    im.draft("RGB", (720, 720))
+                except Exception:
+                    pass
+            resamp = Image.Resampling.BILINEAR if (im.width * im.height > 12_000_000) else Image.Resampling.LANCZOS
+            im.thumbnail((360, 360), resamp)
             im = ImageOps.exif_transpose(im)
             if im.mode not in ("RGB", "RGBA"):
                 im = im.convert("RGBA" if "A" in im.getbands() else "RGB")
-            im.thumbnail((360, 360), Image.Resampling.LANCZOS)
-            if im.mode == "RGBA":
-                im.save(thumb_path, format="WEBP", quality=80)
-            else:
-                im.save(thumb_path, format="WEBP", quality=80)
+            im.save(thumb_path, format="WEBP", quality=78, method=1)
         return os.path.isfile(thumb_path)
     except Exception:
         return False
@@ -318,14 +325,16 @@ def _register_file(
             with Image.open(src_path) as im:
                 fmt = (im.format or ext.lstrip(".") or "IMG").upper()
                 frames = int(getattr(im, "n_frames", 1) or 1)
+                orient = 1
                 try:
                     exif = im.getexif()
                     has_exif = bool(exif and len(exif) > 0)
+                    orient = int(exif.get(274, 1) or 1) if exif else 1
                 except Exception:
                     has_exif = False
-                im_t = ImageOps.exif_transpose(im)
-                width, height = im_t.size
-                mode = im_t.mode
+                w0, h0 = im.size
+                width, height = (h0, w0) if orient in (5, 6, 7, 8) else (w0, h0)
+                mode = im.mode
                 if fmt.lower() in FORMAT_META:
                     mime = FORMAT_META[fmt.lower()]["mime"]
                     if not ext:
@@ -518,6 +527,7 @@ def _encode_image_bytes(
     exif_bytes: bytes | None = None,
     strip_exif: bool = True,
     ico_sizes: list[int] | None = None,
+    fast: bool = False,
 ) -> bytes:
     fmt = fmt.lower().strip()
     if fmt == "jpg":
@@ -544,27 +554,29 @@ def _encode_image_bytes(
         save_kwargs["exif"] = exif_bytes
 
     if fmt == "jpeg":
-        save_kwargs.update({"quality": quality, "optimize": True, "progressive": True})
-        if quality >= 90:
+        save_kwargs.update({"quality": quality, "optimize": not fast, "progressive": not fast})
+        if quality >= 90 and not fast:
             save_kwargs["subsampling"] = 0
         work.save(buf, format="JPEG", **save_kwargs)
     elif fmt == "webp":
-        save_kwargs.update({"quality": quality, "method": 4})
+        save_kwargs.update({"quality": quality, "method": 1 if fast else 3})
         if quality >= 100:
             save_kwargs["lossless"] = True
         work.save(buf, format="WEBP", **save_kwargs)
     elif fmt == "avif":
-        save_kwargs.update({"quality": quality, "speed": 6})
+        save_kwargs.update({"quality": quality, "speed": 8 if fast else 6})
         work.save(buf, format="AVIF", **save_kwargs)
     elif fmt == "png":
+        c_lvl = 3 if fast else 6
         if quality < 85:
-            # Lossy palette quantization (TinyPNG-like savings)
+            # Lossy palette quantization (TinyPNG-like savings, fast zlib level 6)
             colors = max(16, min(256, int(round(quality * 2.8))))
-            q_im = work.convert("RGBA")
-            q_im = q_im.quantize(colors=colors, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.FLOYDSTEINBERG)
-            q_im.save(buf, format="PNG", optimize=True, compress_level=9)
+            q_im = work.convert("RGBA") if work.mode != "RGBA" else work
+            dither = Image.Dither.NONE if fast else Image.Dither.FLOYDSTEINBERG
+            q_im = q_im.quantize(colors=colors, method=Image.Quantize.FASTOCTREE, dither=dither)
+            q_im.save(buf, format="PNG", optimize=False, compress_level=c_lvl)
         else:
-            work.save(buf, format="PNG", optimize=True, compress_level=9, **save_kwargs)
+            work.save(buf, format="PNG", optimize=False, compress_level=c_lvl, **save_kwargs)
     elif fmt == "gif":
         q_im = work.convert("RGBA").quantize(colors=256, method=Image.Quantize.FASTOCTREE)
         q_im.save(buf, format="GIF", optimize=True)
@@ -612,7 +624,7 @@ def _create_zip_from_ids(base_dir: str, item_ids: list[str], zip_name: str = "no
     tmp_path = os.path.join(sdir, f"_zip_{secrets.token_hex(6)}.zip")
     used_names: dict[str, int] = {}
     count = 0
-    with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+    with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_STORED) as zf:
         for iid in item_ids:
             try:
                 rec, full = get_item_record(base_dir, iid)
@@ -878,32 +890,86 @@ def _compress_single(
 ) -> tuple[bytes, int, int]:
     work = _apply_max_side(im, max_side)
     if not target_kb or target_kb <= 0:
-        data = _encode_image_bytes(work, fmt, quality=quality, bg_color=bg_color, exif_bytes=exif_bytes, strip_exif=strip_exif)
+        data = _encode_image_bytes(work, fmt, quality=quality, bg_color=bg_color, exif_bytes=exif_bytes, strip_exif=strip_exif, fast=False)
         return data, work.width, work.height
 
     target_bytes = max(8 * 1024, int(target_kb) * 1024)
-    # Try quality binary search first
-    best_data: bytes | None = None
     cur_im = work
-    for scale_attempt in range(4):
-        lo, hi = 12, 95
-        found_fit: bytes | None = None
-        last_try: bytes | None = None
-        for _ in range(6):
+    is_png = fmt == "png"
+
+    # Smart pre-scaling for huge images (e.g. 20MP-90MP targeting 300KB):
+    # Do 1 fast probe instead of wasting 18+ binary search encodes at full 90MP resolution.
+    probe_q = 70 if is_png else 72
+    if cur_im.width * cur_im.height > 4_000_000 and target_bytes <= 2 * 1024 * 1024:
+        # Rough pixel ceiling so even the first probe is fast on ARM
+        max_px = max(2_500_000, int(target_bytes * (6.5 if is_png else 14.0)))
+        if cur_im.width * cur_im.height > max_px:
+            s0 = math.sqrt(max_px / float(cur_im.width * cur_im.height))
+            nw = max(256, int(cur_im.width * s0))
+            nh = max(256, int(cur_im.height * s0))
+            cur_im = cur_im.resize((nw, nh), Image.Resampling.BILINEAR)
+
+    best_data: bytes | None = None
+    for _scale_attempt in range(3):
+        # Single fast probe at mid-high quality
+        d0 = _encode_image_bytes(cur_im, fmt, quality=probe_q, bg_color=bg_color, exif_bytes=exif_bytes, strip_exif=strip_exif, fast=True)
+        if len(d0) <= target_bytes:
+            # Already fits! Try bumping quality up once or twice
+            lo = probe_q
+            hi = 82 if is_png else 94
+            best_q = probe_q
+            best_d = d0
+            for _ in range(3):
+                mid = (lo + hi) // 2
+                if mid <= lo:
+                    break
+                d = _encode_image_bytes(cur_im, fmt, quality=mid, bg_color=bg_color, exif_bytes=exif_bytes, strip_exif=strip_exif, fast=True)
+                if len(d) <= target_bytes:
+                    best_q = mid
+                    best_d = d
+                    lo = mid + 1
+                else:
+                    hi = mid - 1
+            # Final quality pass (optimize=True / dither)
+            final_d = _encode_image_bytes(cur_im, fmt, quality=best_q, bg_color=bg_color, exif_bytes=exif_bytes, strip_exif=strip_exif, fast=False)
+            if len(final_d) <= target_bytes or len(final_d) <= len(best_d) * 1.08:
+                return final_d, cur_im.width, cur_im.height
+            return best_d, cur_im.width, cur_im.height
+
+        # If way over target (>1.45x), scale down mathematically in ONE jump instead of fruitless quality probing
+        if len(d0) > target_bytes * 1.45:
+            ratio = max(0.22, min(0.82, math.sqrt(target_bytes / float(len(d0))) * 0.90))
+            nw = max(96, int(cur_im.width * ratio))
+            nh = max(96, int(cur_im.height * ratio))
+            if nw < cur_im.width or nh < cur_im.height:
+                cur_im = cur_im.resize((nw, nh), Image.Resampling.LANCZOS)
+                best_data = d0
+                continue
+
+        # Close to target: 4 fast binary search steps in [15, probe_q - 1]
+        lo, hi = 15, probe_q - 1
+        found_q: int | None = None
+        found_d: bytes | None = None
+        last_d = d0
+        for _ in range(4):
+            if lo > hi:
+                break
             mid = (lo + hi) // 2
-            d = _encode_image_bytes(cur_im, fmt, quality=mid, bg_color=bg_color, exif_bytes=exif_bytes, strip_exif=strip_exif)
-            last_try = d
+            d = _encode_image_bytes(cur_im, fmt, quality=mid, bg_color=bg_color, exif_bytes=exif_bytes, strip_exif=strip_exif, fast=True)
+            last_d = d
             if len(d) <= target_bytes:
-                found_fit = d
+                found_q = mid
+                found_d = d
                 lo = mid + 1
             else:
                 hi = mid - 1
-        if found_fit is not None:
-            return found_fit, cur_im.width, cur_im.height
-        best_data = last_try
-        # Still larger than target -> scale down gently and retry
-        nw = max(64, int(cur_im.width * 0.8))
-        nh = max(64, int(cur_im.height * 0.8))
+        if found_q is not None and found_d is not None:
+            final_d = _encode_image_bytes(cur_im, fmt, quality=found_q, bg_color=bg_color, exif_bytes=exif_bytes, strip_exif=strip_exif, fast=False)
+            return (final_d if len(final_d) <= target_bytes else found_d), cur_im.width, cur_im.height
+
+        best_data = last_d
+        nw = max(96, int(cur_im.width * 0.78))
+        nh = max(96, int(cur_im.height * 0.78))
         if nw == cur_im.width and nh == cur_im.height:
             break
         cur_im = cur_im.resize((nw, nh), Image.Resampling.LANCZOS)
@@ -920,14 +986,12 @@ def action_compress(base_dir: str, ids: list[str], opts: dict) -> dict:
     req_fmt = str(opts.get("format") or "keep").lower()
     strip_exif = bool(opts.get("strip_exif", True))
     bg_color = str(opts.get("bg_color") or "#ffffff")
+    skip_zip = bool(opts.get("skip_zip", False))
 
-    outputs = []
-    total_orig = 0
-    total_new = 0
-    for iid in ids:
+    def _run_one(iid: str):
         rec, full = get_item_record(base_dir, iid)
         if rec.get("is_video"):
-            continue
+            return None
         im, exif_bytes = _open_image_clean(full)
         fmt = req_fmt
         if fmt == "keep":
@@ -938,9 +1002,25 @@ def action_compress(base_dir: str, ids: list[str], opts: dict) -> dict:
         ext = FORMAT_META.get(fmt, FORMAT_META["jpeg"])["ext"]
         out_name = _replace_ext(rec["name"], ext, suffix="_min")
         out_item = _save_output_bytes(base_dir, data, out_name, orig_id=rec["id"], orig_size=rec["size"])
+        return out_item, rec["size"], len(data)
+
+    outputs = []
+    total_orig = 0
+    total_new = 0
+    workers = min(4, max(1, len(ids)))
+    if workers > 1:
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            results = list(ex.map(_run_one, ids))
+    else:
+        results = [_run_one(ids[0])]
+
+    for r in results:
+        if not r:
+            continue
+        out_item, orig_sz, new_sz = r
         outputs.append(out_item)
-        total_orig += rec["size"]
-        total_new += len(data)
+        total_orig += orig_sz
+        total_new += new_sz
 
     if not outputs:
         raise ValueError("队列中没有可压缩的图片")
@@ -952,7 +1032,7 @@ def action_compress(base_dir: str, ids: list[str], opts: dict) -> dict:
         "total_new": total_new,
         "total_saved_pct": round((1.0 - total_new / max(1, total_orig)) * 100.0, 1),
     }
-    if len(outputs) > 1:
+    if len(outputs) > 1 and not skip_zip:
         res["zip"] = _create_zip_from_ids(base_dir, [x["id"] for x in outputs], "compressed_images.zip")
     return res
 

@@ -1426,3 +1426,597 @@ def mint_pc_rdp_token(base_dir: str, params: dict = None) -> dict:
         return _mint_at(new_host)
     raise RuntimeError(f"无法连接电脑 RDP 桥接服务 ({host or '未配置'}:{rdp_port})")
 
+
+# ==============================================================================
+#  NovaNAS 备忘录 / 记事本 (Memos)
+# ==============================================================================
+
+_MEMOS_LOCK = threading.Lock()
+_DEFAULT_MEMO_FOLDERS = ["生活", "工作", "灵感", "清单"]
+_VALID_MEMO_COLORS = {"default", "gold", "rose", "emerald", "sky", "violet"}
+
+
+def _memos_path(base_dir: str) -> str:
+    return os.path.join(base_dir, "memos_data.json")
+
+
+def _load_memos_raw(base_dir: str) -> dict:
+    p = _memos_path(base_dir)
+    if os.path.isfile(p):
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                d = json.load(f)
+                if isinstance(d, dict):
+                    d.setdefault("folders", list(_DEFAULT_MEMO_FOLDERS))
+                    d.setdefault("memos", [])
+                    return d
+        except Exception:
+            pass
+    now = int(time.time())
+    return {
+        "folders": list(_DEFAULT_MEMO_FOLDERS),
+        "memos": [
+            {
+                "id": f"m_{now}_welcome",
+                "title": "欢迎使用 NovaNAS 备忘录",
+                "content": (
+                    "这里是你的私有云备忘录，所有数据安全保存在本机 NAS 中，手机与电脑随时同步。\n\n"
+                    "## 常用技巧\n"
+                    "- [x] 支持 **Markdown** 排版与实时预览\n"
+                    "- [ ] 预览模式下可直接点击勾选待办事项\n"
+                    "- [ ] 输入 `#标签` 自动归类，支持全文秒搜\n"
+                    "- [ ] 支持置顶、多色标注、导出 `.md` 与回收站防误删\n\n"
+                    "> 提示：编辑内容会自动保存（也支持 `Ctrl + S` 立即保存）。"
+                ),
+                "folder": "灵感",
+                "tags": ["指南"],
+                "color": "gold",
+                "pinned": True,
+                "trashed": False,
+                "created_at": now,
+                "updated_at": now,
+            }
+        ],
+    }
+
+
+def _save_memos_raw(base_dir: str, data: dict) -> None:
+    p = _memos_path(base_dir)
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    try:
+        os.chmod(tmp, 0o600)
+    except Exception:
+        pass
+    os.replace(tmp, p)
+
+
+def _memo_checklist_counts(content: str) -> tuple:
+    total = 0
+    done = 0
+    for ln in (content or "").splitlines():
+        s = ln.lstrip()
+        if s.startswith(("- [ ] ", "* [ ] ", "- [ ]", "* [ ]")):
+            total += 1
+        elif s.startswith(("- [x] ", "- [X] ", "* [x] ", "* [X] ", "- [x]", "- [X]", "* [x]", "* [X]")):
+            total += 1
+            done += 1
+    return done, total
+
+
+def _extract_inline_tags(content: str) -> list:
+    found = re.findall(r"(?:^|[\s，。；、])#([\u4e00-\u9fa5A-Za-z0-9_-]{1,20})", content or "")
+    out = []
+    seen = set()
+    for t in found:
+        if t not in seen:
+            seen.add(t)
+            out.append(t)
+    return out
+
+
+def _build_memos_response(data: dict) -> dict:
+    memos = data.get("memos") or []
+    folders = list(data.get("folders") or _DEFAULT_MEMO_FOLDERS)
+    enriched = []
+    stats = {"total": 0, "pinned": 0, "todo": 0, "trashed": 0}
+    for m in memos:
+        if not isinstance(m, dict):
+            continue
+        done, total = _memo_checklist_counts(m.get("content", ""))
+        item = dict(m)
+        item["todo_done"] = done
+        item["todo_total"] = total
+        enriched.append(item)
+        if item.get("trashed"):
+            stats["trashed"] += 1
+        else:
+            stats["total"] += 1
+            if item.get("pinned"):
+                stats["pinned"] += 1
+            if total > 0 and done < total:
+                stats["todo"] += 1
+    enriched.sort(key=lambda x: (1 if (x.get("pinned") and not x.get("trashed")) else 0, int(x.get("updated_at") or 0)), reverse=True)
+    return {"memos": enriched, "folders": folders, "stats": stats}
+
+
+def list_memos(base_dir: str) -> dict:
+    with _MEMOS_LOCK:
+        data = _load_memos_raw(base_dir)
+        return _build_memos_response(data)
+
+
+def save_memo(base_dir: str, payload: dict) -> dict:
+    with _MEMOS_LOCK:
+        data = _load_memos_raw(base_dir)
+        memos = data.get("memos") or []
+        folders = data.get("folders") or list(_DEFAULT_MEMO_FOLDERS)
+
+        mid = str(payload.get("id") or "").strip()
+        title = str(payload.get("title") or "").strip()
+        content = str(payload.get("content") or "")
+        folder = str(payload.get("folder") or "").strip() or (folders[0] if folders else "生活")
+        if folder not in folders:
+            folders.append(folder)
+            data["folders"] = folders
+        color = str(payload.get("color") or "default").strip().lower()
+        if color not in _VALID_MEMO_COLORS:
+            color = "default"
+
+        raw_tags = payload.get("tags")
+        tags = []
+        seen = set()
+        if isinstance(raw_tags, list):
+            for t in raw_tags:
+                ts = str(t).strip().lstrip("#")[:20]
+                if ts and ts not in seen:
+                    seen.add(ts)
+                    tags.append(ts)
+        for t in _extract_inline_tags(content):
+            if t not in seen:
+                seen.add(t)
+                tags.append(t)
+
+        if not title:
+            for ln in content.splitlines():
+                s = re.sub(r"^[#>\-*+\s\[\]xX]+", "", ln).strip()
+                if s:
+                    title = s[:48]
+                    break
+        if not title:
+            title = "无标题备忘录"
+
+        now = int(time.time())
+        target = None
+        if mid:
+            for m in memos:
+                if m.get("id") == mid:
+                    target = m
+                    break
+
+        if target is not None:
+            target["title"] = title[:120]
+            target["content"] = content
+            target["folder"] = folder
+            target["tags"] = tags[:12]
+            target["color"] = color
+            if "kind" in payload:
+                k = str(payload.get("kind") or "doc").strip().lower()
+                target["kind"] = "canvas" if k == "canvas" else "doc"
+            if "canvas" in payload and isinstance(payload.get("canvas"), dict):
+                target["canvas"] = payload["canvas"]
+            if "pinned" in payload:
+                target["pinned"] = bool(payload.get("pinned"))
+            if "trashed" in payload:
+                target["trashed"] = bool(payload.get("trashed"))
+            target["updated_at"] = now
+            saved = dict(target)
+        else:
+            new_id = f"m_{now}_{secrets.token_hex(3)}"
+            k = str(payload.get("kind") or "doc").strip().lower()
+            kind = "canvas" if k == "canvas" else "doc"
+            canvas_obj = payload.get("canvas") if isinstance(payload.get("canvas"), dict) else (
+                {"viewport": {"x": 0, "y": 0, "zoom": 1}, "nodes": []} if kind == "canvas" else None
+            )
+            saved = {
+                "id": new_id,
+                "kind": kind,
+                "title": title[:120],
+                "content": content,
+                "folder": folder,
+                "tags": tags[:12],
+                "color": color,
+                "pinned": bool(payload.get("pinned", False)),
+                "trashed": False,
+                "created_at": now,
+                "updated_at": now,
+            }
+            if canvas_obj is not None:
+                saved["canvas"] = canvas_obj
+            memos.insert(0, saved)
+            data["memos"] = memos
+
+        _save_memos_raw(base_dir, data)
+        res = _build_memos_response(data)
+        res["memo"] = saved
+        return res
+
+
+def memo_action(base_dir: str, payload: dict) -> dict:
+    with _MEMOS_LOCK:
+        data = _load_memos_raw(base_dir)
+        memos = data.get("memos") or []
+        act = str(payload.get("action") or "").strip().lower()
+        mid = str(payload.get("id") or "").strip()
+        now = int(time.time())
+
+        if act == "empty_trash":
+            data["memos"] = [m for m in memos if not m.get("trashed")]
+            _save_memos_raw(base_dir, data)
+            return _build_memos_response(data)
+
+        idx = -1
+        for i, m in enumerate(memos):
+            if m.get("id") == mid:
+                idx = i
+                break
+        if idx < 0:
+            raise ValueError("未找到该条备忘录")
+
+        m = memos[idx]
+        if act == "pin":
+            m["pinned"] = True
+            m["updated_at"] = now
+        elif act == "unpin":
+            m["pinned"] = False
+            m["updated_at"] = now
+        elif act == "trash":
+            m["trashed"] = True
+            m["pinned"] = False
+            m["updated_at"] = now
+        elif act == "restore":
+            m["trashed"] = False
+            m["updated_at"] = now
+        elif act == "delete":
+            memos.pop(idx)
+        elif act == "color":
+            c = str(payload.get("color") or "default").strip().lower()
+            m["color"] = c if c in _VALID_MEMO_COLORS else "default"
+            m["updated_at"] = now
+        elif act == "folder":
+            fld = str(payload.get("folder") or "").strip()
+            if fld:
+                if fld not in data["folders"]:
+                    data["folders"].append(fld)
+                m["folder"] = fld
+                m["updated_at"] = now
+        elif act == "duplicate":
+            cp = dict(m)
+            cp["id"] = f"m_{now}_{secrets.token_hex(3)}"
+            cp["title"] = f"{m.get('title') or '备忘录'} (副本)"[:120]
+            cp["pinned"] = False
+            cp["trashed"] = False
+            cp["created_at"] = now
+            cp["updated_at"] = now
+            memos.insert(0, cp)
+            _save_memos_raw(base_dir, data)
+            res = _build_memos_response(data)
+            res["memo"] = cp
+            return res
+        else:
+            raise ValueError(f"不支持的操作: {act}")
+
+        _save_memos_raw(base_dir, data)
+        res = _build_memos_response(data)
+        if act != "delete":
+            res["memo"] = m
+        return res
+
+
+def memo_folder_action(base_dir: str, payload: dict) -> dict:
+    with _MEMOS_LOCK:
+        data = _load_memos_raw(base_dir)
+        folders = list(data.get("folders") or _DEFAULT_MEMO_FOLDERS)
+        act = str(payload.get("action") or "add").strip().lower()
+        name = str(payload.get("name") or "").strip()[:16]
+        if not name:
+            raise ValueError("分类名称不能为空")
+        if act == "add":
+            if name not in folders:
+                folders.append(name)
+            data["folders"] = folders
+        elif act == "delete":
+            if len(folders) <= 1:
+                raise ValueError("至少需要保留一个分类")
+            folders = [f for f in folders if f != name]
+            fallback = folders[0]
+            for m in data.get("memos") or []:
+                if m.get("folder") == name:
+                    m["folder"] = fallback
+            data["folders"] = folders
+        else:
+            raise ValueError("未知分类操作")
+        _save_memos_raw(base_dir, data)
+        return _build_memos_response(data)
+
+
+def memo_share_action(base_dir: str, payload: dict) -> dict:
+    with _MEMOS_LOCK:
+        data = _load_memos_raw(base_dir)
+        memos = data.get("memos") or []
+        mid = str(payload.get("id") or "").strip()
+        act = str(payload.get("action") or "create").strip().lower()
+        target = None
+        for m in memos:
+            if m.get("id") == mid:
+                target = m
+                break
+        if target is None:
+            raise ValueError("未找到该条备忘录")
+
+        if act == "revoke":
+            target.pop("share_token", None)
+            target.pop("share_expires_at", None)
+        else:
+            hours = int(payload.get("hours") if payload.get("hours") is not None else 168)
+            tok = str(target.get("share_token") or "").strip()
+            if not tok or bool(payload.get("regenerate")):
+                tok = secrets.token_urlsafe(12)
+            target["share_token"] = tok
+            target["share_expires_at"] = (int(time.time()) + hours * 3600) if hours > 0 else 0
+        _save_memos_raw(base_dir, data)
+        res = _build_memos_response(data)
+        res["memo"] = dict(target)
+        return res
+
+
+def get_shared_memo(base_dir: str, token: str):
+    tok = str(token or "").strip()
+    if not tok:
+        return None
+    with _MEMOS_LOCK:
+        data = _load_memos_raw(base_dir)
+        now = time.time()
+        for m in data.get("memos") or []:
+            st = str(m.get("share_token") or "")
+            if st and hmac.compare_digest(st, tok):
+                if m.get("trashed"):
+                    return None
+                exp = int(m.get("share_expires_at") or 0)
+                if exp > 0 and now > exp:
+                    return None
+                return dict(m)
+    return None
+
+
+def _esc_html(s: str) -> str:
+    return (
+        str(s or "")
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
+def render_shared_memo_html(memo: dict, token: str) -> str:
+    title = _esc_html(memo.get("title") or "无标题备忘录")
+    folder = _esc_html(memo.get("folder") or "")
+    tags = memo.get("tags") or []
+    upd = int(memo.get("updated_at") or 0)
+    upd_str = datetime.datetime.fromtimestamp(upd).strftime("%Y-%m-%d %H:%M") if upd else ""
+    exp = int(memo.get("share_expires_at") or 0)
+    exp_str = f"有效期至 {datetime.datetime.fromtimestamp(exp).strftime('%Y-%m-%d %H:%M')}" if exp > 0 else "永久有效"
+
+    def _inline(text: str) -> str:
+        # Handle images ![alt](url) before escaping
+        def _img_sub(match):
+            raw_alt = match.group(1) or ""
+            width_style = ""
+            m_w = re.match(r"^(.*?)\|(\d{2,4}%?)$", raw_alt.strip())
+            if m_w:
+                raw_alt = m_w.group(1).strip()
+                w_val = m_w.group(2)
+                width_style = f' style="width:{w_val if w_val.endswith("%") else w_val + "px"};max-width:100%;"'
+            alt = _esc_html(raw_alt)
+            raw_u = match.group(2).strip()
+            if raw_u.startswith("/api/files/raw?path="):
+                q_part = raw_u.split("?path=", 1)[1]
+                src = f"/m/{urllib.parse.quote(token, safe='')}/img?path={q_part}"
+            elif raw_u.startswith(("http://", "https://")):
+                src = _esc_html(raw_u)
+            else:
+                return _esc_html(match.group(0))
+            return f'<img class="memo-img" src="{src}" alt="{alt}"{width_style} loading="lazy" />'
+
+        parts = re.split(r"(!\[[^\]]*\]\([^)]+\))", text)
+        rendered = []
+        for p in parts:
+            if re.match(r"^!\[[^\]]*\]\([^)]+\)$", p):
+                rendered.append(re.sub(r"^!\[([^\]]*)\]\(([^)]+)\)$", _img_sub, p))
+            else:
+                h = _esc_html(p)
+                h = re.sub(r"`([^`]+)`", r"<code>\1</code>", h)
+                h = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", h)
+                h = re.sub(r"~~([^~]+)~~", r"<del>\1</del>", h)
+                h = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<em>\1</em>", h)
+                h = re.sub(r"\[([^\]]+)\]\((https?://[^\s)]+)\)", r'<a href="\2" target="_blank" rel="noopener">\1</a>', h)
+                rendered.append(h)
+        return "".join(rendered)
+
+    lines = str(memo.get("content") or "").splitlines()
+    out = []
+    in_code = False
+    code_buf = []
+    in_ul = False
+    in_ol = False
+
+    def _close_lists():
+        nonlocal in_ul, in_ol
+        if in_ul:
+            out.append("</ul>")
+            in_ul = False
+        if in_ol:
+            out.append("</ol>")
+            in_ol = False
+
+    for raw in lines:
+        if raw.strip().startswith("```"):
+            _close_lists()
+            if not in_code:
+                in_code = True
+                code_buf = []
+            else:
+                out.append(f"<pre><code>{_esc_html(chr(10).join(code_buf))}</code></pre>")
+                in_code = False
+            continue
+        if in_code:
+            code_buf.append(raw)
+            continue
+        tr = raw.strip()
+        if not tr:
+            _close_lists()
+            continue
+        if re.match(r"^([-*_]){3,}$", tr):
+            _close_lists()
+            out.append("<hr/>")
+            continue
+        m_h = re.match(r"^(#{1,3})\s+(.+)$", raw)
+        if m_h:
+            _close_lists()
+            lv = len(m_h.group(1))
+            out.append(f"<h{lv}>{_inline(m_h.group(2))}</h{lv}>")
+            continue
+        m_q = re.match(r"^>\s?(.*)$", raw)
+        if m_q:
+            _close_lists()
+            out.append(f"<blockquote>{_inline(m_q.group(1))}</blockquote>")
+            continue
+        m_td = re.match(r"^\s*[-*]\s+\[([ xX])\]\s*(.*)$", raw)
+        if m_td:
+            if in_ol:
+                out.append("</ol>")
+                in_ol = False
+            if not in_ul:
+                out.append("<ul>")
+                in_ul = True
+            done = m_td.group(1).lower() == "x"
+            mark = "☑" if done else "☐"
+            cls = "todo done" if done else "todo"
+            out.append(f'<li class="{cls}"><span class="box">{mark}</span><span>{_inline(m_td.group(2))}</span></li>')
+            continue
+        m_ul = re.match(r"^\s*[-*+]\s+(.+)$", raw)
+        if m_ul:
+            if in_ol:
+                out.append("</ol>")
+                in_ol = False
+            if not in_ul:
+                out.append("<ul>")
+                in_ul = True
+            out.append(f"<li>{_inline(m_ul.group(1))}</li>")
+            continue
+        m_ol = re.match(r"^\s*\d+\.\s+(.+)$", raw)
+        if m_ol:
+            if in_ul:
+                out.append("</ul>")
+                in_ul = False
+            if not in_ol:
+                out.append("<ol>")
+                in_ol = True
+            out.append(f"<li>{_inline(m_ol.group(1))}</li>")
+            continue
+        _close_lists()
+        out.append(f"<p>{_inline(raw)}</p>")
+    if in_code:
+        out.append(f"<pre><code>{_esc_html(chr(10).join(code_buf))}</code></pre>")
+    _close_lists()
+
+    body_html = "\n".join(out) or "<p style='opacity:.5'>暂无内容</p>"
+    if memo.get("kind") == "canvas" and isinstance(memo.get("canvas"), dict):
+        nodes = memo["canvas"].get("nodes") or []
+        if nodes:
+            min_x = min(float(n.get("x", 0)) for n in nodes)
+            min_y = min(float(n.get("y", 0)) for n in nodes)
+            max_x = max(float(n.get("x", 0)) + float(n.get("w", 280)) for n in nodes)
+            max_y = max(float(n.get("y", 0)) + float(n.get("h", 180)) for n in nodes)
+            bw = max(680, int(max_x - min_x + 80))
+            bh = max(420, int(max_y - min_y + 80))
+            node_parts = []
+            for n in sorted(nodes, key=lambda item: int(item.get("z", 1))):
+                nx = int(float(n.get("x", 0)) - min_x + 30)
+                ny = int(float(n.get("y", 0)) - min_y + 30)
+                nw = max(80, int(float(n.get("w", 260))))
+                nz = int(n.get("z", 1))
+                if n.get("type") == "image" and n.get("url"):
+                    u = str(n["url"]).strip()
+                    if u.startswith("/api/files/raw?path="):
+                        src = f"/m/{urllib.parse.quote(token, safe='')}/img?path={u.split('?path=', 1)[1]}"
+                    else:
+                        src = _esc_html(u)
+                    node_parts.append(
+                        f'<div style="position:absolute;left:{nx}px;top:{ny}px;width:{nw}px;z-index:{nz};">'
+                        f'<img class="memo-img" style="margin:0;width:100%;" src="{src}" alt="" loading="lazy"/></div>'
+                    )
+                else:
+                    nh = max(60, int(float(n.get("h", 140))))
+                    txt = _inline(str(n.get("text") or "")).replace("\n", "<br/>")
+                    node_parts.append(
+                        f'<div style="position:absolute;left:{nx}px;top:{ny}px;width:{nw}px;min-height:{nh}px;z-index:{nz};'
+                        f'padding:12px 14px;border-radius:14px;background:rgba(24,27,36,.9);border:1px solid rgba(212,180,131,.28);box-sizing:border-box;">'
+                        f'{txt}</div>'
+                    )
+            body_html = f'<div style="position:relative;width:100%;overflow:auto;"><div style="position:relative;width:{bw}px;height:{bh}px;">{"".join(node_parts)}</div></div>'
+
+    tags_html = "".join(f'<span class="tag">#{_esc_html(t)}</span>' for t in tags)
+    katex_onload = (
+        "if(window.renderMathInElement){renderMathInElement(document.querySelector('.body'),"
+        "{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false});}"
+    )
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>{title} · NovaNAS 备忘录</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css" crossorigin="anonymous"/>
+<style>
+  body{{margin:0;min-height:100vh;background:radial-gradient(circle at 20% 10%,#1b1f2c,#090b10 62%);color:#f4f1ea;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;padding:28px 16px 60px;box-sizing:border-box;}}
+  .card{{max-width:920px;margin:0 auto;padding:28px 30px;border-radius:22px;background:rgba(18,20,27,.82);border:1px solid rgba(212,180,131,.24);box-shadow:0 24px 60px rgba(0,0,0,.55);}}
+  .top{{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px;font-size:12px;color:rgba(244,241,234,.55);}}
+  .brand{{color:#e6cda5;font-weight:600;letter-spacing:.03em;}}
+  h1.title{{margin:0 0 12px;font-size:26px;line-height:1.3;color:#f8f5ee;}}
+  .meta{{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-bottom:16px;margin-bottom:20px;border-bottom:1px solid rgba(255,255,255,.08);font-size:12px;color:rgba(244,241,234,.58);}}
+  .tag{{padding:2px 8px;border-radius:999px;background:rgba(212,180,131,.15);border:1px solid rgba(212,180,131,.28);color:#e6cda5;}}
+  .body{{font-size:15px;line-height:1.85;word-break:break-word;}}
+  .body h1{{font-size:21px;color:#f8f5ee;border-bottom:1px solid rgba(212,180,131,.22);padding-bottom:5px;}}
+  .body h2{{font-size:18px;color:#e6cda5;}}
+  .body h3{{font-size:16px;color:#f6f3ec;}}
+  .body blockquote{{margin:12px 0;padding:10px 14px;border-left:3px solid #d4b483;background:rgba(212,180,131,.08);border-radius:0 10px 10px 0;}}
+  .body code{{padding:2px 6px;border-radius:6px;background:rgba(255,255,255,.08);color:#f3dfba;font-size:13.5px;}}
+  .body pre{{padding:14px;border-radius:12px;background:rgba(8,10,14,.85);border:1px solid rgba(255,255,255,.08);overflow-x:auto;}}
+  .body pre code{{padding:0;background:none;color:#e2e8f0;}}
+  .body ul,.body ol{{padding-left:22px;}}
+  .body li.todo{{list-style:none;margin-left:-20px;display:flex;gap:8px;}}
+  .body li.todo .box{{color:#d4b483;}}
+  .body li.todo.done span:last-child{{text-decoration:line-through;opacity:.48;}}
+  .body hr{{border:none;border-top:1px solid rgba(255,255,255,.1);margin:16px 0;}}
+  .body a{{color:#e6cda5;}}
+  .memo-img{{display:block;max-width:100%;border-radius:14px;margin:12px 0;border:1px solid rgba(255,255,255,.1);}}
+  @media(max-width:600px){{.card{{padding:20px 18px;}}h1.title{{font-size:21px;}}}}
+</style>
+</head>
+<body>
+  <article class="card">
+    <div class="top"><span class="brand">✦ NovaNAS 备忘录 · 只读分享</span><span>{exp_str}</span></div>
+    <h1 class="title">{title}</h1>
+    <div class="meta">{f"<span>📁 {folder}</span>" if folder else ""}{f"<span>更新于 {upd_str}</span>" if upd_str else ""}{tags_html}</div>
+    <div class="body">{body_html}</div>
+  </article>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.js" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/contrib/auto-render.min.js" crossorigin="anonymous" onload="{katex_onload}"></script>
+</body>
+</html>"""
+
+
+

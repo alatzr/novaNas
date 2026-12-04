@@ -1826,8 +1826,21 @@ class NanoAgentRuntime:
                         "properties": {
                             "type": {"type": "string", "enum": ["meal", "workout", "body", "water"]},
                             "date": {"type": "string", "description": "YYYY-MM-DD，留空为今天"},
-                            "meal_type": {"type": "string", "enum": ["breakfast", "lunch", "dinner", "snack"]},
-                            "items": {"type": "array", "items": {"type": "object"}, "description": "餐食条目数组：[{name, portion, kcal, protein, carbs, fat}]"},
+                            "meal_type": {"type": "string", "enum": ["breakfast", "lunch", "dinner", "snack"], "description": "单餐记录可用的默认餐次"},
+                            "items": {
+                                "type": "array",
+                                "description": "按实际用餐时段逐项记录。一次提及多餐时为每项设置 meal_type；同种食物在不同餐出现时分别记录。",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "name": {"type": "string"}, "portion": {"type": "string"},
+                                        "meal_type": {"type": "string", "enum": ["breakfast", "lunch", "dinner", "snack"]},
+                                        "kcal": {"type": "number"}, "protein": {"type": "number"},
+                                        "carbs": {"type": "number"}, "fat": {"type": "number"},
+                                    },
+                                    "required": ["name", "meal_type"],
+                                },
+                            },
                             "title": {"type": "string", "description": "训练名称"},
                             "duration_min": {"type": "integer"},
                             "est_kcal": {"type": "integer"},
@@ -2488,14 +2501,7 @@ class NanoAgentRuntime:
                 tp = str(args.get("type") or "meal").strip().lower()
                 d = str(args.get("date") or "").strip()
                 if tp == "meal":
-                    mtype = str(args.get("meal_type") or "lunch")
-                    raw_items = args.get("items") if isinstance(args.get("items"), list) else []
-                    items = []
-                    for it in raw_items:
-                        if isinstance(it, dict):
-                            x = dict(it)
-                            x.setdefault("meal_type", mtype)
-                            items.append(x)
+                    items = fitness_manager.ai_meal_items(args.get("items"), meal_type=args.get("meal_type"))
                     res = fitness_manager.add_meals(self.base_dir, d, items, source="ai_chat")
                     self.append_history(f"AI 记录饮食 {len(res['added'])} 项")
                     return json.dumps({"ok": True, "added_count": len(res["added"]), "summary": res["dashboard"]["summary"], "targets": res["dashboard"]["targets"]}, ensure_ascii=False)

@@ -25,6 +25,7 @@ anime_config.json
 anime_sources.json
 anime_userdata.json
 notes.json
+memos_data.json
 wol_devices.json
 wallpaper_config.json
 bills_data.json
@@ -37,6 +38,7 @@ cf_tunnel_token
 ytdlp_cookies.txt
 ncm_cookie.txt
 drama_state.json
+rootctl_token.txt
 
 # Runtime caches, backups & temp directories
 *.bak
@@ -53,3 +55,4 @@ venera_sources/
 venera_data/
 venera_rt/
 static/wallpapers/custom_*
+static/wallpapers/*_min.*

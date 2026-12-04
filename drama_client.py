@@ -6,16 +6,19 @@ NovaNAS Short Drama Hub Client (红果短剧 + 西饭 + 河马 + 公开短剧 CM
 - Manages favorites, resume-capable watch history, and decrypted MP4 downloads to /ShortDrama
 """
 
+import base64
 import json
 import os
 import re
 import ssl
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
 DRAMA_API_BASE = os.environ.get("DRAMA_API_BASE", "http://127.0.0.1:3001").rstrip("/")
 
@@ -44,31 +47,37 @@ def _state_path(base_dir: str) -> str:
 
 
 def _load_state(base_dir: str) -> dict:
-    p = _state_path(base_dir)
-    if os.path.isfile(p):
-        try:
-            with open(p, "r", encoding="utf-8") as f:
-                d = json.load(f)
-            if isinstance(d, dict):
-                d.setdefault("favorites", [])
-                d.setdefault("history", [])
-                return d
-        except Exception:
-            pass
-    return {"favorites": [], "history": []}
+    try:
+        with open(_state_path(base_dir), encoding="utf-8") as f:
+            state = json.load(f)
+    except FileNotFoundError:
+        return {"favorites": [], "history": [], "source_favorites": []}
+    except ValueError as exc:
+        raise ValueError("短剧记录无法解析，请检查 drama_state.json") from exc
+    if not isinstance(state, dict):
+        raise ValueError("短剧记录格式无效，请检查 drama_state.json")
+    for key in ("favorites", "history", "source_favorites"):
+        if state.get(key) is None:
+            state[key] = []
+        if not isinstance(state[key], list):
+            raise ValueError("短剧记录格式无效，请检查 drama_state.json")
+    return state
 
 
-def _save_state(base_dir: str, state: dict) -> None:
-    p = _state_path(base_dir)
-    tmp = f"{p}.tmp.{os.getpid()}.{threading.get_ident()}"
+@contextmanager
+def _edit_state(base_dir: str):
     with _state_lock:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(state, f, ensure_ascii=False, indent=2)
-        try:
-            os.chmod(tmp, 0o600)
-        except OSError:
-            pass
-        os.replace(tmp, p)
+        state = _load_state(base_dir)
+        yield state
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=base_dir,
+                                         prefix=".drama_state.", delete=False) as tmp:
+            try:
+                json.dump(state, tmp, ensure_ascii=False, indent=2)
+                tmp.close()
+                os.replace(tmp.name, _state_path(base_dir))
+            finally:
+                if os.path.exists(tmp.name):
+                    os.unlink(tmp.name)
 
 
 def _node_get(path: str, params: dict = None, timeout: int = 24) -> dict:
@@ -385,6 +394,7 @@ def get_library(base_dir: str) -> dict:
         "ok": True,
         "favorites": st.get("favorites") or [],
         "history": st.get("history") or [],
+        "source_favorites": st["source_favorites"],
     }
 
 
@@ -392,64 +402,82 @@ def toggle_favorite(base_dir: str, item: dict) -> dict:
     sid = str(item.get("id") or item.get("series_id") or "").strip()
     if not sid:
         raise ValueError("缺少剧集 ID")
-    st = _load_state(base_dir)
-    favs = list(st.get("favorites") or [])
-    exists = any(str(f.get("id")) == sid for f in favs)
-    if exists:
-        favs = [f for f in favs if str(f.get("id")) != sid]
-        favorited = False
-    else:
-        favs.insert(0, {
+    with _edit_state(base_dir) as st:
+        favs = list(st.get("favorites") or [])
+        exists = any(str(f.get("id")) == sid for f in favs)
+        if exists or item.get("favorite") is False:
+            favs = [f for f in favs if str(f.get("id")) != sid]
+            favorited = False
+        else:
+            favs.insert(0, {
+                "id": sid,
+                "title": str(item.get("title") or item.get("series_title") or sid)[:100],
+                "cover": str(item.get("cover") or ""),
+                "source": str(item.get("source") or "hongguo"),
+                "source_label": str(item.get("source_label") or "红果"),
+                "total_episodes": int(item.get("total_episodes") or item.get("total") or 0),
+                "added_at": int(time.time()),
+            })
+            favs = favs[:200]
+            favorited = True
+        st["favorites"] = favs
+        return {"ok": True, "favorited": favorited, "favorites": favs}
+
+
+def set_source_favorite(base_dir: str, item: dict) -> dict:
+    source = str(item.get("source") or "").strip()
+    source_id = str(item.get("sourceId") or "").strip()
+    wanted = item.get("favorite")
+    if not source or not source_id or not isinstance(wanted, bool):
+        raise ValueError("缺少片源、影片 ID 或收藏状态")
+    with _edit_state(base_dir) as st:
+        entries = st["source_favorites"]
+        index = next((i for i, x in enumerate(entries) if (x["source"], x["sourceId"]) == (source, source_id)), None)
+        if wanted and index is None:
+            entries.insert(0, {
+                "source": source, "sourceId": source_id,
+                "title": str(item.get("title") or source_id)[:240],
+                "cover": str(item.get("cover") or ""),
+                "source_name": str(item.get("source_name") or source)[:100],
+                "added_at": int(time.time()),
+            })
+        elif not wanted and index is not None:
+            entries.pop(index)
+        return {"ok": True, "favorited": wanted}
+
+
+def save_history(base_dir: str, item: dict) -> dict:
+    action = str(item.get("action") or "save").strip().lower()
+    with _edit_state(base_dir) as st:
+        hist = list(st.get("history") or [])
+        if action == "clear":
+            st["history"] = []
+            return {"ok": True, "history": []}
+        sid = str(item.get("id") or item.get("series_id") or "").strip()
+        if not sid:
+            raise ValueError("缺少剧集 ID")
+        if action == "delete":
+            hist = [h for h in hist if str(h.get("id")) != sid]
+            st["history"] = hist
+            return {"ok": True, "history": hist}
+
+        hist = [h for h in hist if str(h.get("id")) != sid]
+        hist.insert(0, {
             "id": sid,
             "title": str(item.get("title") or item.get("series_title") or sid)[:100],
             "cover": str(item.get("cover") or ""),
             "source": str(item.get("source") or "hongguo"),
             "source_label": str(item.get("source_label") or "红果"),
             "total_episodes": int(item.get("total_episodes") or item.get("total") or 0),
-            "added_at": int(time.time()),
+            "ep_index": int(item.get("ep_index") or 1),
+            "ep_title": str(item.get("ep_title") or ""),
+            "vid": str(item.get("vid") or ""),
+            "position": round(float(item.get("position") or 0), 1),
+            "duration": round(float(item.get("duration") or 0), 1),
+            "updated_at": int(time.time()),
         })
-        favs = favs[:200]
-        favorited = True
-    st["favorites"] = favs
-    _save_state(base_dir, st)
-    return {"ok": True, "favorited": favorited, "favorites": favs}
-
-
-def save_history(base_dir: str, item: dict) -> dict:
-    action = str(item.get("action") or "save").strip().lower()
-    st = _load_state(base_dir)
-    hist = list(st.get("history") or [])
-    if action == "clear":
-        st["history"] = []
-        _save_state(base_dir, st)
-        return {"ok": True, "history": []}
-    sid = str(item.get("id") or item.get("series_id") or "").strip()
-    if not sid:
-        raise ValueError("缺少剧集 ID")
-    if action == "delete":
-        hist = [h for h in hist if str(h.get("id")) != sid]
-        st["history"] = hist
-        _save_state(base_dir, st)
-        return {"ok": True, "history": hist}
-
-    hist = [h for h in hist if str(h.get("id")) != sid]
-    hist.insert(0, {
-        "id": sid,
-        "title": str(item.get("title") or item.get("series_title") or sid)[:100],
-        "cover": str(item.get("cover") or ""),
-        "source": str(item.get("source") or "hongguo"),
-        "source_label": str(item.get("source_label") or "红果"),
-        "total_episodes": int(item.get("total_episodes") or item.get("total") or 0),
-        "ep_index": int(item.get("ep_index") or 1),
-        "ep_title": str(item.get("ep_title") or ""),
-        "vid": str(item.get("vid") or ""),
-        "position": round(float(item.get("position") or 0), 1),
-        "duration": round(float(item.get("duration") or 0), 1),
-        "updated_at": int(time.time()),
-    })
-    st["history"] = hist[:100]
-    _save_state(base_dir, st)
-    return {"ok": True, "history": st["history"]}
+        st["history"] = hist[:100]
+        return {"ok": True, "history": st["history"]}
 
 
 def _safe_filename(name: str, fallback: str = "drama") -> str:
@@ -548,6 +576,28 @@ def sources_resolve(source: str, drama_id: str, chapter: dict, index: int = 0) -
     }, timeout=26)
 
 
+def decode_beabox_cover(data: bytes) -> tuple[bytes, str]:
+    # The CDN wraps some covers in a data URI and masks its first 4096 bytes.
+    prefix = bytes(b ^ 0x12 for b in data[:4096])
+    if prefix.startswith(b"data:image/"):
+        data = prefix + data[4096:]
+    if data.startswith(b"data:image/"):
+        header, sep, payload = data.partition(b",")
+        if not sep or not header.endswith(b";base64") or len(header) > 64:
+            raise ValueError("无效的笔盒封面格式")
+        data = base64.b64decode(b"".join(payload.split()), validate=True)
+
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return data, "image/webp"
+    if data.startswith(b"\xff\xd8\xff"):
+        return data, "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return data, "image/png"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return data, "image/gif"
+    raise ValueError("笔盒上游没有返回可识别的封面")
+
+
 def open_upstream_with_fallback(url: str, headers: dict, proxy_url: str = "", timeout: int = 18):
     """Open an upstream HTTP(S) media/image URL trying direct first, then Mihomo proxy."""
     if not url or not url.startswith(("http://", "https://")):
@@ -575,7 +625,35 @@ def open_upstream_with_fallback(url: str, headers: dict, proxy_url: str = "", ti
     raise last_err or RuntimeError("Upstream fetch failed")
 
 
-def rewrite_m3u8_for_sources(text: str, base_url: str, referer: str = "", ua: str = "", cookie: str = "") -> str:
+BEABOX_MP4_DECODE = bytes((value - 1) % 256 for value in range(256))
+
+
+def beabox_shifted_mp4_urls(text: str, base_url: str, headers: dict, proxy_url: str) -> set:
+    """Identify byte-range media files by their initialization box, once per playlist."""
+    checked = set()
+    shifted = set()
+    for line in text.splitlines():
+        if not line.startswith("#EXT-X-MAP:"):
+            continue
+        uri = re.search(r'\bURI="([^"]+)"', line)
+        byte_range = re.search(r'\bBYTERANGE="\d+(?:@(\d+))?"', line)
+        if not uri or not byte_range:
+            continue
+        url = urllib.parse.urljoin(base_url, uri.group(1))
+        if url in checked:
+            continue
+        checked.add(url)
+        offset = int(byte_range.group(1) or 0)
+        probe_headers = {**headers, "Range": f"bytes={offset}-{offset + 7}"}
+        with open_upstream_with_fallback(url, probe_headers, proxy_url) as up:
+            box = up.read(8).translate(BEABOX_MP4_DECODE)
+        if box[4:8] in (b"ftyp", b"moov") and 8 <= int.from_bytes(box[:4], "big") < 2**24:
+            shifted.add(url)
+    return shifted
+
+
+def rewrite_m3u8_for_sources(text: str, base_url: str, referer: str = "", ua: str = "", cookie: str = "",
+                             source: str = "", shifted_urls=()) -> str:
     extra = {}
     if referer:
         extra["referer"] = referer
@@ -583,10 +661,14 @@ def rewrite_m3u8_for_sources(text: str, base_url: str, referer: str = "", ua: st
         extra["ua"] = ua
     if cookie:
         extra["cookie"] = cookie
+    if source == "beabox":
+        extra["source"] = source
 
     def _wrap(raw_uri: str) -> str:
         full = urllib.parse.urljoin(base_url, raw_uri.strip())
         q = {"url": full, **extra}
+        if full in shifted_urls:
+            q["beabox_shift"] = "1"
         return "/api/sources/stream?" + urllib.parse.urlencode(q)
 
     out = []

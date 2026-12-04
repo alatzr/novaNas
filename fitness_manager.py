@@ -1278,6 +1278,19 @@ def _extract_json_block(text: str) -> dict:
     return json.loads(s)
 
 
+def ai_meal_items(items, *, meal_type=None, fallback="lunch") -> list:
+    types = {**{label: key for key, label in MEAL_TYPES.items()}, **{key: key for key in MEAL_TYPES}}
+    def resolve(value):
+        return types.get(str(value or "").strip().lower())
+
+    default = resolve(meal_type) or fallback
+    result = [dict(item, meal_type=resolve(item.get("meal_type")) or default)
+              for item in (items or []) if isinstance(item, dict) and str(item.get("name") or "").strip()]
+    if not result:
+        raise ValueError("未识别到可记录的食物")
+    return result
+
+
 def ai_parse_entry(agent, base_dir: str, text: str = "", image_data_url: str = "", hint: str = "auto", date_str: str = "", auto_save: bool = False) -> dict:
     d = norm_date(date_str)
     cfg = agent.load_config()
@@ -1291,10 +1304,13 @@ def ai_parse_entry(agent, base_dir: str, text: str = "", image_data_url: str = "
         "请把用户输入（文字或餐食照片）精准解析为严格 JSON，不要输出除 JSON 以外的任何文字。\n"
         "判断这是饮食记录(kind='meal')还是训练记录(kind='workout')；若上传了食物照片则必为 kind='meal'。\n"
         "1) 当 kind='meal' 时返回：\n"
-        '{"kind":"meal","meal_type":"breakfast|lunch|dinner|snack","items":[{"name":"菜品名","portion":"直观份量如1碗/150g/1个","kcal":250,"protein":18,"carbs":28,"fat":7,"light":"green|yellow|red"}],"coach_note":"1句温柔实用的小白营养建议"}\n'
+        '{"kind":"meal","items":[{"meal_type":"breakfast|lunch|dinner|snack","name":"菜品名","portion":"直观份量如1碗/150g/1个","kcal":250,"protein":18,"carbs":28,"fat":7,"light":"green|yellow|red"}],"coach_note":"1句温柔实用的小白营养建议"}\n'
+        "每项食物都要标注所属餐次。按用户描述的餐次或用餐时间归类；同一种食物在两餐出现时分成两项。"
+        "例如「早上鸡蛋和牛奶，中午米饭，晚上也吃了鸡蛋」应返回四项，餐次依次为 breakfast、breakfast、lunch、dinner。"
+        "只记录实际吃过的食物，下午茶和夜宵归入 snack。\n"
         "2) 当 kind='workout' 时返回：\n"
         '{"kind":"workout","title":"如居家全身力量","duration_min":25,"est_kcal":180,"exercises":[{"name":"动作名","group":"胸部|背部|下肢|臀腿|肩部|手臂|核心|有氧|全身","rest_sec":60,"sets":[{"weight":0,"reps":15,"done":true}]}],"cardio":[{"name":"运动名","minutes":20,"kcal":160}],"coach_note":"1句鼓励+动作安全提醒"}\n'
-        f"当前时间对应默认餐次为 {guess_meal}；估算热量与蛋白/碳水/脂肪需贴合中国常见饮食份量。"
+        f"只有食物所属时段无法从描述中判断时才默认用 {guess_meal}。按中国常见份量估算营养。"
     )
 
     hint_txt = ""
@@ -1332,15 +1348,13 @@ def ai_parse_entry(agent, base_dir: str, text: str = "", image_data_url: str = "
     parsed = _extract_json_block(raw)
     kind = parsed.get("kind") or ("meal" if image_data_url or hint == "meal" else "workout")
     parsed["kind"] = kind
+    if kind == "meal":
+        parsed["items"] = ai_meal_items(parsed.get("items"), meal_type=parsed.get("meal_type"), fallback=guess_meal)
 
     saved_dash = None
     if auto_save:
         if kind == "meal":
-            mtype = parsed.get("meal_type") or guess_meal
-            items = [dict(it, meal_type=it.get("meal_type") or mtype) for it in (parsed.get("items") or []) if isinstance(it, dict)]
-            if not items:
-                raise RuntimeError("未能解析出有效的食物条目")
-            r = add_meals(base_dir, d, items, source="ai_photo" if image_data_url else "ai_text")
+            r = add_meals(base_dir, d, parsed["items"], source="ai_photo" if image_data_url else "ai_text")
             saved_dash = r["dashboard"]
         else:
             r = save_workout(base_dir, d, parsed, source="ai_text")

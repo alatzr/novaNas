@@ -696,6 +696,8 @@ def toggle_favorite(base_dir: str, item: dict) -> dict:
         if idx >= 0:
             favs.pop(idx)
             is_fav = False
+        elif item.get("favorite") is False:
+            is_fav = False
         else:
             favs.insert(0, {
                 "source_key": str(item.get("source_key") or ""),

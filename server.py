@@ -71,6 +71,9 @@ except Exception:
 _thumb_sem = threading.Semaphore(3)
 
 VIDEO_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".ts", ".flv"}
+SUBTITLE_EXTS = {".srt", ".vtt", ".ass", ".ssa"}
+SUBTITLE_DIR_NAMES = {"subs", "subtitles", "sub", "subtitle", "字幕"}
+SUBTITLE_MAX_BYTES = 10 * 1024 * 1024
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
 AUDIO_EXTS = {".mp3", ".flac", ".wav", ".aac", ".ogg", ".m4a"}
 
@@ -80,6 +83,34 @@ _prev_net = None
 _prev_net_time = None
 _bat_cache = None
 _bat_cache_ts = 0.0
+ROOTCTL_URL = "http://127.0.0.1:9880"
+ROOTCTL_TOKEN_PATH = os.path.join(BASE_DIR, "rootctl_token.txt")
+
+
+def _rootctl_req(path: str, payload: dict = None) -> dict:
+    tok = ""
+    if os.path.isfile(ROOTCTL_TOKEN_PATH):
+        with open(ROOTCTL_TOKEN_PATH, "r", encoding="utf-8") as f:
+            tok = f.read().strip()
+    if not tok:
+        raise RuntimeError("未检测到 Root 硬件控制守护进程令牌")
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"X-Root-Token": tok}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    req = urllib.request.Request(f"{ROOTCTL_URL}{path}", data=data, headers=headers, method="POST" if data is not None else "GET")
+    try:
+        with opener.open(req, timeout=8) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            err = json.loads(e.read().decode("utf-8"))
+            raise RuntimeError(err.get("error") or f"HTTP {e.code}")
+        except Exception:
+            raise RuntimeError(f"Root 服务返回 HTTP {e.code}")
+    except Exception as e:
+        raise RuntimeError(f"无法连接本机 Root 守护: {e}")
 
 
 def load_or_init_config():
@@ -589,6 +620,16 @@ def _dir_size(path: str) -> int:
 
 
 _notes_lock = threading.Lock()
+_notes_cond = threading.Condition(_notes_lock)
+_notes_version = 1
+_notes_stream_clients = 0
+
+
+def _bump_notes_version_locked() -> int:
+    global _notes_version
+    _notes_version += 1
+    _notes_cond.notify_all()
+    return _notes_version
 
 
 def _delete_clipboard_file(stored_name: str):
@@ -624,6 +665,7 @@ def cleanup_expired_notes() -> list:
             kept.append(n)
         if changed:
             save_json_file(NOTES_PATH, kept)
+            _bump_notes_version_locked()
         # Sweep any orphaned files in clipboard_tmp older than 24h
         try:
             for fn in os.listdir(CLIPBOARD_DIR):
@@ -819,6 +861,338 @@ def get_or_create_thumb(full_path: str):
             return None, None
 
 
+# ================= External Subtitle Discovery & WebVTT Converter =================
+_SUB_SEP_CHARS = {".", "_", "-", " ", "[", "("}
+_SUB_LANG_RULES = (
+    (("zh-en", "chs-eng", "chs&eng", "sc-en", "bilingual", "双语", "中英", "中日"), "zh", "双语", 0),
+    (("zh-cn", "zh_cn", "zh-hans", "chs", "sc", "gb", "简体", "简中", "中字", "中文", "zh", "cn"), "zh", "简体中文", 1),
+    (("zh-tw", "zh_tw", "zh-hk", "zh-hant", "cht", "tc", "big5", "繁体", "繁中"), "zh-Hant", "繁体中文", 2),
+    (("en", "eng", "english", "英文", "英语"), "en", "English", 4),
+    (("ja", "jp", "jpn", "japanese", "日文", "日语"), "ja", "日本語", 5),
+    (("ko", "kr", "kor", "korean", "韩文", "韩语"), "ko", "한국어", 6),
+)
+_SUB_EXT_RANK = {".vtt": 0, ".srt": 1, ".ass": 2, ".ssa": 3}
+_TS_RE = re.compile(r"(?:(\d{1,2}):)?(\d{1,2}):(\d{1,2})[.,](\d{1,3})")
+
+
+def _detect_subtitle_lang(stem: str, video_stem: str = ""):
+    rest = stem
+    if video_stem and stem.lower().startswith(video_stem.lower()):
+        rest = stem[len(video_stem):]
+    tokens = [t.lower() for t in re.split(r"[\.\-_ \[\]\(\)]+", rest) if t]
+    joined = rest.lower()
+    for keys, code, title, rank in _SUB_LANG_RULES:
+        for k in keys:
+            if k in tokens or (len(k) >= 2 and any(c > "\x7f" for c in k) and k in joined):
+                return code, title, rank
+    return "zh", "", 3
+
+
+def _dir_has_sub_for_video(video_fn: str, dir_files: list, dir_subdirs: list) -> bool:
+    vstem_l = os.path.splitext(video_fn)[0].lower()
+    sub_stems = []
+    vid_count = 0
+    for f in dir_files:
+        if f.startswith("."):
+            continue
+        ext = os.path.splitext(f)[1].lower()
+        if ext in SUBTITLE_EXTS:
+            sub_stems.append(os.path.splitext(f)[0].lower())
+        elif ext in VIDEO_EXTS:
+            vid_count += 1
+    if sub_stems:
+        if vid_count <= 1:
+            return True
+        for st in sub_stems:
+            if st == vstem_l or (st.startswith(vstem_l) and len(st) > len(vstem_l) and st[len(vstem_l)] in _SUB_SEP_CHARS):
+                return True
+    for d in dir_subdirs:
+        if d.lower() in SUBTITLE_DIR_NAMES:
+            return True
+    return False
+
+
+def find_video_subtitles(video_full_path: str) -> dict:
+    vdir = os.path.dirname(video_full_path)
+    vbase = os.path.basename(video_full_path)
+    vstem = os.path.splitext(vbase)[0]
+    vstem_l = vstem.lower()
+    exp_ts = int(time.time()) + 86400
+
+    video_count = 0
+    scan_targets = [(vdir, False)]
+    try:
+        for entry in os.scandir(vdir):
+            if entry.name.startswith("."):
+                continue
+            try:
+                if entry.is_dir():
+                    if entry.name.lower() in SUBTITLE_DIR_NAMES:
+                        scan_targets.append((entry.path, True))
+                elif entry.is_file():
+                    if os.path.splitext(entry.name)[1].lower() in VIDEO_EXTS:
+                        video_count += 1
+            except OSError:
+                continue
+    except OSError:
+        return {"subtitles": [], "default_index": -1}
+
+    found = []
+    seen_real = set()
+    for folder_path, is_sub_dir in scan_targets:
+        try:
+            entries = list(os.scandir(folder_path))
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.name.startswith("."):
+                continue
+            try:
+                if not entry.is_file():
+                    continue
+                sext = os.path.splitext(entry.name)[1].lower()
+                if sext not in SUBTITLE_EXTS:
+                    continue
+                real_p = os.path.realpath(entry.path)
+                if real_p in seen_real:
+                    continue
+                seen_real.add(real_p)
+                st = entry.stat()
+            except OSError:
+                continue
+
+            sstem = os.path.splitext(entry.name)[0]
+            sstem_l = sstem.lower()
+            if sstem_l == vstem_l:
+                priority = 0
+                matched = True
+            elif sstem_l.startswith(vstem_l) and len(sstem_l) > len(vstem_l) and sstem_l[len(vstem_l)] in _SUB_SEP_CHARS:
+                priority = 1
+                matched = True
+            elif is_sub_dir or video_count <= 1:
+                priority = 2
+                matched = video_count <= 1
+            else:
+                priority = 3
+                matched = False
+
+            lang_code, lang_title, lang_rank = _detect_subtitle_lang(sstem, vstem if priority <= 1 else "")
+            ext_upper = sext.lstrip(".").upper()
+            if priority == 0:
+                label = f"{lang_title} · {ext_upper}" if lang_title else f"同名外挂字幕 · {ext_upper}"
+            elif priority == 1:
+                suffix_hint = sstem[len(vstem):].strip("._- []()")
+                tag = lang_title or suffix_hint or "外挂字幕"
+                label = f"{tag} · {ext_upper}"
+            else:
+                label = f"{lang_title} ({entry.name})" if lang_title else entry.name
+
+            rel = to_rel_path(entry.path)
+            found.append({
+                "_sort": (priority, lang_rank, _SUB_EXT_RANK.get(sext, 9), entry.name.lower()),
+                "name": entry.name,
+                "path": rel,
+                "ext": sext.lstrip("."),
+                "label": label,
+                "lang": lang_code,
+                "matched": matched,
+                "size": st.st_size,
+                "token": make_media_token(rel, exp_ts),
+            })
+
+    found.sort(key=lambda x: x["_sort"])
+    # Cap loose non-matched subtitles in crowded folders
+    matched_list = [x for x in found if x["matched"]]
+    loose_list = [x for x in found if not x["matched"]][:20]
+    ordered = matched_list + loose_list
+    for item in ordered:
+        item.pop("_sort", None)
+    default_index = 0 if matched_list else -1
+    return {"subtitles": ordered, "default_index": default_index}
+
+
+def _decode_subtitle_bytes(raw: bytes) -> str:
+    if raw.startswith(b"\xef\xbb\xbf"):
+        try:
+            return raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            pass
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            return raw.decode("utf-16")
+        except UnicodeDecodeError:
+            pass
+    for enc in ("utf-8", "gb18030", "big5", "shift_jis", "euc-kr", "cp1252"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+def _parse_ts_sec(ts: str, centiseconds: bool = False):
+    m = _TS_RE.match(ts.strip())
+    if not m:
+        return None
+    h = int(m.group(1) or 0)
+    mi = int(m.group(2))
+    s = int(m.group(3))
+    frac = m.group(4)
+    if centiseconds and len(frac) == 2:
+        ms = int(frac) * 10
+    elif len(frac) == 1:
+        ms = int(frac) * 100
+    elif len(frac) == 2:
+        ms = int(frac) * 10
+    else:
+        ms = int(frac[:3])
+    return h * 3600.0 + mi * 60.0 + s + ms / 1000.0
+
+
+def _fmt_vtt_ts(sec: float) -> str:
+    total_ms = max(0, int(round(sec * 1000.0)))
+    h, rem = divmod(total_ms, 3600000)
+    mi, rem = divmod(rem, 60000)
+    s, ms = divmod(rem, 1000)
+    return f"{h:02d}:{mi:02d}:{s:02d}.{ms:03d}"
+
+
+def _clean_srt_text(text: str) -> str:
+    # Remove SSA/ASS inline tags like {\an8} sometimes embedded in SRT
+    text = re.sub(r"\{\\[^}]*\}", "", text)
+    # Strip <font ...> / </font> while preserving basic WebVTT tags <i><b><u>
+    text = re.sub(r"</?font[^>]*>", "", text, flags=re.I)
+    return text.strip()
+
+
+def _clean_ass_text(text: str) -> str:
+    # Skip ASS vector drawing cues ({\p1}..{\p9})
+    if re.search(r"\{\\[^}]*\\p[1-9]", text) or re.search(r"\{\\p[1-9]", text):
+        return ""
+    text = re.sub(r"\{[^}]*\}", "", text)
+    text = text.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", "\u00a0")
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    lines = [ln.strip() for ln in text.split("\n")]
+    return "\n".join(ln for ln in lines if ln)
+
+
+def subtitle_to_vtt(raw: bytes, ext: str, offset_sec: float = 0.0) -> str:
+    text = _decode_subtitle_bytes(raw).replace("\r\n", "\n").replace("\r", "\n")
+    ext = (ext or "").lower()
+    if ext and not ext.startswith("."):
+        ext = "." + ext
+
+    if ext == ".vtt":
+        lines = text.split("\n")
+        out = []
+        has_header = bool(lines and lines[0].lstrip("\ufeff").startswith("WEBVTT"))
+        if not has_header:
+            out.append("WEBVTT")
+            out.append("")
+        i = 0
+        while i < len(lines):
+            ln = lines[i]
+            if "-->" in ln:
+                parts = ln.split("-->", 1)
+                s_sec = _parse_ts_sec(parts[0])
+                right_tokens = parts[1].strip().split(None, 1)
+                e_sec = _parse_ts_sec(right_tokens[0]) if right_tokens else None
+                settings = (" " + right_tokens[1]) if len(right_tokens) > 1 else ""
+                if s_sec is not None and e_sec is not None:
+                    s_sec = max(0.0, s_sec + offset_sec)
+                    e_sec = max(0.0, e_sec + offset_sec)
+                    if e_sec <= s_sec:
+                        e_sec = s_sec + 0.05
+                    out.append(f"{_fmt_vtt_ts(s_sec)} --> {_fmt_vtt_ts(e_sec)}{settings}")
+                    i += 1
+                    continue
+            out.append(ln.lstrip("\ufeff") if i == 0 else ln)
+            i += 1
+        return "\n".join(out).rstrip() + "\n"
+
+    cues = []
+    if ext in (".ass", ".ssa"):
+        in_events = False
+        col_start, col_end, col_text, col_count = 1, 2, 9, 10
+        for raw_ln in text.split("\n"):
+            ln = raw_ln.strip()
+            if not ln or ln.startswith(";"):
+                continue
+            if ln.startswith("[") and ln.endswith("]"):
+                in_events = ln.lower() == "[events]"
+                continue
+            if not in_events:
+                continue
+            low = ln.lower()
+            if low.startswith("format:"):
+                cols = [c.strip().lower() for c in ln.split(":", 1)[1].split(",")]
+                col_count = len(cols)
+                if "start" in cols:
+                    col_start = cols.index("start")
+                if "end" in cols:
+                    col_end = cols.index("end")
+                if "text" in cols:
+                    col_text = cols.index("text")
+                continue
+            if low.startswith("dialogue:"):
+                payload = ln.split(":", 1)[1].lstrip()
+                parts = payload.split(",", max(col_count - 1, col_text))
+                if len(parts) <= max(col_start, col_end, col_text):
+                    continue
+                s_sec = _parse_ts_sec(parts[col_start], centiseconds=True)
+                e_sec = _parse_ts_sec(parts[col_end], centiseconds=True)
+                body = _clean_ass_text(parts[col_text])
+                if s_sec is None or e_sec is None or not body:
+                    continue
+                s_sec += offset_sec
+                e_sec += offset_sec
+                if e_sec <= 0:
+                    continue
+                s_sec = max(0.0, s_sec)
+                if e_sec <= s_sec:
+                    e_sec = s_sec + 0.05
+                cues.append((s_sec, e_sec, body))
+        cues.sort(key=lambda c: (c[0], c[1]))
+    else:
+        # SRT (default fallback)
+        blocks = re.split(r"\n{2,}", text.strip())
+        for blk in blocks:
+            blines = [l for l in blk.split("\n") if l.strip() != ""]
+            if not blines:
+                continue
+            ts_idx = -1
+            for idx, l in enumerate(blines[:3]):
+                if "-->" in l:
+                    ts_idx = idx
+                    break
+            if ts_idx < 0:
+                continue
+            parts = blines[ts_idx].split("-->", 1)
+            s_sec = _parse_ts_sec(parts[0])
+            right_tokens = parts[1].strip().split(None, 1)
+            e_sec = _parse_ts_sec(right_tokens[0]) if right_tokens else None
+            if s_sec is None or e_sec is None:
+                continue
+            body = _clean_srt_text("\n".join(blines[ts_idx + 1:]))
+            if not body:
+                continue
+            s_sec += offset_sec
+            e_sec += offset_sec
+            if e_sec <= 0:
+                continue
+            s_sec = max(0.0, s_sec)
+            if e_sec <= s_sec:
+                e_sec = s_sec + 0.05
+            cues.append((s_sec, e_sec, body))
+
+    out = ["WEBVTT", ""]
+    for s_sec, e_sec, body in cues:
+        out.append(f"{_fmt_vtt_ts(s_sec)} --> {_fmt_vtt_ts(e_sec)}")
+        out.append(body)
+        out.append("")
+    return "\n".join(out)
+
+
 def scan_media():
     videos = []
     photos = []
@@ -857,6 +1231,7 @@ def scan_media():
                 "size": st.st_size,
                 "mtime": int(st.st_mtime),
                 "ext": ext.lstrip("."),
+                "has_sub": _dir_has_sub_for_video(fn, files, dirs),
                 "token": make_media_token(rel, exp_ts),
             })
 
@@ -919,6 +1294,7 @@ def scan_media():
                     "token": make_media_token(rel, exp_ts),
                 }
                 if ext in VIDEO_EXTS:
+                    entry_obj["has_sub"] = _dir_has_sub_for_video(fn, files, dirs)
                     videos.append(entry_obj)
                 else:
                     photos.append(entry_obj)
@@ -2109,6 +2485,7 @@ def start_batch_venera_download(key: str, manga_title: str, comic_id: str, chapt
 
 
 # ================= IPTV Live TV Engine (vbskycn/iptv & Custom M3U) =================
+_iptv_favorites_lock = threading.Lock()
 IPTV_BUILTIN_SOURCES = [
     {
         "id": "vbskycn_v4",
@@ -2217,6 +2594,29 @@ def parse_m3u_channels(text: str):
                     channels_map[key]["urls"].append(curl)
 
     return {"groups": groups_order, "channels": list(channels_map.values())}
+
+
+def favorite_channels():
+    ids = load_json_file(IPTV_FAVS_PATH, [])
+    if not ids:
+        return []
+    active = load_iptv_config().get("active_source") or "vbskycn_v4"
+    found = {}
+    missing = set(ids)
+    sources = [s["id"] for s in IPTV_BUILTIN_SOURCES] + ["custom"]
+    for sid in sorted(sources, key=lambda src: src != active):
+        try:
+            with open(os.path.join(BASE_DIR, f"iptv_cache_{sid}.m3u"), encoding="utf-8", errors="replace") as f:
+                channels = parse_m3u_channels(f.read())["channels"]
+        except FileNotFoundError:
+            continue
+        for ch in channels:
+            if ch["id"] in missing:
+                found[ch["id"]] = {"id": ch["id"], "name": ch["name"], "logo": ch["logo"], "source": sid}
+                missing.remove(ch["id"])
+        if not missing:
+            break
+    return [found.get(cid) or {"id": cid, "name": cid.partition("::")[2] or cid} for cid in ids]
 
 
 def get_iptv_playlist_text(source_id: str = "", force_refresh: bool = False):
@@ -3037,6 +3437,7 @@ def _execute_ai_tool(name: str, args: dict) -> str:
                     "expires_at": now + CLIPBOARD_TTL,
                 })
                 save_json_file(NOTES_PATH, notes[:50])
+                _bump_notes_version_locked()
             return json.dumps({"ok": True, "message": "已写入跨端临时剪贴板（24小时自动释放）"}, ensure_ascii=False)
 
         if name == "qbittorrent_status":
@@ -3360,7 +3761,8 @@ class NovaNASHandler(BaseHTTPRequestHandler):
         if rel == "play.html":
             self.send_header("Cross-Origin-Opener-Policy", "same-origin")
             self.send_header("Cross-Origin-Embedder-Policy", "credentialless")
-        if rel.startswith("wallpapers/") and rel.endswith(".webp") or rel == "login-bg.webp":
+        versioned_asset = rel in ("style.css", "app.js", "hls.min.js") and "v" in parse_qs(urlparse(self.path).query)
+        if versioned_asset or (rel.startswith("wallpapers/") and rel.endswith(".webp")) or rel == "login-bg.webp":
             self.send_header("Cache-Control", "public, max-age=2592000, immutable")
         else:
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
@@ -3450,6 +3852,70 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                         break
                     self.wfile.write(chunk)
                     remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _serve_video_subtitles(self, rel_path: str, token: str):
+        if not self._is_authenticated() and not verify_media_token(rel_path, token):
+            self._send_json({"error": "Unauthorized"}, 401)
+            return
+        try:
+            full = safe_nas_path(rel_path)
+        except ValueError:
+            self._send_json({"error": "非法路径"}, 403)
+            return
+        if not os.path.isfile(full):
+            self._send_json({"error": "视频文件不存在"}, 404)
+            return
+        self._send_json(find_video_subtitles(full))
+
+    def _serve_subtitle_vtt(self, rel_path: str, token: str, offset_str: str = "0"):
+        if not self._is_authenticated() and not verify_media_token(rel_path, token):
+            self._send_json({"error": "Unauthorized"}, 401)
+            return
+        try:
+            full = safe_nas_path(rel_path)
+        except ValueError:
+            self.send_error(403)
+            return
+        if not os.path.isfile(full):
+            self.send_error(404)
+            return
+        ext = os.path.splitext(full)[1].lower()
+        if ext not in SUBTITLE_EXTS:
+            self.send_error(415, "Unsupported subtitle format")
+            return
+        try:
+            fsize = os.path.getsize(full)
+        except OSError:
+            self.send_error(404)
+            return
+        if fsize > SUBTITLE_MAX_BYTES:
+            self.send_error(413, "Subtitle file too large")
+            return
+        try:
+            offset_sec = float(offset_str or 0.0)
+            if not (-600.0 <= offset_sec <= 600.0):
+                offset_sec = 0.0
+        except (TypeError, ValueError):
+            offset_sec = 0.0
+        try:
+            with open(full, "rb") as f:
+                raw = f.read()
+            vtt_bytes = subtitle_to_vtt(raw, ext, offset_sec).encode("utf-8")
+        except Exception as e:
+            self.send_error(500, str(e))
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/vtt; charset=utf-8")
+        self.send_header("Content-Length", str(len(vtt_bytes)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        try:
+            self.wfile.write(vtt_bytes)
         except (BrokenPipeError, ConnectionResetError):
             pass
 
@@ -3684,7 +4150,7 @@ class NovaNASHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
-    def _serve_remux_video(self, rel_path: str, token: str, mode: str = "remux"):
+    def _serve_remux_video(self, rel_path: str, token: str, mode: str = "remux", start_sec: str = "0"):
         if not self._is_authenticated() and not verify_media_token(rel_path, token):
             self._send_json({"error": "Unauthorized"}, 401)
             return
@@ -3700,9 +4166,15 @@ class NovaNASHandler(BaseHTTPRequestHandler):
         real_full = os.path.realpath(full)
         alpine_dir = os.path.expanduser("~/alpine")
         native_ffmpeg = shutil.which("ffmpeg")
+        try:
+            ss_val = max(0.0, float(start_sec or 0.0))
+        except (TypeError, ValueError):
+            ss_val = 0.0
+        ss_args = ["-ss", f"{ss_val:.2f}"] if ss_val > 1.0 else []
         if mode == "transcode":
             ff_args = [
                 "-hide_banner", "-loglevel", "error",
+                *ss_args,
                 "-i", real_full,
                 "-map", "0:v:0", "-map", "0:a:0?",
                 "-vf", "scale='min(1280,iw)':-2",
@@ -3714,6 +4186,7 @@ class NovaNASHandler(BaseHTTPRequestHandler):
         else:
             ff_args = [
                 "-hide_banner", "-loglevel", "error",
+                *ss_args,
                 "-i", real_full,
                 "-map", "0:v:0", "-map", "0:a:0?",
                 "-c:v", "copy",
@@ -3853,11 +4326,14 @@ class NovaNASHandler(BaseHTTPRequestHandler):
         qs = parse_qs(parsed.query)
 
         if path == "/api/auth/status":
+            if not self._is_authenticated():
+                self._send_json({"authenticated": False})
+                return
             via_cf = bool(self.headers.get("CF-Connecting-IP"))
             via_proxy = bool(self.headers.get("X-Real-IP"))
             self._send_json(
                 {
-                    "authenticated": self._is_authenticated(),
+                    "authenticated": True,
                     "default_password_changed": CONFIG.get("default_password_changed", False),
                     "lan_url": f"http://{get_lan_ip()}:{PORT}",
                     "wan_url": CONFIG.get("wan_url", ""),
@@ -3876,6 +4352,53 @@ class NovaNASHandler(BaseHTTPRequestHandler):
 
         if path == "/tv" or path == "/tv/":
             self._serve_static("tv.html")
+            return
+
+        # Public read-only shared memo page: /m/<token> and scoped image /m/<token>/img
+        if path.startswith("/m/"):
+            import life_tools
+            parts = path.strip("/").split("/")
+            tok = parts[1] if len(parts) >= 2 else ""
+            memo = life_tools.get_shared_memo(BASE_DIR, tok)
+            if not memo:
+                html_404 = "<!DOCTYPE html><html lang='zh-CN'><meta charset='UTF-8'><body style='background:#090b10;color:#f4f1ea;font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;'><div style='text-align:center;'><h2 style='color:#d4b483;'>分享链接已失效或不存在</h2><p style='opacity:.6;font-size:14px;'>该备忘录可能已被作者撤销分享或超过有效期。</p></div></body></html>".encode("utf-8")
+                self.send_response(404)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(html_404)))
+                self.end_headers()
+                self.wfile.write(html_404)
+                return
+            if len(parts) == 3 and parts[2] == "img":
+                rel_p = unquote(qs.get("path", [""])[0] or "").strip()
+                # Security: ONLY allow serving image paths explicitly referenced inside this shared memo (doc or canvas)
+                enc_p = quote(rel_p, safe="")
+                content_str = str(memo.get("content") or "") + json.dumps(memo.get("canvas") or {}, ensure_ascii=False)
+                if not rel_p or (rel_p not in content_str and enc_p not in content_str):
+                    self._send_json({"error": "Forbidden"}, 403)
+                    return
+                try:
+                    full_p = safe_nas_path(rel_p)
+                    if not os.path.isfile(full_p):
+                        self._send_json({"error": "Not found"}, 404)
+                        return
+                    ctype = mimetypes.guess_type(full_p)[0] or "image/webp"
+                    with open(full_p, "rb") as f:
+                        raw = f.read()
+                    self.send_response(200)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Cache-Control", "public, max-age=86400")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                except Exception:
+                    self._send_json({"error": "Not found"}, 404)
+                return
+            page_html = life_tools.render_shared_memo_html(memo, tok).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page_html)))
+            self.end_headers()
+            self.wfile.write(page_html)
             return
 
         if path == "/play" or path == "/play/":
@@ -4024,7 +4547,21 @@ class NovaNASHandler(BaseHTTPRequestHandler):
             rel = qs.get("path", [""])[0]
             tok = qs.get("token", [""])[0]
             mode = qs.get("mode", ["remux"])[0]
-            self._serve_remux_video(rel, tok, mode)
+            ss = qs.get("ss", ["0"])[0]
+            self._serve_remux_video(rel, tok, mode, ss)
+            return
+
+        if path == "/api/files/subtitles":
+            rel = qs.get("path", [""])[0]
+            tok = qs.get("token", [""])[0]
+            self._serve_video_subtitles(rel, tok)
+            return
+
+        if path == "/api/files/subtitle":
+            rel = qs.get("path", [""])[0]
+            tok = qs.get("token", [""])[0]
+            offset = qs.get("offset", ["0"])[0]
+            self._serve_subtitle_vtt(rel, tok, offset)
             return
 
         if path == "/api/iptv/playlist.m3u":
@@ -4600,6 +5137,13 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 self._send_json(life_tools.get_bills_summary(BASE_DIR, month=month))
                 return
 
+            if path == "/api/memos":
+                import life_tools
+                res = life_tools.list_memos(BASE_DIR)
+                res["share_base_url"] = (CONFIG.get("wan_url") or CONFIG.get("fast_wan_url") or "").strip().rstrip("/")
+                self._send_json(res)
+                return
+
             if path == "/api/bills/export":
                 import life_tools
                 month = qs.get("month", [""])[0]
@@ -4818,11 +5362,19 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 wp_dir = os.path.join(STATIC_DIR, "wallpapers")
                 os.makedirs(wp_dir, exist_ok=True)
                 wp_cfg_path = os.path.join(BASE_DIR, "wallpaper_config.json")
-                wp_cfg = load_json_file(wp_cfg_path, {"mode": "random", "fixed": "", "interval": 30})
+                wp_cfg = load_json_file(wp_cfg_path, {"mode": "random", "fixed": "", "interval": 30, "source": "builtin", "album_dir": ""})
                 try:
                     interval_sec = max(5, min(86400, int(wp_cfg.get("interval", 30) or 30)))
                 except (TypeError, ValueError):
                     interval_sec = 30
+                source = str(wp_cfg.get("source") or "builtin").strip().lower()
+                if source not in ("builtin", "album"):
+                    source = "builtin"
+                album_dir = str(wp_cfg.get("album_dir") or "").strip()
+                req_album_dir = qs.get("album_dir", [None])[0]
+                scan_dir = str(req_album_dir).strip() if req_album_dir is not None else album_dir
+                include_album = (source == "album") or (qs.get("include_album", ["0"])[0] == "1") or (req_album_dir is not None)
+
                 lst = []
                 list_file = os.path.join(wp_dir, "list.json")
                 if os.path.isfile(list_file):
@@ -4830,7 +5382,7 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                         lst = json.load(open(list_file, "r", encoding="utf-8"))
                     except Exception:
                         lst = []
-                # Ensure any custom_* files on disk are included
+                # Ensure any custom_* / copied files on disk are included
                 existing_set = set(lst)
                 for fn in sorted(os.listdir(wp_dir)):
                     if fn.lower().endswith((".webp", ".jpg", ".jpeg", ".png")):
@@ -4839,11 +5391,71 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                             lst.append(u)
                             existing_set.add(u)
                 lst = [u for u in lst if os.path.isfile(os.path.join(STATIC_DIR, u.lstrip("/")))]
+
+                # Discover NAS photo folders for quick selection
+                album_dirs = []
+                try:
+                    photos_root = safe_nas_path("/Photos")
+                    if os.path.isdir(photos_root):
+                        album_dirs.append("/Photos")
+                        for root_d, dirs, _ in os.walk(photos_root):
+                            dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+                            rel_root = "/" + os.path.relpath(root_d, NAS_ROOT).replace("\\", "/")
+                            if rel_root != "/Photos":
+                                album_dirs.append(rel_root)
+                            if len(album_dirs) >= 30:
+                                break
+                    for top_name in sorted(os.listdir(NAS_ROOT)):
+                        if top_name.startswith(".") or top_name == "Photos":
+                            continue
+                        tp = os.path.join(NAS_ROOT, top_name)
+                        if os.path.isdir(tp):
+                            album_dirs.append("/" + top_name)
+                except Exception:
+                    pass
+                if album_dir and album_dir not in album_dirs:
+                    album_dirs.insert(0, album_dir)
+
+                album_list = []
+                if include_album:
+                    try:
+                        target_rel = scan_dir if scan_dir else "/Photos"
+                        target_abs = safe_nas_path(target_rel)
+                        if os.path.isdir(target_abs):
+                            found = []
+                            for r_d, dirs, files in os.walk(target_abs):
+                                dirs[:] = [d for d in dirs if not d.startswith(".")]
+                                for fn in files:
+                                    if fn.lower().endswith((".jpg", ".jpeg", ".png", ".webp")):
+                                        fp = os.path.join(r_d, fn)
+                                        rel_p = "/" + os.path.relpath(fp, NAS_ROOT).replace("\\", "/")
+                                        try:
+                                            mt = os.path.getmtime(fp)
+                                        except OSError:
+                                            mt = 0
+                                        found.append((mt, rel_p))
+                                if len(found) >= 600:
+                                    break
+                            found.sort(key=lambda x: x[0], reverse=True)
+                            for _, rel_p in found[:300]:
+                                enc = quote(rel_p, safe="")
+                                album_list.append({
+                                    "path": rel_p,
+                                    "url": f"/api/files/raw?path={enc}",
+                                    "thumb": f"/api/files/thumb?path={enc}",
+                                })
+                    except Exception:
+                        pass
+
                 self._send_json({
                     "list": lst,
                     "mode": wp_cfg.get("mode", "random"),
                     "fixed": wp_cfg.get("fixed", ""),
                     "interval": interval_sec,
+                    "source": source,
+                    "album_dir": album_dir,
+                    "album_dirs": album_dirs,
+                    "album_list": album_list,
                 })
                 return
 
@@ -4962,7 +5574,12 @@ class NovaNASHandler(BaseHTTPRequestHandler):
 
             if path == "/api/drama/library":
                 import drama_client
-                self._send_json(drama_client.get_library(BASE_DIR))
+                try:
+                    library = drama_client.get_library(BASE_DIR)
+                except (ValueError, OSError):
+                    self._send_json({"error": "短剧记录无法读取，请检查 drama_state.json"}, 500)
+                    return
+                self._send_json(library)
                 return
 
             if path in ("/api/drama/stream", "/api/drama/compat"):
@@ -5012,6 +5629,20 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                         self._send_json({"error": str(e)}, 502)
                     except Exception:
                         pass
+                return
+
+            if path in ("/api/media/favorites", "/api/sources/favorites"):
+                import drama_client
+                try:
+                    library = drama_client.get_library(BASE_DIR)
+                    data = {"sources": library["source_favorites"]}
+                    if path == "/api/media/favorites":
+                        import anime_hub
+                        data.update(vod=anime_hub.load_userdata(BASE_DIR)["favorites"],
+                                    drama=library["favorites"], live=favorite_channels())
+                    self._send_json(data)
+                except (ValueError, OSError):
+                    self._send_json({"error": "收藏夹读取失败，请重试并检查收藏记录"}, 500)
                 return
 
             if path == "/api/sources/list":
@@ -5074,12 +5705,20 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                     "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36",
                     "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
                 }
-                if ref:
-                    hdrs["Referer"] = ref
                 try:
+                    image_host = urlparse(target).hostname or ""
+                    if image_host == "doubanio.com" or image_host.endswith(".doubanio.com"):
+                        hdrs["Referer"] = "https://movie.douban.com/"
+                    elif ref:
+                        hdrs["Referer"] = ref
                     with drama_client.open_upstream_with_fallback(target, hdrs, proxy_url=px, timeout=12) as up:
-                        data = up.read(4 * 1024 * 1024)
+                        limit = 4 * 1024 * 1024
+                        data = up.read(limit + 1)
+                        if len(data) > limit:
+                            raise ValueError("封面超过大小限制")
                         ct = up.headers.get("Content-Type") or "image/jpeg"
+                        if qs.get("source", [""])[0] == "beabox":
+                            data, ct = drama_client.decode_beabox_cover(data)
                         self.send_response(200)
                         self.send_header("Content-Type", ct)
                         self.send_header("Content-Length", str(len(data)))
@@ -5090,11 +5729,14 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                     pass
                 except Exception:
                     self.send_response(404)
+                    self.send_header("Content-Length", "0")
+                    self.send_header("Cache-Control", "no-store")
                     self.end_headers()
                 return
 
             if path == "/api/sources/stream":
                 import drama_client
+                source = qs.get("source", [""])[0]
                 target = qs.get("url", [""])[0].strip()
                 ref = qs.get("referer", [""])[0].strip()
                 ua = qs.get("ua", [""])[0].strip() or "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36"
@@ -5119,7 +5761,10 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                         )
                         if is_m3u8:
                             raw = up.read(2 * 1024 * 1024).decode("utf-8", "ignore")
-                            rewritten = drama_client.rewrite_m3u8_for_sources(raw, final_url, referer=ref, ua=ua, cookie=ck).encode("utf-8")
+                            shifted = drama_client.beabox_shifted_mp4_urls(raw, final_url, hdrs, px) if source == "beabox" else ()
+                            rewritten = drama_client.rewrite_m3u8_for_sources(
+                                raw, final_url, referer=ref, ua=ua, cookie=ck, source=source, shifted_urls=shifted
+                            ).encode("utf-8")
                             self.send_response(200)
                             self.send_header("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8")
                             self.send_header("Content-Length", str(len(rewritten)))
@@ -5127,6 +5772,7 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                             self.end_headers()
                             self.wfile.write(rewritten)
                         else:
+                            decode_shift = source == "beabox" and qs.get("beabox_shift") == ["1"]
                             self.send_response(up.status)
                             self.send_header("Content-Type", up.headers.get("Content-Type") or "application/octet-stream")
                             for hname in ("Content-Length", "Content-Range", "Accept-Ranges"):
@@ -5140,7 +5786,7 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                                 chunk = up.read(131072)
                                 if not chunk:
                                     break
-                                self.wfile.write(chunk)
+                                self.wfile.write(chunk.translate(drama_client.BEABOX_MP4_DECODE) if decode_shift else chunk)
                 except (BrokenPipeError, ConnectionResetError):
                     pass
                 except Exception as e:
@@ -5230,7 +5876,54 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/notes":
-                self._send_json({"notes": cleanup_expired_notes()})
+                notes = cleanup_expired_notes()
+                with _notes_lock:
+                    ver = _notes_version
+                self._send_json({"notes": notes, "version": ver})
+                return
+
+            if path == "/api/notes/stream":
+                global _notes_stream_clients
+                try:
+                    since = int(qs.get("since", ["0"])[0] or "0")
+                except ValueError:
+                    since = 0
+                with _notes_lock:
+                    if _notes_stream_clients >= 32:
+                        self._send_json({"error": "剪贴板实时通道连接数已满"}, 503)
+                        return
+                    _notes_stream_clients += 1
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache, no-store")
+                self.send_header("X-Accel-Buffering", "no")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                try:
+                    last_sent = since
+                    while True:
+                        with _notes_lock:
+                            cur_ver = _notes_version
+                        if cur_ver != last_sent:
+                            notes = cleanup_expired_notes()
+                            with _notes_lock:
+                                cur_ver = _notes_version
+                            payload = json.dumps({"version": cur_ver, "notes": notes}, ensure_ascii=False)
+                            self.wfile.write(f"event: notes\ndata: {payload}\n\n".encode("utf-8"))
+                            self.wfile.flush()
+                            last_sent = cur_ver
+                        with _notes_lock:
+                            if _notes_version == last_sent:
+                                _notes_cond.wait(timeout=20.0)
+                            changed = _notes_version != last_sent
+                        if not changed:
+                            self.wfile.write(b": ping\n\n")
+                            self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
+                finally:
+                    with _notes_lock:
+                        _notes_stream_clients = max(0, _notes_stream_clients - 1)
                 return
 
             if path == "/api/notes/file":
@@ -5285,6 +5978,15 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 import proxy_manager
                 cfg = load_pica_config()
                 self._send_json(proxy_manager.get_status(BASE_DIR, nas_proxy=cfg.get("proxy", "")))
+                return
+
+            if path == "/api/rootctl/status":
+                try:
+                    data = _rootctl_req("/status")
+                    data["lan_ip"] = get_lan_ip()
+                    self._send_json(data)
+                except Exception as e:
+                    self._send_json({"root_active": False, "error": str(e), "lan_ip": get_lan_ip()})
                 return
 
             if path == "/api/media":
@@ -6352,9 +7054,14 @@ class NovaNASHandler(BaseHTTPRequestHandler):
         if path == "/api/bills/delete":
             import life_tools
             body = self._read_json()
-            life_tools.delete_bill_record(BASE_DIR, str(body.get("id") or ""))
+            bid = str(body.get("id") or "").strip()
+            deleted = life_tools.delete_bill_record(BASE_DIR, bid)
             month = str(body.get("month") or "")
-            self._send_json({"ok": True, "summary": life_tools.get_bills_summary(BASE_DIR, month=month)})
+            summary = life_tools.get_bills_summary(BASE_DIR, month=month)
+            if not deleted:
+                self._send_json({"error": "未找到该笔账单记录，可能已被删除", "deleted": False, "summary": summary}, 404)
+                return
+            self._send_json({"ok": True, "deleted": True, "summary": summary})
             return
 
         if path == "/api/bills/budget":
@@ -6366,6 +7073,113 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True, "summary": life_tools.get_bills_summary(BASE_DIR, month=month)})
             except Exception as e:
                 self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/memos/save":
+            import life_tools
+            body = self._read_json()
+            try:
+                res = life_tools.save_memo(BASE_DIR, body)
+                self._send_json({"ok": True, **res})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/memos/action":
+            import life_tools
+            body = self._read_json()
+            try:
+                res = life_tools.memo_action(BASE_DIR, body)
+                self._send_json({"ok": True, **res})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/memos/folder":
+            import life_tools
+            body = self._read_json()
+            try:
+                res = life_tools.memo_folder_action(BASE_DIR, body)
+                self._send_json({"ok": True, **res})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/memos/share":
+            import life_tools
+            body = self._read_json()
+            try:
+                res = life_tools.memo_share_action(BASE_DIR, body)
+                res["share_base_url"] = (CONFIG.get("wan_url") or CONFIG.get("fast_wan_url") or "").strip().rstrip("/")
+                self._send_json({"ok": True, **res})
+            except Exception as e:
+                self._send_json({"error": str(e)}, 400)
+            return
+
+        if path == "/api/memos/upload-img":
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            if length <= 0 or length > 30 * 1024 * 1024:
+                self._send_json({"error": "图片大小需在 30MB 以内"}, 400)
+                return
+            qs_u = parse_qs(urlparse(self.path).query)
+            raw_name = unquote(qs_u.get("name", ["memo.png"])[0] or "memo.png")
+            raw_bytes = self.rfile.read(length)
+            try:
+                import secrets as _secrets
+                dst_dir = safe_nas_path("/Photos/Memos")
+                os.makedirs(dst_dir, exist_ok=True)
+                stem = re.sub(r"[^A-Za-z0-9_\u4e00-\u9fa5-]+", "_", os.path.splitext(os.path.basename(raw_name))[0])[:32] or "img"
+                ts_tag = time.strftime("%Y%m%d_%H%M%S")
+                rand_tag = _secrets.token_hex(2)
+                saved_name = f"{ts_tag}_{stem}_{rand_tag}.webp"
+                saved_abs = os.path.join(dst_dir, saved_name)
+                try:
+                    import io as _io
+                    from PIL import Image, ImageOps
+                    with Image.open(_io.BytesIO(raw_bytes)) as im:
+                        im = ImageOps.exif_transpose(im)
+                        if max(im.size) > 1920:
+                            s = 1920 / float(max(im.size))
+                            im = im.resize((max(1, int(im.width * s)), max(1, int(im.height * s))), Image.Resampling.LANCZOS)
+                        if im.mode not in ("RGB", "RGBA"):
+                            im = im.convert("RGBA" if "A" in im.getbands() else "RGB")
+                        im.save(saved_abs, format="WEBP", quality=84, method=3)
+                except Exception:
+                    ext = os.path.splitext(raw_name)[1].lower()
+                    if ext not in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
+                        ext = ".png"
+                    saved_name = f"{ts_tag}_{stem}_{rand_tag}{ext}"
+                    saved_abs = os.path.join(dst_dir, saved_name)
+                    with open(saved_abs, "wb") as f:
+                        f.write(raw_bytes)
+                rel_path = f"/Photos/Memos/{saved_name}"
+                url = f"/api/files/raw?path={quote(rel_path, safe='')}"
+                self._send_json({"ok": True, "path": rel_path, "url": url, "markdown": f"![{stem}]({url})"})
+            except Exception as e:
+                self._send_json({"error": f"保存插图失败: {e}"}, 500)
+            return
+
+        if path == "/api/memos/ai":
+            body = self._read_json()
+            mode = str(body.get("mode") or "summarize").strip().lower()
+            title = str(body.get("title") or "").strip()
+            content = str(body.get("content") or "").strip()
+            if not content and not title:
+                self._send_json({"error": "备忘录内容为空，请先写一点内容"}, 400)
+                return
+            prompts = {
+                "summarize": "请将下面这篇备忘录提炼成简洁清晰的中文要点总结（使用 Markdown 列表，控制在 200 字以内，不要调用任何工具，直接输出总结内容）：",
+                "polish": "请在不改变原意的前提下，帮我润色并重新排版下面这篇备忘录（补充合理的 Markdown 标题/分段/重点加粗，不要调用任何工具，直接输出润色后的完整 Markdown 正文）：",
+                "todo": "请从下面这篇备忘录中提取出所有可执行行动项，整理成标准 Markdown 待办清单（每行以 `- [ ] ` 开头，简洁具体，不要调用任何工具，直接输出清单）：",
+                "expand": "请顺着下面这篇备忘录的思路与语气，自然续写补充 2-3 段有价值的内容或建议（使用 Markdown，不要调用任何工具，直接输出续写内容）：",
+            }
+            instr = prompts.get(mode, prompts["summarize"])
+            full_prompt = f"{instr}\n\n标题：{title or '无标题'}\n\n正文：\n{content[:4500]}"
+            try:
+                ai_res = get_nano_agent().chat("memo_ai_assistant", full_prompt)
+                self._send_json({"ok": True, "mode": mode, "result": (ai_res.get("reply") or "").strip()})
+            except Exception as e:
+                self._send_json({"error": f"AI 助手调用失败: {e}"}, 502)
             return
 
         if path == "/api/fitness/profile":
@@ -6761,6 +7575,16 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": str(e)}, 400)
             return
 
+        if path == "/api/sources/favorites":
+            import drama_client
+            try:
+                self._send_json(drama_client.set_source_favorite(BASE_DIR, self._read_json()))
+            except (ValueError, TypeError):
+                self._send_json({"error": "收藏记录或请求格式无效"}, 400)
+            except OSError:
+                self._send_json({"error": "收藏夹保存失败"}, 500)
+            return
+
         if path == "/api/drama/favorite":
             import drama_client
             body = self._read_json()
@@ -6813,7 +7637,7 @@ class NovaNASHandler(BaseHTTPRequestHandler):
         if path == "/api/wallpapers/config":
             body = self._read_json()
             wp_cfg_path = os.path.join(BASE_DIR, "wallpaper_config.json")
-            old_cfg = load_json_file(wp_cfg_path, {"mode": "random", "fixed": "", "interval": 30})
+            old_cfg = load_json_file(wp_cfg_path, {"mode": "random", "fixed": "", "interval": 30, "source": "builtin", "album_dir": ""})
             mode = str(body.get("mode") or old_cfg.get("mode") or "random").strip().lower()
             if mode not in ("random", "fixed", "none"):
                 mode = "random"
@@ -6823,7 +7647,13 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 interval_sec = max(5, min(86400, int(raw_iv)))
             except (TypeError, ValueError):
                 interval_sec = 30
-            new_cfg = {"mode": mode, "fixed": fixed, "interval": interval_sec}
+            source = str(body.get("source") if "source" in body else (old_cfg.get("source") or "builtin")).strip().lower()
+            if source not in ("builtin", "album"):
+                source = "builtin"
+            album_dir = str(body.get("album_dir") if "album_dir" in body else (old_cfg.get("album_dir") or "")).strip()
+            if album_dir and not album_dir.startswith("/"):
+                album_dir = "/" + album_dir
+            new_cfg = {"mode": mode, "fixed": fixed, "interval": interval_sec, "source": source, "album_dir": album_dir}
             save_json_file(wp_cfg_path, new_cfg)
             self._send_json({"ok": True, **new_cfg})
             return
@@ -7208,7 +8038,8 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                             _delete_clipboard_file(old.get("stored_name", ""))
                         notes = notes[:50]
                     save_json_file(NOTES_PATH, notes)
-                self._send_json({"ok": True, "notes": notes})
+                    ver = _bump_notes_version_locked()
+                self._send_json({"ok": True, "notes": notes, "version": ver})
             except Exception as e:
                 try:
                     if os.path.exists(out_path):
@@ -7251,7 +8082,8 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                             _delete_clipboard_file(old.get("stored_name", ""))
                         notes = notes[:50]
                 save_json_file(NOTES_PATH, notes)
-            self._send_json({"ok": True, "notes": notes})
+                ver = _bump_notes_version_locked()
+            self._send_json({"ok": True, "notes": notes, "version": ver})
             return
 
         if path == "/api/ops/clear_thumbs":
@@ -7340,6 +8172,18 @@ class NovaNASHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "proxy": proxy_val, "nas_using_builtin": enable})
             return
 
+        if path in ("/api/rootctl/battery", "/api/rootctl/cpu", "/api/rootctl/service", "/api/rootctl/reboot", "/api/rootctl/gateway", "/api/rootctl/adguard"):
+            body = self._read_json()
+            sub = path[len("/api/rootctl"):]
+            try:
+                res = _rootctl_req(sub, body)
+                if isinstance(res.get("status"), dict):
+                    res["status"]["lan_ip"] = get_lan_ip()
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 502)
+            return
+
         if path == "/api/iptv/config":
             body = self._read_json()
             cfg = load_iptv_config()
@@ -7357,14 +8201,11 @@ class NovaNASHandler(BaseHTTPRequestHandler):
             if not cid:
                 self._send_json({"error": "缺少频道 ID"}, 400)
                 return
-            favs = load_json_file(IPTV_FAVS_PATH, [])
-            if cid in favs:
-                favs = [x for x in favs if x != cid]
-                faved = False
-            else:
-                favs.insert(0, cid)
-                faved = True
-            save_json_file(IPTV_FAVS_PATH, favs)
+            with _iptv_favorites_lock:
+                favs = load_json_file(IPTV_FAVS_PATH, [])
+                faved = cid not in favs and body.get("favorite") is not False
+                favs = [cid, *favs] if faved else [x for x in favs if x != cid]
+                save_json_file(IPTV_FAVS_PATH, favs)
             self._send_json({"ok": True, "favorited": faved, "favorites": favs})
             return
 

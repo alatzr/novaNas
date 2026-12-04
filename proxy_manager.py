@@ -29,7 +29,7 @@ OVERRIDE_KEYS = {
     "allow-lan", "bind-address", "mode", "log-level", "ipv6",
     "external-controller", "external-controller-unix", "external-ui",
     "secret", "tun", "profile", "find-process-mode", "unified-delay",
-    "tcp-concurrent",
+    "tcp-concurrent", "sniffer",
 }
 
 
@@ -117,6 +117,77 @@ def _group_sort_key(g: dict):
     return (3, -cnt, name)
 
 
+def _adguard_local_available() -> bool:
+    if os.path.isfile("/data/adb/adguardhome/AdGuardHome"):
+        return True
+    try:
+        with socket.create_connection(("127.0.0.1", 53), timeout=0.5):
+            return True
+    except Exception:
+        return False
+
+
+def patch_dns_for_adguard(yaml_text: str) -> str:
+    """Route Mihomo dns.nameserver through local AdGuard Home (127.0.0.1:53) while preserving default-nameserver and nameserver-policy."""
+    lines = yaml_text.splitlines()
+    out = []
+    in_dns = False
+    has_dns = False
+    replaced_ns = False
+    skip_ns_items = False
+    ns_indent = ""
+
+    for line in lines:
+        if skip_ns_items:
+            stripped = line.lstrip()
+            if stripped == "" or (line.startswith(ns_indent) and (stripped.startswith("-") or stripped.startswith("#"))):
+                continue
+            skip_ns_items = False
+
+        if re.match(r"^dns\s*:", line):
+            in_dns = True
+            has_dns = True
+            out.append(line)
+            continue
+
+        if in_dns and line and not line[0].isspace() and not line.startswith("#"):
+            if not replaced_ns:
+                out.append("  nameserver:")
+                out.append("    - 127.0.0.1:53")
+                replaced_ns = True
+            in_dns = False
+
+        if in_dns:
+            m_ns = re.match(r"^(\s+)nameserver\s*:", line)
+            if m_ns:
+                ns_indent = m_ns.group(1)
+                out.append(f"{ns_indent}nameserver:")
+                out.append(f"{ns_indent}  - 127.0.0.1:53")
+                replaced_ns = True
+                skip_ns_items = True
+                continue
+
+        out.append(line)
+
+    if in_dns and not replaced_ns:
+        out.append("  nameserver:")
+        out.append("    - 127.0.0.1:53")
+
+    result = "\n".join(out)
+    if not has_dns:
+        result = (
+            "dns:\n"
+            "  enable: true\n"
+            "  default-nameserver:\n"
+            "    - 223.5.5.5\n"
+            "    - 119.29.29.29\n"
+            "  nameserver:\n"
+            "    - 127.0.0.1:53\n\n"
+            + result.lstrip()
+        )
+    return result
+
+
 def build_mihomo_config(raw_yaml: str, secret: str, mixed_port: int = 7890, mode: str = "rule") -> str:
     out_lines = []
     skip_block = False
@@ -134,6 +205,7 @@ def build_mihomo_config(raw_yaml: str, secret: str, mixed_port: int = 7890, mode
     safe_mode = mode if mode in ("rule", "global", "direct") else "rule"
     header = (
         f"mixed-port: {int(mixed_port)}\n"
+        f"redir-port: 7892\n"
         f"allow-lan: true\n"
         f'bind-address: "*"\n'
         f"mode: {safe_mode}\n"
@@ -146,9 +218,25 @@ def build_mihomo_config(raw_yaml: str, secret: str, mixed_port: int = 7890, mode
         f"find-process-mode: off\n"
         f"profile:\n"
         f"  store-selected: true\n"
-        f"  store-fake-ip: false\n\n"
+        f"  store-fake-ip: false\n"
+        f"sniffer:\n"
+        f"  enable: true\n"
+        f"  parse-pure-ip: true\n"
+        f"  override-destination: true\n"
+        f"  sniff:\n"
+        f"    HTTP:\n"
+        f"      ports: [80, 8080-8880]\n"
+        f"      override-destination: true\n"
+        f"    TLS:\n"
+        f"      ports: [443, 8443]\n"
+        f"  skip-domain:\n"
+        f"    - \"Mijia Cloud\"\n"
+        f"    - \"+.push.apple.com\"\n\n"
     )
-    return header + "\n".join(out_lines).lstrip()
+    body = "\n".join(out_lines).lstrip()
+    if _adguard_local_available():
+        body = patch_dns_for_adguard(body)
+    return header + body
 
 
 def get_status(base_dir: str, nas_proxy: str = "") -> dict:

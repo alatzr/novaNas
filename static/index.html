@@ -11,7 +11,8 @@
   <link rel="icon" type="image/svg+xml" href="/icon.svg?v=20261127gm11" />
   <link rel="apple-touch-icon" href="/icon.svg?v=20261127gm11" />
   <title>NovaNAS</title>
-  <link rel="stylesheet" href="/style.css?v=20261201archive" />
+  <link rel="stylesheet" href="/style.css?v=20261204memomob1" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css" crossorigin="anonymous" />
 </head>
 <body>
   <div class="ambient-glow"></div>
@@ -133,6 +134,10 @@
             <svg class="nav-chev" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
           </button>
           <div class="nav-group-body">
+            <button class="side-item" data-nav="memo" title="备忘录">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+              <span>备忘录</span>
+            </button>
             <button class="side-item" data-nav="ytdlp" title="全网下载">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" stroke-linecap="round" stroke-linejoin="round"/></svg>
               <span>全网下载</span>
@@ -254,7 +259,7 @@
 
           <!-- 硬件监控环形卡片 -->
           <div class="metrics-grid">
-            <div class="metric-card">
+            <div class="metric-card metric-card-clickable" id="card-home-cpu" title="点击调节 CPU 性能与系统守护">
               <div class="ring-wrap">
                 <svg class="ring-svg" viewBox="0 0 64 64">
                   <circle class="ring-bg" cx="32" cy="32" r="26"/>
@@ -263,7 +268,7 @@
                 <span id="stat-cpu" class="ring-val">0%</span>
               </div>
               <div class="metric-info">
-                <div class="metric-label">处理器</div>
+                <div class="metric-label">处理器 <span style="opacity:.55;font-size:11px;">›</span></div>
                 <div class="metric-title">Kirin 960</div>
                 <div class="metric-sub">8 核 ARM64</div>
               </div>
@@ -299,7 +304,7 @@
               </div>
             </div>
 
-            <div class="metric-card">
+            <div class="metric-card metric-card-clickable" id="card-home-battery" title="点击设置 24/7 电池防鼓包与充电控制">
               <div class="ring-wrap">
                 <svg class="ring-svg" viewBox="0 0 64 64">
                   <circle class="ring-bg" cx="32" cy="32" r="26"/>
@@ -308,14 +313,14 @@
                 <span id="stat-bat" class="ring-val">--%</span>
               </div>
               <div class="metric-info">
-                <div class="metric-label">电池电源</div>
+                <div class="metric-label">电池电源 <span style="opacity:.55;font-size:11px;">›</span></div>
                 <div id="stat-bat-status" class="metric-title">--</div>
                 <div id="stat-bat-temp" class="metric-sub">温度 --°C</div>
               </div>
             </div>
 
-            <div class="metric-card metric-net">
-              <div class="metric-label">实时网络</div>
+            <div class="metric-card metric-net metric-card-clickable" id="card-home-net" title="点击管理 AdGuard 去广告、旁路由与 SMB">
+              <div class="metric-label">实时网络 <span style="opacity:.55;font-size:11px;">›</span></div>
               <div class="net-speed-list">
                 <div class="net-speed-row">
                   <span class="net-badge down">↓</span>
@@ -407,6 +412,16 @@
               <div class="tile-body">
                 <div class="tile-name">影视中心</div>
                 <div class="tile-desc">动漫 / 影视库 / 短剧 / 电视直播</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="memo" data-app-id="memo" data-cat="life">
+              <div class="tile-icon grad-amber">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">备忘录</div>
+                <div class="tile-desc">Markdown 笔记、待办清单与云同步</div>
               </div>
             </button>
 
@@ -975,6 +990,11 @@
             <button type="button" class="media-hub-tab" data-hub-mode="sources">🌐 多源影视库</button>
             <button type="button" class="media-hub-tab" data-hub-mode="drama">🎞️ 短剧剧场</button>
             <button type="button" class="media-hub-tab" data-hub-mode="live">📺 电视直播</button>
+            <button type="button" class="media-hub-tab" data-hub-mode="favorites">★ 收藏夹</button>
+          </div>
+
+          <div id="media-favorites-slot" class="surface-card anime-hub hidden">
+            <div id="media-favorites-list"></div>
           </div>
 
           <div id="anime-vod-slot">
@@ -1161,6 +1181,11 @@
 
               <div class="drama-meta-bar">
                 <span id="src-meta-text" class="muted-text" style="font-size:12px;">请选择片源开始浏览...</span>
+                <select id="src-grid-columns" class="select-pill" aria-label="每行海报数">
+                  <option value="2">2 列</option>
+                  <option value="3" selected>3 列</option>
+                  <option value="4">4 列</option>
+                </select>
                 <button type="button" id="btn-src-refresh" class="btn ghost sm">↻ 刷新</button>
               </div>
 
@@ -1181,6 +1206,7 @@
                     <span id="sp-src-badge" class="drama-pill drama-pill-muted">源</span>
                   </div>
                 </div>
+                <button type="button" id="btn-sp-favorite" class="btn ghost sm">☆ 收藏</button>
               </div>
 
               <div class="src-video-wrap">
@@ -1565,6 +1591,207 @@
               <button id="btn-ytdlp-refresh" class="btn btn-xs btn-soft">刷新进度</button>
             </div>
             <div id="ytdlp-list" class="ai-card-list"></div>
+          </div>
+        </section>
+
+        <!-- 3.7a 备忘录 / 记事本 (Obsidian Smoked Glass Split Studio) -->
+        <section id="page-memo" class="page">
+          <div id="memo-studio" class="memo-studio">
+            <!-- 左侧：搜索、分类与笔记列表 -->
+            <aside class="memo-sidebar">
+              <div class="memo-side-head">
+                <div class="memo-brand-row">
+                  <div class="memo-brand-left">
+                    <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="#d4b483" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+                    <h2>备忘录</h2>
+                    <span id="memo-total-badge" class="memo-count-pill">0</span>
+                  </div>
+                  <div class="btn-group" style="gap:5px;">
+                    <button type="button" id="btn-memo-new-canvas" class="btn btn-xs btn-soft" title="新建自由白板画布">🎨 白板</button>
+                    <button type="button" id="btn-memo-new" class="btn btn-xs btn-primary memo-new-btn" title="新建 Markdown 文档">
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                      <span>新建</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="memo-search-wrap">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                  <input id="memo-search-input" type="search" placeholder="搜索标题、内容或 #标签..." autocomplete="off" />
+                </div>
+                <div id="memo-filter-bar" class="memo-filter-bar"></div>
+              </div>
+
+              <div id="memo-trash-bar" class="memo-trash-bar hidden">
+                <span>回收站中的笔记可随时恢复</span>
+                <button type="button" id="btn-memo-empty-trash" class="btn btn-xs btn-danger">清空</button>
+              </div>
+
+              <div id="memo-list" class="memo-list"></div>
+            </aside>
+
+            <!-- 右侧：沉浸式编辑器 & Markdown 预览 -->
+            <div class="memo-editor-pane">
+              <div id="memo-empty-state" class="memo-empty-state hidden">
+                <div class="memo-empty-icon">
+                  <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#d4b483" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/></svg>
+                </div>
+                <div class="memo-empty-title">记录你的灵感与待办</div>
+                <div class="memo-empty-sub">支持 Markdown、可勾选待办清单、分类标签与自动云保存</div>
+                <button type="button" id="btn-memo-empty-new" class="btn btn-sm btn-primary" style="margin-top:14px;">+ 新建一条备忘录</button>
+              </div>
+
+              <div id="memo-editor-wrap" class="memo-editor-wrap">
+                <!-- 顶部操作栏 -->
+                <div class="memo-toolbar">
+                  <div class="memo-toolbar-left">
+                    <button type="button" id="btn-memo-back" class="memo-icon-btn memo-mobile-only" title="返回列表">
+                      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
+                    </button>
+                    <button type="button" id="btn-memo-toggle-side" class="memo-icon-btn memo-desktop-only" title="折叠 / 展开左侧列表">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+                    </button>
+                    <select id="memo-folder-select" class="memo-folder-select" title="切换分类"></select>
+                    <div id="memo-color-dots" class="memo-color-dots" title="标记颜色">
+                      <button type="button" class="memo-cdot active" data-color="default" title="默认"></button>
+                      <button type="button" class="memo-cdot" data-color="gold" title="香槟金"></button>
+                      <button type="button" class="memo-cdot" data-color="rose" title="玫瑰"></button>
+                      <button type="button" class="memo-cdot" data-color="emerald" title="翡翠"></button>
+                      <button type="button" class="memo-cdot" data-color="sky" title="天蓝"></button>
+                      <button type="button" class="memo-cdot" data-color="violet" title="紫罗兰"></button>
+                    </div>
+                  </div>
+                  <div class="memo-toolbar-right">
+                    <span id="memo-save-state" class="memo-save-state">已保存</span>
+                    <div class="memo-mode-seg">
+                      <button type="button" id="btn-memo-mode-edit" class="memo-mode-btn">编辑</button>
+                      <button type="button" id="btn-memo-mode-split" class="memo-mode-btn memo-desktop-only active" title="左写右看实时渲染">实时分屏</button>
+                      <button type="button" id="btn-memo-mode-preview" class="memo-mode-btn">预览</button>
+                    </div>
+                    <button type="button" id="btn-memo-ai-toggle" class="memo-icon-btn memo-ai-btn" title="AI 写作助手（总结/润色/待办/续写）">✨</button>
+                    <button type="button" id="btn-memo-share" class="memo-icon-btn" title="公开只读分享链接">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                    </button>
+                    <button type="button" id="btn-memo-pin" class="memo-icon-btn" title="置顶 / 取消置顶">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+                    </button>
+                    <button type="button" id="btn-memo-copy" class="memo-icon-btn" title="复制内容">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    </button>
+                    <button type="button" id="btn-memo-export" class="memo-icon-btn" title="导出 Markdown (.md)">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    </button>
+                    <button type="button" id="btn-memo-restore" class="btn btn-xs btn-primary hidden" title="从回收站恢复">恢复</button>
+                    <button type="button" id="btn-memo-trash" class="memo-icon-btn danger" title="移入回收站">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- 快捷格式条（编辑模式显示） -->
+                <div id="memo-fmt-bar" class="memo-fmt-bar">
+                  <button type="button" class="memo-fmt-btn" data-fmt="h1" title="一级标题">H1</button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="h2" title="二级标题">H2</button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="bold" title="粗体"><b>B</b></button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="italic" title="斜体"><i>I</i></button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="todo" title="待办清单">☑ 待办</button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="ul" title="无序列表">• 列表</button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="quote" title="引用块">❝ 引用</button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="code" title="代码块">&lt;/&gt;</button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="math" title="LaTeX 数学公式">∑ 公式</button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="hr" title="分割线">—</button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="time" title="插入当前时间">🕒 时间</button>
+                  <button type="button" id="btn-memo-insert-img" class="memo-fmt-btn" title="上传/插入图片（也支持直接粘贴截图或拖图进来）">🖼 插图</button>
+                  <input id="memo-img-file" type="file" accept="image/*" multiple class="hidden" />
+                </div>
+
+                <!-- AI 写作助手面板 -->
+                <div id="memo-ai-bar" class="memo-pro-drawer hidden">
+                  <div class="memo-pro-drawer-head">
+                    <span class="memo-pro-drawer-title">✨ AI 写作助手</span>
+                    <div class="btn-group" style="gap:5px;flex-wrap:wrap;">
+                      <button type="button" class="btn btn-xs btn-soft" data-memo-ai="summarize">总结要点</button>
+                      <button type="button" class="btn btn-xs btn-soft" data-memo-ai="polish">润色排版</button>
+                      <button type="button" class="btn btn-xs btn-soft" data-memo-ai="todo">提取待办</button>
+                      <button type="button" class="btn btn-xs btn-soft" data-memo-ai="expand">灵感续写</button>
+                      <button type="button" id="btn-memo-ai-close" class="btn btn-xs btn-ghost">✕</button>
+                    </div>
+                  </div>
+                  <div id="memo-ai-result-wrap" class="memo-ai-result-wrap hidden">
+                    <pre id="memo-ai-output" class="memo-ai-output"></pre>
+                    <div class="btn-group" style="gap:6px;margin-top:8px;">
+                      <button type="button" id="btn-memo-ai-append" class="btn btn-xs btn-primary">追加到末尾</button>
+                      <button type="button" id="btn-memo-ai-replace" class="btn btn-xs btn-soft">替换正文</button>
+                      <button type="button" id="btn-memo-ai-copy" class="btn btn-xs btn-ghost">复制结果</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 公开只读分享面板 -->
+                <div id="memo-share-bar" class="memo-pro-drawer hidden">
+                  <div class="memo-pro-drawer-head">
+                    <span class="memo-pro-drawer-title">🔗 公开只读分享（免登录可看）</span>
+                    <button type="button" id="btn-memo-share-close" class="btn btn-xs btn-ghost">✕</button>
+                  </div>
+                  <div class="memo-share-row">
+                    <select id="memo-share-hours" class="memo-folder-select" style="height:30px;">
+                      <option value="24">24 小时有效</option>
+                      <option value="168" selected>7 天有效</option>
+                      <option value="720">30 天有效</option>
+                      <option value="0">永久有效</option>
+                    </select>
+                    <button type="button" id="btn-memo-share-create" class="btn btn-xs btn-primary">生成并复制链接</button>
+                    <button type="button" id="btn-memo-share-revoke" class="btn btn-xs btn-danger hidden">撤销分享</button>
+                  </div>
+                  <div id="memo-share-link-row" class="memo-share-link-row hidden">
+                    <input id="memo-share-url-input" class="field-input" type="text" readonly style="height:30px;font-size:12px;flex:1;" />
+                    <button type="button" id="btn-memo-share-copy" class="btn btn-xs btn-soft">复制</button>
+                    <a id="btn-memo-share-open" class="btn btn-xs btn-ghost" href="#" target="_blank" rel="noopener">预览 ↗</a>
+                  </div>
+                </div>
+
+                <!-- 编辑/实时分屏/预览/自由白板主体 -->
+                <div id="memo-canvas" class="memo-canvas">
+                  <input id="memo-title-input" class="memo-title-input" type="text" placeholder="输入标题..." autocomplete="off" />
+                  <div id="memo-editor-body" class="memo-editor-body">
+                    <textarea id="memo-content-input" class="memo-content-input" placeholder="开始记录... 支持 Markdown 语法、- [ ] 待办事项、#标签、Ctrl+V 贴图"></textarea>
+                    <div id="memo-preview-body" class="memo-preview-body hidden"></div>
+                  </div>
+                  <!-- 自由白板 / 画布模式 -->
+                  <div id="memo-board-wrap" class="memo-board-wrap hidden">
+                    <div class="cv-toolbar">
+                      <div class="btn-group" style="gap:6px;flex-wrap:wrap;">
+                        <button type="button" id="btn-cv-add-text" class="btn btn-xs btn-primary">+ 文字/公式卡片</button>
+                        <button type="button" id="btn-cv-add-img" class="btn btn-xs btn-soft">+ 自由贴图</button>
+                      </div>
+                      <div class="cv-zoom-group">
+                        <button type="button" id="btn-cv-zoom-out" class="memo-fmt-btn" title="缩小画布">−</button>
+                        <button type="button" id="btn-cv-zoom-reset" class="memo-fmt-btn" title="重置视角">100%</button>
+                        <button type="button" id="btn-cv-zoom-in" class="memo-fmt-btn" title="放大画布">+</button>
+                        <button type="button" id="btn-cv-fit" class="memo-fmt-btn" title="适应全部内容">适应</button>
+                      </div>
+                    </div>
+                    <div id="memo-board-viewport" class="cv-viewport">
+                      <div id="memo-board-stage" class="cv-stage"></div>
+                      <div class="cv-hint">拖空白平移 · Ctrl+滚轮缩放画布 · 悬停元素 Alt+滚轮缩放 · Ctrl+V/拖图直接贴图</div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 底部标签与字数状态栏 -->
+                <div class="memo-statusbar">
+                  <div class="memo-tags-wrap">
+                    <div id="memo-tags-list" class="memo-tags-list"></div>
+                    <input id="memo-tag-input" class="memo-tag-input" type="text" placeholder="+ 标签 (回车)" maxlength="20" autocomplete="off" />
+                  </div>
+                  <div id="memo-meta-info" class="memo-meta-info">0 字</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 移动端列表视图悬浮新建按钮 -->
+            <button type="button" id="btn-memo-fab" class="memo-fab" title="新建备忘录" aria-label="新建备忘录">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </button>
           </div>
         </section>
 
@@ -1980,7 +2207,7 @@
                     <button type="button" class="ais-seg-btn" data-fhint="workout">记训练</button>
                   </div>
                 </div>
-                <textarea id="fit-ai-input" class="field-input fit-ai-ta" rows="2" placeholder="例：中午吃了1碗米饭、1盘番茄炒蛋和1掌心鸡胸肉 / 刚在家做了3组15个深蹲和20分钟跳绳..."></textarea>
+                <textarea id="fit-ai-input" class="field-input fit-ai-ta" rows="2" placeholder="例：早餐吃了鸡蛋、喝了牛奶，午餐吃了米饭和番茄炒蛋。也可以记录训练，如深蹲3组，每组15个。"></textarea>
                 <div id="fit-photo-preview-bar" class="fit-photo-bar hidden">
                   <img id="fit-photo-thumb" alt="待识别餐食照片" />
                   <div class="fit-photo-info">
@@ -3486,7 +3713,17 @@
                   </div>
                   <div class="lt-tab-bar" id="wp-src-tabs" style="margin-bottom:10px;">
                     <button type="button" class="lt-tab active" data-wpsrc="builtin">内置与上传</button>
-                    <button type="button" class="lt-tab" data-wpsrc="album">从 NAS 相册选</button>
+                    <button type="button" class="lt-tab" data-wpsrc="album">NAS 指定目录</button>
+                  </div>
+                  <div id="wp-album-bar" class="wp-rotate-bar hidden" style="margin-bottom:10px;">
+                    <div class="wp-rotate-input-wrap" style="flex:1;min-width:180px;">
+                      <span class="wp-rotate-lbl">轮换目录</span>
+                      <select id="wp-album-dir-select" class="select-pill" style="height:30px;font-size:12px;flex:1;min-width:120px;"></select>
+                    </div>
+                    <div class="btn-group" style="gap:6px;">
+                      <button type="button" id="btn-wp-use-album" class="btn btn-xs btn-primary">轮换此目录</button>
+                      <button type="button" id="btn-wp-use-builtin" class="btn btn-xs btn-soft hidden">切回内置轮换</button>
+                    </div>
                   </div>
                   <div id="wp-gallery" class="wp-grid">
                     <div class="muted-text" style="grid-column:1/-1;padding:12px 0;text-align:center;">正在加载壁纸库...</div>
@@ -3664,6 +3901,150 @@
               </button>
             </div>
 
+            <!-- 分组 2.5：Root 硬件与高级服务控制台 -->
+            <div class="ios-group-label" style="display:flex;align-items:center;justify-content:space-between;">
+              <span>Root 硬件与高级服务</span>
+              <span id="rootctl-badge" class="note-ttl" style="font-size:11px;">检测中...</span>
+            </div>
+            <div class="ios-group" id="rootctl-group">
+              <!-- 1. 电池防鼓包硬件保护 -->
+              <details class="ios-details">
+                <summary class="ios-row">
+                  <div class="ios-row-icon grad-green">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/><path d="M11 10l-2 2h4l-2 2"/></svg>
+                  </div>
+                  <div class="ios-row-body">
+                    <div class="ios-row-title">24/7 电池防鼓包控制</div>
+                    <div id="rc-bat-sub" class="ios-row-sub">加载中...</div>
+                  </div>
+                  <span class="ios-chev">›</span>
+                </summary>
+                <div class="ios-details-body">
+                  <div id="rc-bat-meta" class="muted-text" style="font-size:12px;margin-bottom:10px;line-height:1.6;">--</div>
+                  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px;">
+                    <label style="font-size:11.5px;color:var(--text-muted);display:flex;flex-direction:column;gap:4px;">
+                      停充电量 (%)
+                      <input id="rc-stop-pct" class="field-input" type="number" min="45" max="100" value="75" style="height:32px;padding:0 8px;" />
+                    </label>
+                    <label style="font-size:11.5px;color:var(--text-muted);display:flex;flex-direction:column;gap:4px;">
+                      复充电量 (%)
+                      <input id="rc-start-pct" class="field-input" type="number" min="20" max="95" value="60" style="height:32px;padding:0 8px;" />
+                    </label>
+                    <label style="font-size:11.5px;color:var(--text-muted);display:flex;flex-direction:column;gap:4px;">
+                      高温停充 (°C)
+                      <input id="rc-max-temp" class="field-input" type="number" min="35" max="50" value="42" style="height:32px;padding:0 8px;" />
+                    </label>
+                  </div>
+                  <div class="btn-group" style="flex-wrap:wrap;">
+                    <button type="button" id="btn-rc-bat-save" class="btn btn-xs btn-primary">保存保护阈值</button>
+                    <button type="button" id="btn-rc-chg-toggle" class="btn btn-xs btn-soft">暂停充电</button>
+                    <button type="button" id="btn-rc-refresh" class="btn btn-xs btn-ghost">刷新状态</button>
+                  </div>
+                </div>
+              </details>
+
+              <!-- 2. CPU 性能调度 -->
+              <div class="ios-row" style="flex-wrap:wrap;gap:8px;">
+                <div class="ios-row-icon grad-purple">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+                </div>
+                <div class="ios-row-body">
+                  <div class="ios-row-title">CPU 性能调度</div>
+                  <div id="rc-cpu-sub" class="ios-row-sub">当前：--</div>
+                </div>
+                <div class="btn-group" id="rc-cpu-btns" style="gap:5px;">
+                  <button type="button" class="btn btn-xs btn-soft" data-rc-gov="powersave">节能</button>
+                  <button type="button" class="btn btn-xs btn-soft" data-rc-gov="interactive">均衡</button>
+                  <button type="button" class="btn btn-xs btn-soft" data-rc-gov="performance">性能</button>
+                </div>
+              </div>
+
+              <!-- 3. AdGuard Home 全屋去广告 -->
+              <div class="ios-row" style="flex-wrap:wrap;gap:8px;">
+                <div class="ios-row-icon grad-sky">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                </div>
+                <div class="ios-row-body">
+                  <div class="ios-row-title">AdGuard Home 全屋去广告</div>
+                  <div id="rc-agh-sub" class="ios-row-sub">DNS 53 端口 · 状态检测中...</div>
+                </div>
+                <div class="btn-group" style="gap:5px;flex-wrap:wrap;">
+                  <button type="button" id="btn-rc-agh-pause" class="btn btn-xs btn-soft">暂停 5 分钟</button>
+                  <a id="btn-rc-agh-open" class="btn btn-xs btn-primary" href="#" target="_blank" rel="noopener">管理面板</a>
+                  <button type="button" id="btn-rc-agh-restart" class="btn btn-xs btn-soft">重启</button>
+                </div>
+              </div>
+
+              <!-- 3.5 全家无感旁路由 (透明代理网关) -->
+              <details class="ios-details" id="rc-gw-details">
+                <summary class="ios-row">
+                  <div class="ios-row-icon grad-purple">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+                  </div>
+                  <div class="ios-row-body">
+                    <div class="ios-row-title">全家无感旁路由 (透明网关)</div>
+                    <div id="rc-gw-sub" class="ios-row-sub">检测中...</div>
+                  </div>
+                  <span class="ios-chev">›</span>
+                </summary>
+                <div class="ios-details-body">
+                  <div id="rc-gw-guide" class="muted-text" style="font-size:12px;margin-bottom:10px;line-height:1.6;">
+                    将路由器 DHCP 网关/DNS 或设备网关与 DNS 指向本机 IP，设备无需配置 HTTP 代理即可自动分流科学上网 + 全屋去广告。
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:7px;margin-bottom:10px;font-size:12.5px;color:var(--text-main);">
+                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                      <input type="checkbox" id="rc-gw-dns-hijack" checked />
+                      <span>劫持局域网强制 DNS（53 端口统一转 AdGuard Home）</span>
+                    </label>
+                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                      <input type="checkbox" id="rc-gw-block-quic" checked />
+                      <span>屏蔽转发 QUIC (UDP 443)，让浏览器秒回落 TCP 走代理</span>
+                    </label>
+                  </div>
+                  <div class="btn-group" style="flex-wrap:wrap;">
+                    <button type="button" id="btn-rc-gw-toggle" class="btn btn-xs btn-primary">开启旁路由</button>
+                    <button type="button" id="btn-rc-gw-save" class="btn btn-xs btn-soft">保存选项并应用</button>
+                  </div>
+                </div>
+              </details>
+
+              <!-- 4. SMB 局域网硬盘共享 & 原生 chroot -->
+              <div class="ios-row" style="flex-wrap:wrap;gap:8px;">
+                <div class="ios-row-icon grad-orange">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="7" rx="2"/><rect x="2" y="13" width="20" height="7" rx="2"/><circle cx="6" cy="7.5" r="1"/><circle cx="6" cy="16.5" r="1"/></svg>
+                </div>
+                <div class="ios-row-body">
+                  <div class="ios-row-title">SMB 局域网硬盘 (445) &amp; 原生 chroot</div>
+                  <div id="rc-smb-sub" class="ios-row-sub">状态检测中...</div>
+                </div>
+                <div class="btn-group" style="gap:5px;">
+                  <button type="button" id="btn-rc-smb-copy" class="btn btn-xs btn-soft">复制地址</button>
+                  <button type="button" id="btn-rc-smb-restart" class="btn btn-xs btn-soft">重启 SMB</button>
+                </div>
+              </div>
+
+              <!-- 5. 守护日志 & 一键带 Root 安全重启 -->
+              <details class="ios-details">
+                <summary class="ios-row">
+                  <div class="ios-row-icon grad-red">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+                  </div>
+                  <div class="ios-row-body">
+                    <div class="ios-row-title">守护日志与带 Root 重启</div>
+                    <div id="rc-guard-sub" class="ios-row-sub">电池守护 · 网络自愈 · 内核唤醒锁</div>
+                  </div>
+                  <span class="ios-chev">›</span>
+                </summary>
+                <div class="ios-details-body">
+                  <pre id="rc-guard-logs" class="log-viewer" style="max-height:160px;margin-bottom:10px;">加载中...</pre>
+                  <div class="btn-group" style="flex-wrap:wrap;">
+                    <button type="button" id="btn-rc-chroot-restart" class="btn btn-xs btn-soft">重启原生 chroot 服务</button>
+                    <button type="button" id="btn-rc-reboot-root" class="btn btn-xs btn-danger">一键带 Root 重启 (Recovery)</button>
+                  </div>
+                </div>
+              </details>
+            </div>
+
             <!-- 分组 3：存储维护与日志 -->
             <div class="ios-group-label">维护与诊断</div>
             <div class="ios-group">
@@ -3765,6 +4146,7 @@
       </button>
       <div id="modal-title" class="lightbox-title">预览</div>
       <div class="lightbox-actions">
+        <button id="modal-sub-btn" class="btn btn-xs btn-soft hidden" style="margin-right:2px;" title="外挂字幕设置与切换">💬 字幕</button>
         <button id="modal-video-mode" class="btn btn-xs btn-soft hidden" style="margin-right:4px;" title="切换播放模式（原画 / 实时转封装 / 兼容转码）">⚡ 转封装</button>
         <button id="modal-copy-link" class="icon-btn light-btn" title="复制播放直链">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
@@ -3774,11 +4156,37 @@
         </a>
       </div>
     </div>
-    <button id="modal-prev" class="lightbox-arrow left hidden" title="上一个 (←)">
+    <div id="modal-sub-panel" class="sub-panel hidden" role="dialog" aria-label="外挂字幕控制">
+      <div class="sub-panel-head">
+        <span class="sub-panel-title">外挂字幕</span>
+        <button type="button" id="modal-sub-upload-btn" class="btn btn-xs btn-soft">📂 本地加载</button>
+        <input id="modal-sub-file" type="file" accept=".srt,.vtt,.ass,.ssa" class="hidden" />
+      </div>
+      <div id="modal-sub-list" class="sub-track-list"></div>
+      <div class="sub-ctrl-row">
+        <span class="sub-ctrl-label">字号</span>
+        <div id="modal-sub-sizes" class="sub-seg">
+          <button type="button" data-sub-size="sm">小</button>
+          <button type="button" data-sub-size="md">中</button>
+          <button type="button" data-sub-size="lg">大</button>
+          <button type="button" data-sub-size="xl">特大</button>
+        </div>
+      </div>
+      <div class="sub-ctrl-row">
+        <span class="sub-ctrl-label">时间偏移</span>
+        <div class="sub-offset-ctrl">
+          <button type="button" id="modal-sub-offset-minus" class="btn btn-xs btn-soft">-0.5s</button>
+          <button type="button" id="modal-sub-offset-reset" class="sub-offset-val" title="点击归零">0.0s</button>
+          <button type="button" id="modal-sub-offset-plus" class="btn btn-xs btn-soft">+0.5s</button>
+        </div>
+      </div>
+    </div>
+    <button id="modal-prev" class="lightbox-arrow left hidden" title="上一个 (图片: ← / 视频: Shift+←)">
       <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
     </button>
     <div id="modal-body" class="lightbox-stage"></div>
-    <button id="modal-next" class="lightbox-arrow right hidden" title="下一个 (→)">
+    <div id="modal-video-osd" class="video-osd hidden" aria-live="polite"></div>
+    <button id="modal-next" class="lightbox-arrow right hidden" title="下一个 (图片: → / 视频: Shift+→)">
       <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
     </button>
   </div>
@@ -4514,20 +4922,167 @@
     </div>
   </div>
 
-  <!-- 存储分类统计毛玻璃浮窗 -->
-  <div id="storage-modal" class="dialog-backdrop glass-modal-backdrop hidden">
-    <div class="dialog-card glass-storage-card">
-      <div class="dialog-head">
-        <h3 style="margin:0;">💾 存储分类统计</h3>
+  <!-- 存储分类统计毛玻璃浮窗（统一黑曜石香槟金风格 · 可拖拽） -->
+  <div id="storage-modal" class="dialog-backdrop glass-modal-backdrop float-modal-backdrop hidden">
+    <div class="dialog-card hwctrl-modal-card float-modal-card">
+      <div class="dialog-head float-drag-handle" title="按住顶栏可拖拽移动">
+        <div class="hwctrl-head-left">
+          <span class="float-drag-grip" aria-hidden="true">⋮⋮</span>
+          <h3 style="margin:0;">存储分类统计</h3>
+          <span class="hwctrl-badge">NAS 存储</span>
+        </div>
         <div class="btn-group">
-          <button id="btn-refresh-storage" class="btn btn-xs btn-soft">刷新</button>
-          <button id="btn-close-storage" class="icon-btn" title="返回/关闭">
+          <button type="button" id="btn-refresh-storage" class="btn btn-xs btn-soft">刷新</button>
+          <button type="button" id="btn-close-storage" class="icon-btn" title="返回/关闭">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
           </button>
         </div>
       </div>
-      <div id="storage-breakdown" class="storage-list" style="margin-top:12px;">
+      <div id="storage-breakdown" class="storage-list hwctrl-storage-list" style="margin-top:14px;">
         <div class="muted-text">正在统计各目录占用...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 概览硬件快捷控制浮窗（处理器 / 电池 / 网络与高级服务 · 可拖拽） -->
+  <div id="hwctrl-modal" class="dialog-backdrop glass-modal-backdrop float-modal-backdrop hidden">
+    <div class="dialog-card hwctrl-modal-card float-modal-card">
+      <div class="dialog-head float-drag-handle" title="按住顶栏可拖拽移动">
+        <div class="hwctrl-head-left">
+          <span class="float-drag-grip" aria-hidden="true">⋮⋮</span>
+          <h3 id="hwctrl-title" style="margin:0;">硬件与高级服务</h3>
+          <span id="hwctrl-badge" class="hwctrl-badge">检测中...</span>
+        </div>
+        <div class="btn-group">
+          <button type="button" id="btn-hwctrl-refresh" class="btn btn-xs btn-soft">刷新</button>
+          <button type="button" id="btn-hwctrl-close" class="icon-btn" title="关闭">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="hwctrl-tabs" id="hwctrl-tabs">
+        <button type="button" class="hwctrl-tab active" data-hwtab="cpu">处理器</button>
+        <button type="button" class="hwctrl-tab" data-hwtab="battery">电池充电</button>
+        <button type="button" class="hwctrl-tab" data-hwtab="net">去广告 · 旁路由 · SMB</button>
+      </div>
+
+      <div id="hwctrl-offline" class="hwctrl-offline hidden">未检测到 Root 硬件控制守护进程，请确认手机已带 Root 启动。</div>
+
+      <!-- Tab 1: 处理器性能调度 & 守护 -->
+      <div id="hw-pane-cpu" class="hwctrl-pane">
+        <div class="hwctrl-section">
+          <div class="hwctrl-sec-head">
+            <div class="hwctrl-sec-title">Kirin 960 CPU 性能调度</div>
+            <div id="hw-cpu-sub" class="hwctrl-sec-sub">当前：--</div>
+          </div>
+          <div class="hwctrl-gov-grid" id="hw-cpu-btns">
+            <button type="button" class="hwctrl-gov-card" data-hw-gov="powersave">
+              <div class="hwctrl-gov-name">节能模式</div>
+              <div class="hwctrl-gov-desc">powersave · 低温省电</div>
+            </button>
+            <button type="button" class="hwctrl-gov-card" data-hw-gov="interactive">
+              <div class="hwctrl-gov-name">均衡模式</div>
+              <div class="hwctrl-gov-desc">interactive · 日常推荐</div>
+            </button>
+            <button type="button" class="hwctrl-gov-card" data-hw-gov="performance">
+              <div class="hwctrl-gov-name">性能模式</div>
+              <div class="hwctrl-gov-desc">performance · 满频响应</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="hwctrl-section">
+          <div class="hwctrl-sec-head">
+            <div class="hwctrl-sec-title">Root 守护与安全重启</div>
+            <div id="hw-guard-sub" class="hwctrl-sec-sub">--</div>
+          </div>
+          <details class="hwctrl-log-details">
+            <summary>查看守护与旁路由日志</summary>
+            <pre id="hw-guard-logs" class="log-viewer" style="max-height:140px;margin-top:8px;">加载中...</pre>
+          </details>
+          <div class="btn-group" style="margin-top:10px;flex-wrap:wrap;">
+            <button type="button" id="btn-hw-reboot-root" class="btn btn-xs btn-danger">一键带 Root 重启 (Recovery)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: 电池防鼓包硬件保护 -->
+      <div id="hw-pane-battery" class="hwctrl-pane hidden">
+        <div class="hwctrl-section">
+          <div class="hwctrl-sec-head">
+            <div class="hwctrl-sec-title">24/7 电池防鼓包硬件保护</div>
+            <div id="hw-bat-sub" class="hwctrl-sec-sub">--</div>
+          </div>
+          <div id="hw-bat-meta" class="hwctrl-meta-strip">--</div>
+          <div class="hwctrl-bat-grid">
+            <label class="hwctrl-field">
+              <span>停充电量 (%)</span>
+              <input id="hw-stop-pct" class="field-input" type="number" min="45" max="100" value="75" />
+            </label>
+            <label class="hwctrl-field">
+              <span>复充电量 (%)</span>
+              <input id="hw-start-pct" class="field-input" type="number" min="20" max="95" value="60" />
+            </label>
+            <label class="hwctrl-field">
+              <span>高温停充 (°C)</span>
+              <input id="hw-max-temp" class="field-input" type="number" min="35" max="50" value="42" />
+            </label>
+          </div>
+          <div class="btn-group" style="margin-top:12px;flex-wrap:wrap;">
+            <button type="button" id="btn-hw-bat-save" class="btn btn-sm btn-primary">保存保护阈值</button>
+            <button type="button" id="btn-hw-chg-toggle" class="btn btn-sm btn-soft">立即停充</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 3: AdGuard 去广告 / 无感旁路由 / SMB -->
+      <div id="hw-pane-net" class="hwctrl-pane hidden">
+        <div class="hwctrl-section">
+          <div class="hwctrl-sec-head">
+            <div class="hwctrl-sec-title">
+              <span>AdGuard Home 全屋去广告</span>
+              <span id="hw-agh-pill" class="home-netguard-pill ok">防护中</span>
+            </div>
+            <div id="hw-agh-sub" class="hwctrl-sec-sub">加载中...</div>
+          </div>
+          <div class="btn-group" style="flex-wrap:wrap;gap:6px;">
+            <button type="button" id="btn-hw-agh-pause" class="btn btn-xs btn-soft">暂停 5 分钟</button>
+            <a id="btn-hw-agh-open" class="btn btn-xs btn-primary" href="#" target="_blank" rel="noopener">管理面板 ↗</a>
+            <button type="button" id="btn-hw-agh-restart" class="btn btn-xs btn-soft">重启服务</button>
+          </div>
+        </div>
+
+        <div class="hwctrl-section">
+          <div class="hwctrl-sec-head">
+            <div class="hwctrl-sec-title">
+              <span>全家无感旁路由 (透明网关)</span>
+              <span id="hw-gw-pill" class="home-netguard-pill gw">已开启</span>
+            </div>
+            <div id="hw-gw-sub" class="hwctrl-sec-sub">加载中...</div>
+          </div>
+          <div id="hw-gw-guide" class="hwctrl-sec-sub" style="margin-bottom:8px;line-height:1.55;">--</div>
+          <div class="hwctrl-checks">
+            <label><input type="checkbox" id="hw-gw-dns-hijack" checked /> <span>劫持局域网强制 DNS（53 → AdGuard）</span></label>
+            <label><input type="checkbox" id="hw-gw-block-quic" checked /> <span>屏蔽转发 QUIC (UDP 443) 加速代理</span></label>
+          </div>
+          <div class="btn-group" style="margin-top:9px;flex-wrap:wrap;gap:6px;">
+            <button type="button" id="btn-hw-gw-toggle" class="btn btn-xs btn-primary">开启旁路由</button>
+            <button type="button" id="btn-hw-gw-save" class="btn btn-xs btn-soft">保存选项并应用</button>
+          </div>
+        </div>
+
+        <div class="hwctrl-section">
+          <div class="hwctrl-sec-head">
+            <div class="hwctrl-sec-title">SMB 局域网硬盘 (445) &amp; 原生 chroot</div>
+            <div id="hw-smb-sub" class="hwctrl-sec-sub">加载中...</div>
+          </div>
+          <div class="btn-group" style="flex-wrap:wrap;gap:6px;">
+            <button type="button" id="btn-hw-smb-copy" class="btn btn-xs btn-soft">复制共享地址</button>
+            <button type="button" id="btn-hw-smb-restart" class="btn btn-xs btn-soft">重启 SMB</button>
+            <button type="button" id="btn-hw-chroot-restart" class="btn btn-xs btn-soft">重启原生 chroot</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -4598,7 +5153,8 @@
   <div id="context-menu" class="context-menu hidden"></div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/hls.min.js"></script>
-  <script src="/app.js?v=20261201archive"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.js" crossorigin="anonymous"></script>
+  <script src="/hls.min.js?v=484054e8cd03"></script>
+  <script src="/app.js?v=20261204memomob1"></script>
 </body>
 </html>
