@@ -11,8 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="/icon.svg?v=20261127gm11" />
   <link rel="apple-touch-icon" href="/icon.svg?v=20261127gm11" />
   <title>NovaNAS</title>
-  <link rel="stylesheet" href="/style.css?v=20261204memomob1" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css" crossorigin="anonymous" />
+  <link rel="stylesheet" href="/style.css?v=1c4e2b30d8" />
 </head>
 <body>
   <div class="ambient-glow"></div>
@@ -234,6 +233,15 @@
           <span id="mobile-page-title" class="mobile-title">NovaNAS</span>
         </div>
         <div class="mobile-header-right">
+          <button id="btn-open-cmdk" type="button" class="topbar-action-pill" title="全局搜索与命令面板 (Ctrl+K)">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+            <span>搜索</span>
+            <kbd>⌘K</kbd>
+          </button>
+          <button id="btn-open-diag" type="button" class="topbar-action-pill topbar-diag-btn" title="系统健康自检">
+            <span class="topbar-diag-dot" aria-hidden="true"></span>
+            <span>自检</span>
+          </button>
           <a id="fast-switch-mobile" class="mobile-net-pill hidden" style="margin-right:6px;" href="#">⚡ 极速</a>
           <a id="net-switch-mobile" class="mobile-net-pill hidden" href="#">🌐 外网</a>
         </div>
@@ -1661,12 +1669,15 @@
                     </div>
                   </div>
                   <div class="memo-toolbar-right">
-                    <span id="memo-save-state" class="memo-save-state">已保存</span>
+                    <span id="memo-online-badge" class="memo-count-pill hidden" style="background:rgba(52,211,153,.16);color:#6ee7b7;border-color:rgba(52,211,153,.32);">🟢 2 人协作</span>
+                    <button type="button" id="memo-save-state" class="memo-save-state" title="立即保存或重试" aria-live="polite">已保存</button>
                     <div class="memo-mode-seg">
-                      <button type="button" id="btn-memo-mode-edit" class="memo-mode-btn">编辑</button>
-                      <button type="button" id="btn-memo-mode-split" class="memo-mode-btn memo-desktop-only active" title="左写右看实时渲染">实时分屏</button>
-                      <button type="button" id="btn-memo-mode-preview" class="memo-mode-btn">预览</button>
+                      <button type="button" id="btn-memo-mode-wysiwyg" class="memo-mode-btn active" data-mode="wysiwyg" title="腾讯文档风连续富文本编辑">富文本</button>
+                      <button type="button" id="btn-memo-mode-edit" class="memo-mode-btn" data-mode="edit">编辑</button>
+                      <button type="button" id="btn-memo-mode-split" class="memo-mode-btn memo-desktop-only" data-mode="split" title="左写右看实时渲染">实时分屏</button>
+                      <button type="button" id="btn-memo-mode-preview" class="memo-mode-btn" data-mode="preview">预览</button>
                     </div>
+                    <button type="button" id="btn-memo-history" class="memo-icon-btn memo-history-btn" title="版本历史快照（查看/恢复历史版本）">⏱ 历史</button>
                     <button type="button" id="btn-memo-ai-toggle" class="memo-icon-btn memo-ai-btn" title="AI 写作助手（总结/润色/待办/续写）">✨</button>
                     <button type="button" id="btn-memo-share" class="memo-icon-btn" title="公开只读分享链接">
                       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
@@ -1726,19 +1737,27 @@
                   </div>
                 </div>
 
-                <!-- 公开只读分享面板 -->
+                <!-- 公开分享面板（默认只读，可选开启协作写入） -->
                 <div id="memo-share-bar" class="memo-pro-drawer hidden">
                   <div class="memo-pro-drawer-head">
-                    <span class="memo-pro-drawer-title">🔗 公开只读分享（免登录可看）</span>
+                    <span class="memo-pro-drawer-title">🔗 公开分享链接（免登录访问）<span id="memo-share-perm-badge" class="memo-count-pill" style="margin-left:6px;">只读</span></span>
                     <button type="button" id="btn-memo-share-close" class="btn btn-xs btn-ghost">✕</button>
                   </div>
                   <div class="memo-share-row">
+                    <select id="memo-share-route" class="memo-folder-select" style="height:30px;" title="选择外网线路">
+                      <option value="fast">⚡ 京东云极速</option>
+                      <option value="wan">🌐 HTTPS 域名</option>
+                    </select>
                     <select id="memo-share-hours" class="memo-folder-select" style="height:30px;">
                       <option value="24">24 小时有效</option>
                       <option value="168" selected>7 天有效</option>
                       <option value="720">30 天有效</option>
                       <option value="0">永久有效</option>
                     </select>
+                    <label id="memo-share-writable-wrap" style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-main);cursor:pointer;user-select:none;">
+                      <input type="checkbox" id="memo-share-writable" />
+                      <span>允许写入编辑</span>
+                    </label>
                     <button type="button" id="btn-memo-share-create" class="btn btn-xs btn-primary">生成并复制链接</button>
                     <button type="button" id="btn-memo-share-revoke" class="btn btn-xs btn-danger hidden">撤销分享</button>
                   </div>
@@ -1753,6 +1772,7 @@
                 <div id="memo-canvas" class="memo-canvas">
                   <input id="memo-title-input" class="memo-title-input" type="text" placeholder="输入标题..." autocomplete="off" />
                   <div id="memo-editor-body" class="memo-editor-body">
+                    <div id="memo-rich-editor" class="memo-rich-editor hidden" contenteditable="true" spellcheck="false" data-placeholder="开始书写… 支持直接粘贴 Markdown、代码块与 $LaTeX$ 公式，图片可直接粘贴"></div>
                     <textarea id="memo-content-input" class="memo-content-input" placeholder="开始记录... 支持 Markdown 语法、- [ ] 待办事项、#标签、Ctrl+V 贴图"></textarea>
                     <div id="memo-preview-body" class="memo-preview-body hidden"></div>
                   </div>
@@ -1792,6 +1812,46 @@
             <button type="button" id="btn-memo-fab" class="memo-fab" title="新建备忘录" aria-label="新建备忘录">
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             </button>
+          </div>
+
+          <!-- 备忘录版本历史快照抽屉弹窗 (Obsidian Smoked Glass) -->
+          <div id="memo-history-modal" class="memo-history-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="memo-history-title">
+            <div class="memo-history-card">
+              <div class="memo-history-head">
+                <div class="memo-history-head-left">
+                  <span class="memo-history-icon" aria-hidden="true">⏱</span>
+                  <div>
+                    <h3 id="memo-history-title">版本历史快照</h3>
+                    <div id="memo-history-sub" class="memo-history-sub">自动记录每次保存的快照，支持预览与一键回滚</div>
+                  </div>
+                </div>
+                <div class="btn-group" style="gap:6px;">
+                  <button type="button" id="btn-memo-history-refresh" class="btn btn-xs btn-soft" title="刷新历史快照">刷新</button>
+                  <button type="button" id="btn-memo-history-close" class="memo-icon-btn" title="关闭">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="memo-history-body">
+                <aside class="memo-history-list-pane">
+                  <div id="memo-history-list" class="memo-history-list">
+                    <div class="memo-history-empty">加载历史记录中...</div>
+                  </div>
+                </aside>
+                <div class="memo-history-preview-pane">
+                  <div class="memo-history-preview-head">
+                    <div id="memo-history-preview-meta" class="memo-history-preview-meta">请选择左侧历史快照以预览内容</div>
+                    <div class="memo-history-preview-acts">
+                      <button type="button" id="btn-memo-history-raw" class="btn btn-xs btn-ghost hidden" title="切换排版预览 / 原始 Markdown">源码</button>
+                      <button type="button" id="btn-memo-history-restore" class="btn btn-xs btn-primary hidden">恢复此版本</button>
+                    </div>
+                  </div>
+                  <div id="memo-history-preview-content" class="memo-history-preview-content">
+                    <div class="memo-history-empty">点击左侧快照查看完整内容，支持一键恢复到此版本</div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -5136,15 +5196,61 @@
     </div>
   </div>
 
-  <!-- Spotlight / Raycast 风格全局快捷搜索 (Ctrl+K) -->
-  <div id="cmdk-modal" class="dialog-backdrop glass-modal-backdrop hidden">
-    <div class="cmdk-box">
+  <!-- 全局快捷命令面板 (Ctrl+K / Cmd+K) -->
+  <div id="cmdk-modal" class="dialog-backdrop glass-modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="全局搜索与命令面板">
+    <div class="cmdk-box cmdk-pro-box">
       <div class="cmdk-input-row">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
-        <input id="cmdk-input" type="text" placeholder="输入应用名或关键词快速跳转（如：音乐、账单、漫画、热榜）..." autocomplete="off" />
+        <svg class="cmdk-search-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+        <input id="cmdk-input" type="text" placeholder="搜索应用、备忘录、文件、账单或命令..." autocomplete="off" spellcheck="false" />
+        <span id="cmdk-spinner" class="cmdk-spinner hidden" aria-hidden="true"></span>
+        <button id="cmdk-clear" type="button" class="cmdk-clear-btn hidden" title="清空输入" aria-label="清空">✕</button>
         <kbd class="cmdk-esc">ESC</kbd>
       </div>
-      <div id="cmdk-list" class="cmdk-list"></div>
+      <div class="cmdk-scopes" id="cmdk-scopes" role="tablist" aria-label="搜索范围">
+        <button type="button" class="cmdk-scope-pill active" data-scope="all">全部</button>
+        <button type="button" class="cmdk-scope-pill" data-scope="apps">应用</button>
+        <button type="button" class="cmdk-scope-pill" data-scope="memos">备忘录</button>
+        <button type="button" class="cmdk-scope-pill" data-scope="files">文件</button>
+        <button type="button" class="cmdk-scope-pill" data-scope="bills">账单/便签</button>
+      </div>
+      <div id="cmdk-list" class="cmdk-list" role="listbox"></div>
+      <div class="cmdk-footer">
+        <div class="cmdk-hints">
+          <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+          <span><kbd>↵</kbd> 打开</span>
+          <span><kbd>Tab</kbd> 分类</span>
+          <span><kbd>ESC</kbd> 关闭</span>
+        </div>
+        <span id="cmdk-meta" class="cmdk-meta">本地快捷入口</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 系统健康自检浮窗 -->
+  <div id="diag-modal" class="dialog-backdrop glass-modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="系统健康自检">
+    <div class="diag-box">
+      <div class="diag-head">
+        <div class="diag-head-left">
+          <div class="diag-title-row">
+            <h3>系统健康自检</h3>
+            <span id="diag-overall-badge" class="diag-pill neutral">检测中…</span>
+          </div>
+          <div id="diag-summary" class="diag-summary">正在实时探测本地 DNS、代理、电池、存储与 SQLite WAL 索引…</div>
+        </div>
+        <button id="diag-close" type="button" class="icon-btn diag-close-btn" title="关闭" aria-label="关闭">✕</button>
+      </div>
+      <div id="diag-checks-grid" class="diag-checks-grid">
+        <div class="diag-loading">正在执行系统自检…</div>
+      </div>
+      <div class="diag-foot">
+        <div class="diag-foot-left">
+          <a id="diag-docs-link" href="/api/docs?format=html" target="_blank" rel="noopener" class="btn btn-sm btn-soft diag-link-btn">
+            <span>📘 API 路由文档</span>
+          </a>
+          <button id="btn-diag-reindex" type="button" class="btn btn-sm btn-soft">重建搜索索引</button>
+        </div>
+        <button id="btn-diag-recheck" type="button" class="btn btn-sm btn-primary diag-recheck-btn">重新检测</button>
+      </div>
     </div>
   </div>
 
@@ -5153,8 +5259,6 @@
   <div id="context-menu" class="context-menu hidden"></div>
 
   <div id="toast" class="toast hidden"></div>
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.js" crossorigin="anonymous"></script>
-  <script src="/hls.min.js?v=484054e8cd03"></script>
-  <script src="/app.js?v=20261204memomob1"></script>
+  <script src="/app.js?v=ffdb33b7a5"></script>
 </body>
 </html>

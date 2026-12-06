@@ -1,0 +1,249 @@
+/* =====================================================================
+   iOS / HarmonyOS NEXT Inset Grouped Settings UI
+   ===================================================================== */
+.ios-settings-wrap {
+  max-width: 720px;
+  margin: 0 auto;
+  padding-bottom: 24px;
+}
+.ios-hero-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 20px;
+  background: rgba(18, 22, 36, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(26px) saturate(1.6);
+  -webkit-backdrop-filter: blur(26px) saturate(1.6);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  margin-bottom: 18px;
+}
+.ios-hero-avatar {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #f472b6, #8b5cf6, #38bdf8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 8px 20px rgba(139, 92, 246, 0.35);
+}
+.ios-hero-info { min-width: 0; flex: 1; }
+.ios-hero-name { font-size: 16.5px; font-weight: 700; color: #fff; }
+.ios-hero-sub { font-size: 12px; color: rgba(255, 255, 255, 0.56); margin-top: 3px; }
+.ios-hero-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.2);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: #6ee7b7;
+  flex-shrink: 0;
+}
+
+.ios-group-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.5);
+  padding: 0 12px 6px;
+  letter-spacing: 0.4px;
+}
+.ios-group {
+  border-radius: 18px;
+  overflow: hidden;
+  background: rgba(18, 22, 36, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  backdrop-filter: blur(24px) saturate(1.55);
+  -webkit-backdrop-filter: blur(24px) saturate(1.55);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  margin-bottom: 18px;
+}
+.ios-group > * + * {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ios-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 15px;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: inherit;
+  transition: background 0.15s ease;
+}
+.ios-row-btn { cursor: pointer; }
+.ios-row-btn:hover,
+.ios-details > summary.ios-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.ios-row-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+}
+.ios-row-body { min-width: 0; flex: 1; }
+.ios-row-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.94);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.ios-row-sub {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.5);
+  margin-top: 2px;
+}
+.ios-row-acts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.ios-chev {
+  font-size: 20px;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.35);
+  transition: transform 0.2s ease;
+  flex-shrink: 0;
+}
+.ios-details > summary { list-style: none; cursor: pointer; }
+.ios-details > summary::-webkit-details-marker { display: none; }
+.ios-details[open] > summary .ios-chev { transform: rotate(90deg); color: rgba(255, 255, 255, 0.78); }
+.ios-details-body {
+  padding: 4px 15px 15px 59px;
+}
+
+.ios-logout-btn {
+  width: 100%;
+  height: 46px;
+  border-radius: 16px;
+  border: 1px solid rgba(244, 63, 94, 0.28);
+  background: rgba(244, 63, 94, 0.12);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  color: #fda4af;
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s ease, transform 0.14s ease;
+}
+.ios-logout-btn:hover { background: rgba(244, 63, 94, 0.22); color: #fff; }
+.ios-logout-btn:active { transform: scale(0.98); }
+
+@media (max-width: 640px) {
+  .ios-svc-row { flex-wrap: wrap; }
+  .ios-svc-row .ios-row-acts { width: 100%; padding-left: 44px; margin-top: 4px; }
+  .ios-details-body { padding: 4px 14px 14px; }
+}
+
+
+/* Mobile Header Logo + Glass Net Switch Pill */
+.mobile-logo-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #f472b6, #8b5cf6, #38bdf8);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(139, 92, 246, 0.35);
+}
+.mobile-net-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: background 0.16s ease, transform 0.14s ease;
+}
+.mobile-net-pill:active { transform: scale(0.95); background: rgba(255, 255, 255, 0.2); }
+
+
+/* Wallpaper Gallery in Settings */
+.wp-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.wp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+  max-height: 290px;
+  overflow-y: auto;
+  padding: 2px;
+}
+.wp-card {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 2px solid transparent;
+  background: rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.wp-card:hover { transform: scale(1.03); border-color: rgba(255, 255, 255, 0.45); }
+.wp-card.active {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25), 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+.wp-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wp-check {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #0b0f19;
+  font-size: 12px;
+  font-weight: 800;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+.wp-card.active .wp-check { display: flex; }
+.wp-del {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 11px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.wp-del:hover { background: #ef4444; }
+

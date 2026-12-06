@@ -1,0 +1,48 @@
+  <!-- 图片工坊：前后对比预览弹窗 -->
+  <div id="img-compare-modal" class="dialog-backdrop glass-modal-backdrop hidden">
+    <div class="dialog-card img-cmp-modal-card">
+      <div class="img-modal-head">
+        <div id="img-cmp-title" class="img-modal-title">画质对比预览</div>
+        <button type="button" id="btn-img-cmp-close" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="img-cmp-body">
+        <div id="img-cmp-stage" class="img-cmp-stage">
+          <img id="img-cmp-after" class="img-cmp-img" alt="after" />
+          <div id="img-cmp-before-clip" class="img-cmp-before-clip">
+            <img id="img-cmp-before" class="img-cmp-img" alt="before" />
+          </div>
+          <div id="img-cmp-divider" class="img-cmp-divider"><span>⇄</span></div>
+          <div class="img-cmp-tag img-cmp-tag-l" id="img-cmp-tag-l">原图</div>
+          <div class="img-cmp-tag img-cmp-tag-r" id="img-cmp-tag-r">处理后</div>
+          <input id="img-cmp-slider" type="range" min="0" max="100" value="50" class="img-cmp-range" />
+        </div>
+        <div id="img-cmp-single" class="img-cmp-single hidden">
+          <img id="img-cmp-single-img" alt="preview" />
+        </div>
+      </div>
+      <div class="img-cmp-foot">
+        <span id="img-cmp-meta" class="muted-text" style="font-size:12px;"></span>
+        <a id="img-cmp-dl" class="btn btn-xs btn-primary" href="#" download>下载原图</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- 图片工坊：从 NAS 选图弹窗 -->
+  <div id="img-nas-modal" class="dialog-backdrop glass-modal-backdrop hidden">
+    <div class="dialog-card img-nas-modal-card">
+      <div class="img-modal-head">
+        <div class="img-modal-title">从 NAS 网盘选取图片 / 视频</div>
+        <button type="button" id="btn-img-nas-close" class="icon-btn" title="关闭">✕</button>
+      </div>
+      <div class="img-nas-bar">
+        <button type="button" id="btn-img-nas-up" class="btn btn-xs btn-soft">上级目录</button>
+        <span id="img-nas-path" class="img-nas-path">/Photos</span>
+        <div class="img-nas-quick">
+          <button type="button" class="img-chip" data-nasdir="/Photos">/Photos</button>
+          <button type="button" class="img-chip" data-nasdir="/Files">/Files</button>
+          <button type="button" class="img-chip" data-nasdir="/Downloads">/Downloads</button>
+        </div>
+      </div>
+      <div id="img-nas-list" class="img-nas-list"></div>
+    </div>
+  </div>

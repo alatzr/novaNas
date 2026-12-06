@@ -1,0 +1,37 @@
+        <!-- 3.93 全网视频/音乐下载器 (yt-dlp) -->
+        <section id="page-ytdlp" class="page">
+          <div class="surface-card">
+            <h3 style="margin-bottom:8px;">⚡ 全网视频 / 音乐嗅探下载 (yt-dlp)</h3>
+            <p class="muted-text" style="margin-bottom:12px;">粘贴 B站 / YouTube / X / 抖音等链接，手机 NAS 后台自动下载 MP4 到 <code>/Movies</code> 或提取 MP3 到 <code>/Music</code>。</p>
+            <form id="ytdlp-form" class="ytdlp-form">
+              <input id="ytdlp-url" class="field-input" type="text" placeholder="粘贴视频链接或整段抖音/B站分享文案 (自动提取链接)..." required />
+              <div class="btn-group" style="flex-wrap:wrap;align-items:center;">
+                <select id="ytdlp-mode" class="select-pill">
+                  <option value="video">🎬 下载视频 (MP4 → /Movies)</option>
+                  <option value="audio">🎵 提取音频 (MP3 → /Music)</option>
+                </select>
+                <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-2);cursor:pointer;">
+                  <input id="ytdlp-proxy" type="checkbox" />
+                  <span>强制走代理（YouTube/X 自动启用）</span>
+                </label>
+                <button type="submit" class="btn btn-sm btn-primary">开始下载</button>
+              </div>
+            </form>
+            <details style="margin-top:12px;">
+              <summary style="cursor:pointer;font-size:12.5px;color:#93c5fd;">🍪 配置 Cookies（抖音 / X 限制视频 / B站 4K 必备）<span id="ytdlp-cookie-badge" class="note-ttl" style="margin-left:6px;">未配置</span></summary>
+              <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px;">
+                <p class="muted-text" style="font-size:11.5px;">在电脑浏览器安装「Get cookies.txt LOCALLY」插件，在抖音 / X / B站页面导出的 Netscape 格式 <code>cookies.txt</code> 内容粘贴到下方保存即可。</p>
+                <textarea id="ytdlp-cookies-input" class="field-input ai-code-area" rows="4" placeholder="# Netscape HTTP Cookie File&#10;.douyin.com&#9;TRUE&#9;/&#9;..."></textarea>
+                <div class="btn-group">
+                  <button type="button" id="btn-ytdlp-save-cookies" class="btn btn-xs btn-primary">保存 Cookies</button>
+                  <button type="button" id="btn-ytdlp-clear-cookies" class="btn btn-xs btn-ghost">清空</button>
+                </div>
+              </div>
+            </details>
+            <div class="card-title-row" style="margin:16px 0 8px;">
+              <h3 style="margin:0;font-size:14.5px;">下载任务队列</h3>
+              <button id="btn-ytdlp-refresh" class="btn btn-xs btn-soft">刷新进度</button>
+            </div>
+            <div id="ytdlp-list" class="ai-card-list"></div>
+          </div>
+        </section>

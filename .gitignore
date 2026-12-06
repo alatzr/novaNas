@@ -39,6 +39,10 @@ ytdlp_cookies.txt
 ncm_cookie.txt
 drama_state.json
 rootctl_token.txt
+novanas_core.db*
+*.db
+*.db-wal
+*.db-shm
 
 # Runtime caches, backups & temp directories
 *.bak

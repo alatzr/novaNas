@@ -1,0 +1,319 @@
+/* ================= Login Screen ================= */
+.login-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow: hidden;
+  background: #0b0912;
+}
+.login-bg-blur {
+  position: absolute;
+  inset: -40px;
+  background: url('/login-bg.webp?v=20261126bh') center center / cover no-repeat;
+  filter: blur(28px) saturate(1.25) brightness(0.42);
+  transform: scale(1.08);
+  z-index: 0;
+}
+.login-bg-main {
+  position: absolute;
+  inset: 0;
+  background: url('/login-bg.webp?v=20261126bh') center center / cover no-repeat;
+  z-index: 1;
+  animation: loginBgBreath 18s ease-in-out infinite alternate;
+}
+@media (max-aspect-ratio: 4/5) {
+  .login-bg-main {
+    background-size: cover;
+  }
+}
+.login-bg-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background:
+    radial-gradient(circle at 50% 45%, rgba(15, 10, 26, 0.16) 0%, rgba(10, 8, 18, 0.62) 100%),
+    linear-gradient(180deg, rgba(10, 8, 18, 0.25) 0%, rgba(10, 8, 18, 0.55) 100%);
+}
+@keyframes loginBgBreath {
+  0% { transform: scale(1); }
+  100% { transform: scale(1.04); }
+}
+@keyframes loginCardIn {
+  from { opacity: 0; transform: translateY(18px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.login-panel {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  max-width: 356px;
+  background: rgba(16, 13, 28, 0.56);
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  border: 1px solid rgba(255, 224, 240, 0.22);
+  border-radius: 28px;
+  padding: 36px 26px 30px;
+  text-align: center;
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.58),
+    0 0 42px rgba(244, 114, 182, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  animation: loginCardIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.login-panel::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 28px;
+  padding: 1px;
+  background: linear-gradient(135deg, rgba(244, 114, 182, 0.55), rgba(139, 92, 246, 0.35), rgba(56, 189, 248, 0.45));
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+.login-logo {
+  width: 68px;
+  height: 68px;
+  margin: 0 auto 14px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #f472b6 0%, #8b5cf6 55%, #38bdf8 100%);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    0 12px 30px rgba(244, 114, 182, 0.38),
+    0 0 24px rgba(139, 92, 246, 0.32),
+    inset 0 1px 1px rgba(255, 255, 255, 0.45);
+}
+.login-title {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  margin-bottom: 24px;
+  background: linear-gradient(120deg, #ffffff 0%, #fbcfe8 55%, #ddd6fe 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.login-panel form { display: flex; flex-direction: column; gap: 14px; }
+.login-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.login-input {
+  width: 100%;
+  height: 48px;
+  padding: 0 44px 0 16px;
+  border-radius: 14px;
+  background: rgba(12, 10, 22, 0.55);
+  border: 1px solid rgba(255, 224, 240, 0.2);
+  color: #fff;
+  font-size: 15px;
+  transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+}
+.login-input::placeholder { color: rgba(255, 235, 245, 0.55); }
+.login-input:focus {
+  outline: none;
+  background: rgba(12, 10, 22, 0.72);
+  border-color: rgba(244, 114, 182, 0.75);
+  box-shadow: 0 0 0 3px rgba(244, 114, 182, 0.22);
+}
+.login-eye-btn {
+  position: absolute;
+  right: 8px;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: rgba(255, 235, 245, 0.68);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+.login-eye-btn:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+.login-submit {
+  height: 48px;
+  border-radius: 14px;
+  border: none;
+  background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 58%, #3b82f6 100%);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgba(236, 72, 153, 0.35), 0 0 20px rgba(139, 92, 246, 0.25);
+  transition: transform 0.16s, box-shadow 0.2s, filter 0.2s;
+}
+.login-submit:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+  box-shadow: 0 14px 34px rgba(236, 72, 153, 0.45), 0 0 26px rgba(139, 92, 246, 0.35);
+}
+.login-submit:active { transform: translateY(0) scale(0.99); }
+
+/* ================= Main App Random Wallpaper & Glassmorphism ================= */
+.app-wallpaper {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background-position: center center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  opacity: 0;
+  transition: opacity 0.65s ease;
+  pointer-events: none;
+}
+.app-wallpaper.loaded {
+  opacity: 1;
+}
+.app-wallpaper.wp-ambient-fit {
+  background-size: contain !important;
+  background-position: center center !important;
+}
+.app-wallpaper.wp-ambient-fit::before {
+  content: "";
+  position: absolute;
+  inset: -40px;
+  background-image: var(--wp-url);
+  background-position: center center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  filter: blur(44px) saturate(1.35) brightness(0.42);
+  transform: scale(1.1);
+  z-index: -1;
+}
+.app-wallpaper::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    radial-gradient(circle at 50% 25%, rgba(9, 9, 11, 0.2) 0%, rgba(9, 9, 11, 0.56) 100%),
+    linear-gradient(180deg, rgba(9, 9, 11, 0.24) 0%, rgba(9, 9, 11, 0.48) 100%);
+}
+body.has-wallpaper .sidebar {
+  background: rgba(13, 17, 28, 0.46);
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
+}
+body.has-wallpaper .mobile-header,
+body.has-wallpaper .mobile-tabbar {
+  background: rgba(13, 17, 28, 0.54);
+  backdrop-filter: blur(24px) saturate(165%);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+body.has-wallpaper .surface-card,
+body.has-wallpaper .metric-card,
+body.has-wallpaper .stat-card,
+body.has-wallpaper .launch-tile,
+body.has-wallpaper .svc-row,
+body.has-wallpaper .file-card,
+body.has-wallpaper .dialog-card {
+  background: rgba(16, 20, 34, 0.46);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.11);
+}
+body.has-wallpaper .launch-tile:hover,
+body.has-wallpaper .file-card:hover {
+  background: rgba(24, 30, 50, 0.62);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+body.has-wallpaper .mini-disk,
+body.has-wallpaper .search-box,
+body.has-wallpaper .segmented-tabs,
+body.has-wallpaper .select-pill,
+body.has-wallpaper .clock-badge {
+  background: rgba(14, 18, 30, 0.48);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  border-color: rgba(255, 255, 255, 0.13);
+}
+body.has-wallpaper .brand-mark {
+  background: linear-gradient(135deg, #f472b6, #8b5cf6, #38bdf8);
+}
+
+.metric-clock {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 5px;
+}
+.clock-card-time {
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.5px;
+  background: linear-gradient(120deg, #ffffff 0%, #bae6fd 55%, #ddd6fe 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.note-media {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.note-thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  object-fit: cover;
+  cursor: pointer;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.note-file-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  flex-shrink: 0;
+}
+.note-file-meta { min-width: 0; flex: 1; }
+.note-file-name {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.note-file-sub { font-size: 11px; color: var(--text-2); margin-top: 2px; }
+.note-ttl {
+  display: inline-block;
+  font-size: 10.5px;
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.16);
+  padding: 1px 6px;
+  border-radius: 999px;
+  margin-left: 4px;
+  vertical-align: middle;
+}

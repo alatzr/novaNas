@@ -1,0 +1,101 @@
+/* Home AdGuard & Side-Router Status Strip (Obsidian Smoked Glass + Champagne) */
+.home-netguard-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px 15px;
+  border-radius: 16px;
+  background: rgba(18, 20, 27, 0.72);
+  border: 1px solid rgba(212, 180, 131, 0.22);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+.home-netguard-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+.home-netguard-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, rgba(212, 180, 131, 0.24), rgba(212, 180, 131, 0.08));
+  border: 1px solid rgba(212, 180, 131, 0.32);
+  color: #d4b483;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.home-netguard-info {
+  min-width: 0;
+  flex: 1;
+}
+.home-netguard-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.home-netguard-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #f4f1ea;
+}
+.home-netguard-pill {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  letter-spacing: 0.01em;
+}
+.home-netguard-pill.ok {
+  background: rgba(52, 211, 153, 0.16);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.28);
+}
+.home-netguard-pill.paused {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fcd34d;
+  border: 1px solid rgba(251, 191, 36, 0.3);
+}
+.home-netguard-pill.off {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fda4af;
+  border: 1px solid rgba(244, 63, 94, 0.28);
+}
+.home-netguard-pill.gw {
+  background: rgba(212, 180, 131, 0.16);
+  color: #e6cda5;
+  border: 1px solid rgba(212, 180, 131, 0.3);
+}
+.home-netguard-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: rgba(244, 241, 234, 0.65);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home-netguard-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+@media (max-width: 680px) {
+  .home-netguard-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 11px 13px;
+  }
+  .home-netguard-acts {
+    justify-content: flex-end;
+  }
+}

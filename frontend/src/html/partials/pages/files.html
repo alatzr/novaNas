@@ -1,0 +1,97 @@
+        <!-- 2. 文件管理 -->
+        <section id="page-files" class="page">
+          <div class="surface-card" id="files-panel">
+            <!-- 顶部工具栏 -->
+            <div class="fm-header">
+              <div class="fm-path-row">
+                <button id="btn-parent-dir" class="icon-btn" title="返回上一级">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+                </button>
+                <div class="breadcrumbs" id="file-breadcrumbs"></div>
+              </div>
+
+              <div class="fm-tools">
+                <div class="search-box">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                  <input id="file-search" type="search" placeholder="筛选或回车全盘搜..." />
+                </div>
+                <button id="btn-global-search" class="btn btn-xs btn-soft" title="全盘递归搜索整个 NAS">全盘搜</button>
+
+                <div id="file-zoom-wrap" class="zoom-pill hidden" title="调节缩略图大小">
+                  <button type="button" class="zoom-step" data-zoom-target="file" data-zoom-delta="-24">−</button>
+                  <input id="file-zoom-range" class="zoom-slider" type="range" min="72" max="280" step="4" value="148" />
+                  <button type="button" class="zoom-step" data-zoom-target="file" data-zoom-delta="24">+</button>
+                </div>
+
+                <button id="btn-view-mode" class="icon-btn" title="切换列表/网格视图"></button>
+                <button id="btn-mkdir" class="icon-btn" title="新建文件夹">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/><path d="M12 11v5M9.5 13.5h5"/></svg>
+                </button>
+                <button id="btn-refresh-files" class="icon-btn" title="刷新">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+                </button>
+                <label class="btn btn-primary btn-upload-trigger">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                  <span>上传</span>
+                  <input id="file-upload-input" type="file" multiple hidden />
+                </label>
+              </div>
+            </div>
+
+            <!-- 快捷目录胶囊 -->
+            <div class="pill-strip">
+              <button class="dir-pill" data-dir="/">全部</button>
+              <button id="dir-pill-sd" class="dir-pill hidden" data-dir="/SDCard">💾 SD卡</button>
+              <button class="dir-pill" data-dir="/Movies">电影</button>
+              <button class="dir-pill" data-dir="/Downloads">下载</button>
+              <button class="dir-pill" data-dir="/Photos">相册</button>
+              <button class="dir-pill" data-dir="/Files">文档</button>
+            </div>
+
+            <!-- 批量操作浮动条 -->
+            <div id="selection-bar" class="floating-bar hidden">
+              <span id="selection-count" class="bar-label">已选 0 项</span>
+              <div class="bar-actions">
+                <button id="act-copy" class="btn btn-xs btn-soft">复制</button>
+                <button id="act-cut" class="btn btn-xs btn-soft">剪切</button>
+                <button id="act-move-to" class="btn btn-xs btn-soft">移动到</button>
+                <button id="act-zip-dl" class="btn btn-xs btn-soft">打包下载</button>
+                <button id="act-archive" class="btn btn-xs btn-soft">压缩</button>
+                <button id="act-rename" class="btn btn-xs btn-soft">改名</button>
+                <button id="act-delete" class="btn btn-xs btn-danger">删除</button>
+                <button id="act-clear-sel" class="btn btn-xs btn-ghost">取消</button>
+              </div>
+            </div>
+
+            <!-- 剪贴板条 -->
+            <div id="clipboard-bar" class="floating-bar clip-bar hidden">
+              <span id="clipboard-info" class="bar-label">剪贴板</span>
+              <div class="bar-actions">
+                <button id="act-paste" class="btn btn-xs btn-primary">粘贴到此处</button>
+                <button id="act-clear-clip" class="btn btn-xs btn-ghost">清空</button>
+              </div>
+            </div>
+
+            <!-- 拖拽上传提示（仅桌面显式或拖拽激活） -->
+            <div id="dropzone" class="drop-banner">
+              拖拽文件到此处上传 · 支持 Ctrl/Shift 多选、右键菜单与 Ctrl+C/X/V
+            </div>
+
+            <div id="upload-queue" class="upload-queue hidden"></div>
+
+            <!-- 列表视图 -->
+            <div id="file-table-wrap" class="file-list-wrap">
+              <div class="list-head-row">
+                <div class="lh-check"><input id="check-all-files" type="checkbox" title="全选" /></div>
+                <button class="lh-name sortable" data-sort="name">名称 <span class="sort-ind"></span></button>
+                <button class="lh-size sortable" data-sort="size">大小 <span class="sort-ind"></span></button>
+                <button class="lh-time sortable" data-sort="mtime">修改时间 <span class="sort-ind"></span></button>
+                <div class="lh-ops"></div>
+              </div>
+              <div id="file-list-body" class="file-rows"></div>
+            </div>
+
+            <!-- 网格视图 -->
+            <div id="file-grid-wrap" class="file-grid hidden"></div>
+          </div>
+        </section>

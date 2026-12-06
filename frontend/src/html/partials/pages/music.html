@@ -1,0 +1,138 @@
+        <!-- 3.91 私人音乐站 -->
+        <section id="page-music" class="page">
+          <div class="ym-shell">
+            <!-- 动态专辑封面流光背景 -->
+            <div id="ym-ambient-bg" class="ym-ambient-bg"></div>
+
+            <!-- 顶部极简毛玻璃导航栏：仅保留搜索框 + 账号 -->
+            <header class="ym-topbar">
+              <div class="ym-search">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                <input id="music-search" type="search" placeholder="搜索网易云全网歌曲（回车）或筛选本地..." />
+              </div>
+
+              <div class="ym-top-actions">
+                <input id="music-upload-input" type="file" accept="audio/*,.lrc,.flac,.mp3,.m4a,.wav,.ogg" multiple class="hidden" />
+                <div id="ncm-account-box" class="ym-account"></div>
+              </div>
+            </header>
+
+            <!-- 扫码登录浮层卡片 -->
+            <div id="ncm-qr-box" class="ym-qr-card hidden">
+              <img id="ncm-qr-img" src="" alt="网易云扫码登录" class="ym-qr-img" />
+              <div class="ym-qr-info">
+                <div class="ym-qr-title">打开手机「网易云音乐 App」扫码登录</div>
+                <div id="ncm-qr-status" class="ym-qr-sub">等待扫码...</div>
+                <div class="btn-group" style="margin-top:12px;">
+                  <button id="btn-ncm-qr-refresh" class="ym-pill-btn">刷新二维码</button>
+                  <button id="btn-ncm-qr-cancel" class="ym-pill-btn ym-pill-ghost">关闭</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 主体双栏：左沉浸播放台 + 右歌单/曲目库 -->
+            <div class="ym-body">
+              <!-- 左侧：Apple Music / YesPlayMusic 风格沉浸播放台（手机端自动变为全屏上滑播放页） -->
+              <aside class="ym-stage" id="ym-stage">
+                <div class="ym-mobile-sheet-bar">
+                  <button id="ym-mobile-close" class="ym-mobile-close" title="收起播放页" aria-label="收起播放页">
+                    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                  <div class="ym-sheet-grabber"></div>
+                  <button id="ym-mobile-lrc-toggle" class="ym-mobile-close" title="切换全屏歌词" style="font-size:13px;font-weight:700;">词</button>
+                </div>
+                <div class="ym-cover-wrap" id="ym-cover-wrap">
+                  <img id="music-now-cover" class="ym-cover hidden" alt="" />
+                  <div id="ym-cover-placeholder" class="ym-cover-placeholder">
+                    <svg viewBox="0 0 24 24" width="54" height="54" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3v3M12 18v3" opacity=".4"/></svg>
+                  </div>
+                </div>
+
+                <div class="ym-meta">
+                  <div id="music-now-title" class="ym-title">未在播放</div>
+                  <div id="music-now-artist" class="ym-artist">选择一首歌曲开始聆听</div>
+                </div>
+
+                <!-- 进度条与时间 -->
+                <div class="ym-progress-wrap">
+                  <input id="ym-seek" class="ym-seek" type="range" min="0" max="1000" value="0" />
+                  <div class="ym-time-row">
+                    <span id="ym-cur-time">00:00</span>
+                    <span id="ym-dur-time">00:00</span>
+                  </div>
+                </div>
+
+                <!-- 播放控制 -->
+                <div class="ym-controls">
+                  <button id="ym-btn-mode" class="ym-ctrl-btn" title="列表循环 / 随机播放">
+                    <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                  </button>
+                  <button id="ym-btn-prev" class="ym-ctrl-btn" title="上一首">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+                  </button>
+                  <button id="ym-btn-play" class="ym-play-btn" title="播放 / 暂停">
+                    <svg id="ym-play-icon" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><polygon points="7,4 20,12 7,20"/></svg>
+                  </button>
+                  <button id="ym-btn-next" class="ym-ctrl-btn" title="下一首">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                  </button>
+                  <button id="ym-btn-like" class="ym-ctrl-btn ym-like-btn" title="红心收藏到「我喜欢的音乐」">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+                  </button>
+                </div>
+
+                <!-- 音量控制 -->
+                <div class="ym-vol-row">
+                  <button id="ym-btn-mute" class="ym-vol-btn" title="静音 / 恢复音量">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                  </button>
+                  <input id="ym-volume" class="ym-seek ym-vol-slider" type="range" min="0" max="100" value="80" title="调节音量" />
+                  <span id="ym-vol-pct" class="ym-vol-pct">80%</span>
+                </div>
+
+                <!-- Apple Music 风格渐变同步歌词 -->
+                <div id="music-lrc-box" class="ym-lyrics">
+                  <div class="ym-lrc-empty">点击任意歌曲，支持本地 .lrc 与网易云同步歌词</div>
+                </div>
+              </aside>
+
+              <!-- 右侧：横向封面歌单墙（含本地音乐默认歌单）+ 曲目列表 -->
+              <main class="ym-library">
+                <div id="ym-shelf-wrap" class="ym-shelf-wrap">
+                  <div id="ym-playlist-shelf" class="ym-shelf"></div>
+                </div>
+
+                <div class="ym-list-head">
+                  <span id="ym-list-title" class="ym-list-title">本地音乐</span>
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <button id="btn-music-upload" class="ym-pill-btn" style="height:26px;padding:0 10px;font-size:11.5px;">＋ 上传</button>
+                    <span id="ym-list-count" class="ym-list-count">0 首</span>
+                  </div>
+                </div>
+
+                <div id="music-list" class="ym-track-list"></div>
+              </main>
+            </div>
+          </div>
+
+          <!-- 仅手机端显示的 Apple Music 风格底部毛玻璃播放胶囊（含顺序/随机/单曲循环切换） -->
+          <div id="ym-mobile-dock" class="ym-mobile-dock hidden">
+            <img id="ym-dock-cover" class="ym-dock-cover hidden" alt="" />
+            <div id="ym-dock-ph" class="ym-dock-cover ym-dock-ph">🎵</div>
+            <div class="ym-dock-info">
+              <div id="ym-dock-title" class="ym-dock-title">未在播放</div>
+              <div id="ym-dock-sub" class="ym-dock-sub">点击展开全屏播放与歌词</div>
+            </div>
+            <div class="ym-dock-actions">
+              <button id="ym-dock-mode" class="ym-dock-btn" title="顺序播放 / 随机播放 / 单曲循环" aria-label="播放模式">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+              </button>
+              <button id="ym-dock-play" class="ym-dock-btn" aria-label="播放/暂停">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><polygon points="7,4 20,12 7,20"/></svg>
+              </button>
+              <button id="ym-dock-next" class="ym-dock-btn" aria-label="下一首">
+                <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+              </button>
+            </div>
+          </div>
+        </section>

@@ -1,0 +1,201 @@
+        <!-- 3.7b 账单统计系统 v2 (旗舰账本 + 今日汇总 + 日历热力 + 默认折叠明细) -->
+        <section id="page-bills" class="page">
+          <div class="surface-card bills-shell">
+            <!-- 顶栏 -->
+            <div class="card-title-row bills-head-row">
+              <div class="bills-title-block">
+                <div class="bills-title-line">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#d4b483" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M2 10h20M6 15h4"/></svg>
+                  <h2 class="section-title" style="margin:0;">账单统计与智能账本</h2>
+                </div>
+                <p class="muted-text" style="font-size:12px;margin:3px 0 0;">今日消费实时汇总 · 日历热力与趋势图表 · AI 拆笔归类与预算提醒</p>
+              </div>
+              <div class="btn-group bills-head-acts">
+                <select id="bills-month-select" class="select-pill"></select>
+                <button type="button" id="btn-bills-insight" class="btn btn-xs btn-soft">AI 消费分析</button>
+                <button type="button" id="btn-bills-export" class="btn btn-xs btn-soft">导出 CSV</button>
+              </div>
+            </div>
+
+            <!-- AI 消费分析结果区 -->
+            <div id="bills-insight-box" class="bills-insight-box hidden"></div>
+
+            <!-- 5 联核心 KPI 指标区（含今日支出、本周支出、本月支出、结余、预算日均可花） -->
+            <div class="bills-kpi-grid">
+              <div id="bills-today-card" class="bills-kpi-card bills-kpi-today" title="点击查看今日明细">
+                <div class="bills-kpi-top">
+                  <span class="bills-kpi-lbl">今日支出</span>
+                  <span id="bills-today-cnt" class="bills-mini-pill">0 笔</span>
+                </div>
+                <div id="bills-kpi-today" class="bills-kpi-val lt-gold">¥0.00</div>
+                <div id="bills-kpi-today-sub" class="bills-kpi-sub">昨日 ¥0.00</div>
+              </div>
+
+              <div class="bills-kpi-card">
+                <div class="bills-kpi-top">
+                  <span class="bills-kpi-lbl">本周支出</span>
+                  <span id="bills-week-cnt" class="bills-mini-pill">0 笔</span>
+                </div>
+                <div id="bills-kpi-week" class="bills-kpi-val">¥0.00</div>
+                <div id="bills-kpi-week-sub" class="bills-kpi-sub">周一至今</div>
+              </div>
+
+              <div class="bills-kpi-card">
+                <div class="bills-kpi-top">
+                  <span class="bills-kpi-lbl">本月支出</span>
+                  <span id="bills-prev-delta" class="bills-mini-pill hidden"></span>
+                </div>
+                <div id="bills-kpi-expense" class="bills-kpi-val lt-red">¥0.00</div>
+                <div id="bills-kpi-exp-sub" class="bills-kpi-sub">日均 ¥0.00</div>
+              </div>
+
+              <div class="bills-kpi-card">
+                <div class="bills-kpi-top">
+                  <span class="bills-kpi-lbl">本月结余</span>
+                  <span class="bills-kpi-sub-inline">收 <b id="bills-kpi-income" class="lt-green">¥0.00</b></span>
+                </div>
+                <div id="bills-kpi-net" class="bills-kpi-val">¥0.00</div>
+                <div id="bills-kpi-net-sub" class="bills-kpi-sub">收支净额</div>
+              </div>
+
+              <div class="bills-kpi-card bills-kpi-budget-card">
+                <div class="bills-kpi-top">
+                  <span class="bills-kpi-lbl">月度预算</span>
+                  <button type="button" id="btn-bills-budget" class="btn btn-xs btn-ghost" style="padding:1px 7px;font-size:11px;">修改</button>
+                </div>
+                <div id="bills-kpi-budget" class="bills-kpi-val" style="font-size:16.5px;">¥3000 (0%)</div>
+                <div class="lt-bar-track" style="margin:6px 0 4px;"><div id="bills-budget-bar" class="lt-bar-fill" style="width:0%"></div></div>
+                <div id="bills-kpi-allow" class="bills-kpi-sub">剩余 ¥3000 · 日均可花 ¥100</div>
+              </div>
+            </div>
+
+            <!-- 极速记账双引擎（AI 记账 + 一秒快捷模板 & 手动记账） -->
+            <div class="bills-entry-grid">
+              <div class="lt-subcard bills-ai-card">
+                <div class="bills-card-head">
+                  <h3 class="lt-subcard-title" style="margin:0;">AI 一句话记账</h3>
+                  <span class="muted-text" style="font-size:11.5px;">支持粘贴多条流水自动分类</span>
+                </div>
+                <textarea id="bills-ai-input" class="field-input bills-ai-ta" rows="2" placeholder="例：午饭外卖 28，买烟两包 24，剪映会员续费 12，电动车充电 4..."></textarea>
+                <div class="bills-ai-foot">
+                  <span class="muted-text" style="font-size:11.5px;">在「AI 助手」对话里直接说消费也会同步入账</span>
+                  <button type="button" id="btn-bills-ai-submit" class="btn btn-sm btn-primary">AI 整理入账</button>
+                </div>
+                <div id="bills-ai-reply" class="lt-ai-reply hidden"></div>
+              </div>
+
+              <div class="lt-subcard">
+                <div class="bills-card-head">
+                  <h3 class="lt-subcard-title" style="margin:0;">快捷记一笔</h3>
+                  <span class="muted-text" style="font-size:11.5px;">点模板快速填入</span>
+                </div>
+                <div id="bills-quick-tpls" class="bills-quick-tpls">
+                  <button type="button" class="img-chip" data-btpl="expense|餐饮|6|早餐">早餐 ¥6</button>
+                  <button type="button" class="img-chip" data-btpl="expense|餐饮|30|买菜">买菜 ¥30</button>
+                  <button type="button" class="img-chip" data-btpl="expense|零食饮品|15|奶茶咖啡">饮品 ¥15</button>
+                  <button type="button" class="img-chip" data-btpl="expense|烟酒茶|12|买烟">买烟 ¥12</button>
+                  <button type="button" class="img-chip" data-btpl="expense|交通|4|电动车充电">充电 ¥4</button>
+                  <button type="button" class="img-chip" data-btpl="expense|餐饮|28|外卖">外卖 ¥28</button>
+                </div>
+                <form id="bills-manual-form" class="lt-manual-form" style="margin-top:9px;">
+                  <div class="lt-form-row">
+                    <select id="bill-type" class="select-pill">
+                      <option value="expense">支出</option>
+                      <option value="income">收入</option>
+                    </select>
+                    <input id="bill-amount" class="field-input" type="number" step="0.01" min="0.01" placeholder="金额 (元)" required />
+                  </div>
+                  <div class="lt-form-row">
+                    <select id="bill-category" class="select-pill">
+                      <optgroup label="日常支出">
+                        <option value="餐饮">餐饮</option>
+                        <option value="零食饮品">零食饮品</option>
+                        <option value="烟酒茶">烟酒茶</option>
+                        <option value="交通">交通</option>
+                        <option value="居住">居住</option>
+                        <option value="会员订阅">会员订阅</option>
+                        <option value="数码云服务">数码云服务</option>
+                        <option value="礼品鲜花">礼品鲜花</option>
+                        <option value="购物">购物</option>
+                        <option value="娱乐">娱乐</option>
+                        <option value="运动健身">运动健身</option>
+                        <option value="医疗">医疗</option>
+                        <option value="社交">社交</option>
+                        <option value="其他">其他</option>
+                      </optgroup>
+                      <optgroup label="收入分类">
+                        <option value="工资">工资</option>
+                        <option value="兼职">兼职</option>
+                        <option value="理财">理财</option>
+                        <option value="退款">退款</option>
+                      </optgroup>
+                    </select>
+                    <input id="bill-date" class="field-input" type="date" />
+                  </div>
+                  <div class="lt-form-row">
+                    <input id="bill-note" class="field-input" type="text" placeholder="备注（如：排骨和肉、瑞幸咖啡）" />
+                    <button type="submit" class="btn btn-sm btn-primary">记账</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            <!-- 可视化分析双栏：左 Donut 分类占比 + 右 趋势/消费日历/大额Top5 -->
+            <div class="bills-viz-grid">
+              <div class="lt-subcard">
+                <div class="bills-card-head">
+                  <h3 class="lt-subcard-title" style="margin:0;">支出分类占比</h3>
+                  <span class="muted-text" style="font-size:11.5px;">点击分类可筛选明细</span>
+                </div>
+                <div class="bills-donut-layout">
+                  <div id="bills-donut-wrap" class="bills-donut-wrap"></div>
+                  <div id="bills-cat-chart" class="lt-cat-list" style="flex:1;min-width:0;"></div>
+                </div>
+              </div>
+
+              <div class="lt-subcard">
+                <div class="bills-card-head" style="margin-bottom:10px;">
+                  <div id="bills-viz-tabs" class="img-seg">
+                    <button type="button" class="img-seg-btn active" data-bviz="trend">每日趋势</button>
+                    <button type="button" class="img-seg-btn" data-bviz="calendar">消费日历</button>
+                    <button type="button" class="img-seg-btn" data-bviz="top">大额排行</button>
+                  </div>
+                  <span id="bills-viz-hint" class="muted-text" style="font-size:11.5px;">点击柱子/日期查当天明细</span>
+                </div>
+                <div id="bills-viz-trend" class="bills-viz-pane active"></div>
+                <div id="bills-viz-calendar" class="bills-viz-pane"></div>
+                <div id="bills-viz-top" class="bills-viz-pane"></div>
+              </div>
+            </div>
+
+            <!-- 账单明细：默认折叠（含按天分组、搜索与多维筛选） -->
+            <details id="bills-ledger-details" class="bills-ledger-details">
+              <summary class="bills-ledger-summary">
+                <div class="bills-ledger-sum-l">
+                  <svg class="bills-ledger-chev" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="9 6 15 12 9 18"/></svg>
+                  <span class="bills-ledger-title">账单明细</span>
+                  <span id="bills-count-badge" class="note-ttl">0 笔</span>
+                  <span id="bills-ledger-today-pill" class="bills-mini-pill">今日 ¥0.00</span>
+                </div>
+                <span class="bills-ledger-tip">点击展开 / 收起按日明细</span>
+              </summary>
+
+              <div class="bills-ledger-body">
+                <div class="bills-filter-bar">
+                  <input id="bills-search" type="text" class="input-field bills-search-inp" placeholder="搜索备注或关键词..." />
+                  <select id="bills-filter-cat" class="input-field bills-flt-sel">
+                    <option value="">全部分类</option>
+                  </select>
+                  <select id="bills-filter-type" class="input-field bills-flt-sel">
+                    <option value="">收支全部</option>
+                    <option value="expense">仅看支出</option>
+                    <option value="income">仅看收入</option>
+                  </select>
+                  <button type="button" id="bills-filter-clear" class="btn btn-xs btn-soft hidden">清除筛选</button>
+                </div>
+                <div id="bills-filter-active-bar" class="bills-filter-active-bar hidden"></div>
+                <div id="bills-list" class="bills-day-groups"></div>
+              </div>
+            </details>
+          </div>
+        </section>

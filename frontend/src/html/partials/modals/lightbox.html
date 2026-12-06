@@ -1,0 +1,52 @@
+  <!-- 沉浸式媒体预览灯箱 -->
+  <div id="player-modal" class="lightbox hidden">
+    <div class="lightbox-top">
+      <button id="modal-close" class="icon-btn light-btn" title="关闭 (Esc)">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+      <div id="modal-title" class="lightbox-title">预览</div>
+      <div class="lightbox-actions">
+        <button id="modal-sub-btn" class="btn btn-xs btn-soft hidden" style="margin-right:2px;" title="外挂字幕设置与切换">💬 字幕</button>
+        <button id="modal-video-mode" class="btn btn-xs btn-soft hidden" style="margin-right:4px;" title="切换播放模式（原画 / 实时转封装 / 兼容转码）">⚡ 转封装</button>
+        <button id="modal-copy-link" class="icon-btn light-btn" title="复制播放直链">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        </button>
+        <a id="modal-download" class="icon-btn light-btn" href="#" download title="下载原文件">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        </a>
+      </div>
+    </div>
+    <div id="modal-sub-panel" class="sub-panel hidden" role="dialog" aria-label="外挂字幕控制">
+      <div class="sub-panel-head">
+        <span class="sub-panel-title">外挂字幕</span>
+        <button type="button" id="modal-sub-upload-btn" class="btn btn-xs btn-soft">📂 本地加载</button>
+        <input id="modal-sub-file" type="file" accept=".srt,.vtt,.ass,.ssa" class="hidden" />
+      </div>
+      <div id="modal-sub-list" class="sub-track-list"></div>
+      <div class="sub-ctrl-row">
+        <span class="sub-ctrl-label">字号</span>
+        <div id="modal-sub-sizes" class="sub-seg">
+          <button type="button" data-sub-size="sm">小</button>
+          <button type="button" data-sub-size="md">中</button>
+          <button type="button" data-sub-size="lg">大</button>
+          <button type="button" data-sub-size="xl">特大</button>
+        </div>
+      </div>
+      <div class="sub-ctrl-row">
+        <span class="sub-ctrl-label">时间偏移</span>
+        <div class="sub-offset-ctrl">
+          <button type="button" id="modal-sub-offset-minus" class="btn btn-xs btn-soft">-0.5s</button>
+          <button type="button" id="modal-sub-offset-reset" class="sub-offset-val" title="点击归零">0.0s</button>
+          <button type="button" id="modal-sub-offset-plus" class="btn btn-xs btn-soft">+0.5s</button>
+        </div>
+      </div>
+    </div>
+    <button id="modal-prev" class="lightbox-arrow left hidden" title="上一个 (图片: ← / 视频: Shift+←)">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <div id="modal-body" class="lightbox-stage"></div>
+    <div id="modal-video-osd" class="video-osd hidden" aria-live="polite"></div>
+    <button id="modal-next" class="lightbox-arrow right hidden" title="下一个 (图片: → / 视频: Shift+→)">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+    </button>
+  </div>

@@ -1,0 +1,28 @@
+        <!-- 3. 相册与影音 -->
+        <section id="page-media" class="page">
+          <div class="surface-card">
+            <div class="fm-header">
+              <div class="segmented-tabs">
+                <button class="seg-btn active" data-media-tab="all-video">全部视频</button>
+                <button class="seg-btn" data-media-tab="Movies">电影</button>
+                <button class="seg-btn" data-media-tab="Downloads">下载</button>
+                <button class="seg-btn" data-media-tab="photos">相册</button>
+              </div>
+              <div class="fm-tools">
+                <div class="zoom-pill" title="调节缩略图大小">
+                  <button type="button" class="zoom-step" data-zoom-target="media" data-zoom-delta="-24">−</button>
+                  <input id="media-zoom-range" class="zoom-slider" type="range" min="72" max="300" step="4" value="180" />
+                  <button type="button" class="zoom-step" data-zoom-target="media" data-zoom-delta="24">+</button>
+                </div>
+                <div class="search-box">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                  <input id="media-search" type="search" placeholder="搜索片名或照片..." />
+                </div>
+                <button id="btn-refresh-media" class="icon-btn" title="重新扫描">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+                </button>
+              </div>
+            </div>
+            <div id="media-grid" class="media-grid"></div>
+          </div>
+        </section>

@@ -1,0 +1,566 @@
+/* =====================================================================
+   NovaNAS Platform Upgrades — Obsidian Smoked Glass + Warm Champagne
+   Covers: Topbar triggers, Command Palette (#cmdk-modal),
+           System Health Diagnostics (#diag-modal), SSE live badge,
+           and Resumable Chunked Upload progress UI.
+   ===================================================================== */
+
+/* Topbar compact triggers (mobile header + desktop overview header) */
+.topbar-action-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(20, 20, 24, 0.66);
+  color: rgba(244, 244, 245, 0.9);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+  white-space: nowrap;
+}
+.topbar-action-pill:hover {
+  background: rgba(32, 32, 38, 0.84);
+  border-color: rgba(212, 180, 131, 0.45);
+  color: #f7e6c4;
+}
+.topbar-action-pill:active {
+  transform: scale(0.97);
+}
+.topbar-action-pill svg {
+  flex-shrink: 0;
+  color: #d4b483;
+}
+.topbar-action-pill kbd {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(212, 180, 131, 0.14);
+  border: 1px solid rgba(212, 180, 131, 0.28);
+  color: #e6cfa4;
+}
+.topbar-diag-btn {
+  padding: 0 9px;
+}
+.topbar-diag-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
+  flex-shrink: 0;
+}
+.topbar-diag-dot.warn {
+  background: #d4b483;
+  box-shadow: 0 0 8px rgba(212, 180, 131, 0.65);
+}
+.topbar-diag-dot.err {
+  background: #f87171;
+  box-shadow: 0 0 8px rgba(248, 113, 113, 0.7);
+}
+
+/* Desktop overview head-meta enhancements */
+.head-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.home-sse-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: rgba(244, 244, 245, 0.78);
+  background: rgba(16, 16, 19, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  user-select: none;
+}
+.home-sse-badge .sse-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.35);
+  transition: background 0.25s, box-shadow 0.25s;
+}
+.home-sse-badge.live .sse-dot {
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.75);
+}
+.home-sse-badge.fallback .sse-dot {
+  background: #d4b483;
+}
+
+/* =====================================================================
+   Command Palette Pro (#cmdk-modal)
+   ===================================================================== */
+#cmdk-modal {
+  align-items: flex-start;
+  padding-top: min(12vh, 96px);
+}
+.cmdk-pro-box {
+  width: min(94vw, 620px);
+  border-radius: 20px;
+  overflow: hidden;
+  background: rgba(14, 14, 18, 0.92) !important;
+  backdrop-filter: blur(36px) saturate(1.45);
+  -webkit-backdrop-filter: blur(36px) saturate(1.45);
+  border: 1px solid rgba(212, 180, 131, 0.26) !important;
+  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+}
+.cmdk-pro-box .cmdk-input-row {
+  padding: 14px 16px;
+  gap: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.cmdk-search-ico {
+  color: #d4b483;
+  flex-shrink: 0;
+}
+.cmdk-pro-box .cmdk-input-row input {
+  font-size: 15px;
+  color: #f5f2eb;
+  caret-color: #d4b483;
+}
+.cmdk-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(212, 180, 131, 0.22);
+  border-top-color: #d4b483;
+  animation: cmdkSpin 0.65s linear infinite;
+  flex-shrink: 0;
+}
+@keyframes cmdkSpin {
+  to { transform: rotate(360deg); }
+}
+.cmdk-clear-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(244, 244, 245, 0.7);
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.cmdk-clear-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+.cmdk-scopes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cmdk-scopes::-webkit-scrollbar { display: none; }
+.cmdk-scope-pill {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(244, 244, 245, 0.72);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+.cmdk-scope-pill:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #fff;
+}
+.cmdk-scope-pill.active {
+  background: rgba(212, 180, 131, 0.18);
+  border-color: rgba(212, 180, 131, 0.48);
+  color: #f3dfb8;
+  font-weight: 600;
+}
+.cmdk-pro-box .cmdk-list {
+  max-height: min(56vh, 430px);
+  padding: 8px;
+  gap: 3px;
+}
+.cmdk-group-hdr {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  color: rgba(212, 180, 131, 0.78);
+  padding: 8px 10px 4px;
+  text-transform: uppercase;
+}
+.cmdk-pro-box .cmdk-item {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  gap: 12px;
+}
+.cmdk-pro-box .cmdk-item:hover,
+.cmdk-pro-box .cmdk-item.active {
+  background: linear-gradient(135deg, rgba(212, 180, 131, 0.14), rgba(255, 255, 255, 0.07));
+  border-color: rgba(212, 180, 131, 0.34);
+  color: #faf7f0;
+}
+.cmdk-item-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.cmdk-item-ico {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+.cmdk-pro-box .cmdk-item.active .cmdk-item-ico {
+  background: rgba(212, 180, 131, 0.16);
+  border-color: rgba(212, 180, 131, 0.36);
+}
+.cmdk-item-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cmdk-item-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #f4f4f5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmdk-item-title mark {
+  background: rgba(212, 180, 131, 0.28);
+  color: #fdecc8;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+.cmdk-item-sub {
+  font-size: 11.5px;
+  color: rgba(244, 244, 245, 0.48);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmdk-item-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.cmdk-scope-tag {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(244, 244, 245, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.cmdk-scope-tag.scope-memos { color: #f0d9ab; border-color: rgba(212, 180, 131, 0.32); background: rgba(212, 180, 131, 0.12); }
+.cmdk-scope-tag.scope-files { color: #93c5fd; border-color: rgba(147, 197, 253, 0.25); background: rgba(59, 130, 246, 0.12); }
+.cmdk-scope-tag.scope-bills { color: #6ee7b7; border-color: rgba(110, 231, 183, 0.25); background: rgba(16, 185, 129, 0.12); }
+.cmdk-scope-tag.scope-notes { color: #fcd34d; border-color: rgba(252, 211, 77, 0.25); background: rgba(245, 158, 11, 0.12); }
+.cmdk-enter-hint {
+  font-size: 11px;
+  color: rgba(212, 180, 131, 0.85);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.cmdk-pro-box .cmdk-item.active .cmdk-enter-hint {
+  opacity: 1;
+}
+.cmdk-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(10, 10, 13, 0.55);
+  font-size: 11.5px;
+  color: rgba(244, 244, 245, 0.48);
+}
+.cmdk-hints {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.cmdk-hints kbd {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  padding: 1px 5px;
+  margin-right: 3px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(244, 244, 245, 0.78);
+}
+.cmdk-meta {
+  color: rgba(212, 180, 131, 0.82);
+  white-space: nowrap;
+}
+
+/* =====================================================================
+   System Health Diagnostics Modal (#diag-modal)
+   ===================================================================== */
+.diag-box {
+  width: min(94vw, 660px);
+  max-height: 86vh;
+  border-radius: 20px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: rgba(14, 14, 18, 0.94);
+  backdrop-filter: blur(36px) saturate(1.4);
+  -webkit-backdrop-filter: blur(36px) saturate(1.4);
+  border: 1px solid rgba(212, 180, 131, 0.28);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.74), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #f4f4f5;
+}
+.diag-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.diag-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.diag-title-row h3 {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 700;
+  color: #f5efe3;
+}
+.diag-summary {
+  margin-top: 5px;
+  font-size: 12.5px;
+  color: rgba(244, 244, 245, 0.58);
+}
+.diag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.diag-pill.ok {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.38);
+  color: #6ee7b7;
+}
+.diag-pill.warn {
+  background: rgba(212, 180, 131, 0.16);
+  border-color: rgba(212, 180, 131, 0.42);
+  color: #f3dfb8;
+}
+.diag-pill.err {
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(251, 113, 133, 0.42);
+  color: #fda4af;
+}
+.diag-pill.neutral {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(244, 244, 245, 0.78);
+}
+.diag-checks-grid {
+  padding: 16px 20px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.diag-loading {
+  grid-column: 1 / -1;
+  padding: 28px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: rgba(244, 244, 245, 0.56);
+}
+.diag-card {
+  padding: 13px 14px;
+  border-radius: 14px;
+  background: rgba(24, 24, 29, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.diag-card.is-ok { border-color: rgba(52, 211, 153, 0.24); }
+.diag-card.is-warn { border-color: rgba(212, 180, 131, 0.34); }
+.diag-card.is-err { border-color: rgba(251, 113, 133, 0.36); }
+.diag-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.diag-card-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f4f4f5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.diag-card-detail {
+  font-size: 12px;
+  color: rgba(244, 244, 245, 0.64);
+  line-height: 1.45;
+  word-break: break-word;
+}
+.diag-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 13px 20px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(10, 10, 13, 0.58);
+}
+.diag-foot-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.diag-link-btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+.diag-recheck-btn {
+  background: linear-gradient(135deg, #d4b483, #e7cfa1) !important;
+  color: #16161a !important;
+  border: none !important;
+  font-weight: 600;
+}
+
+/* =====================================================================
+   Resumable Chunked Upload Progress Banner (> 8MB)
+   ===================================================================== */
+.upload-item.upload-chunked {
+  background: linear-gradient(145deg, rgba(22, 22, 27, 0.88), rgba(14, 14, 18, 0.92));
+  border: 1px solid rgba(212, 180, 131, 0.3);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+  padding: 11px 13px;
+}
+.upload-item.upload-chunked .upload-row {
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 5px;
+}
+.upload-name-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+.upload-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #f4f4f5;
+  font-weight: 500;
+}
+.upload-chunk-badge {
+  font-size: 10.5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(212, 180, 131, 0.16);
+  border: 1px solid rgba(212, 180, 131, 0.36);
+  color: #f0d9ab;
+  flex-shrink: 0;
+}
+.upload-item.upload-chunked .up-pct {
+  color: #e9d2a6;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.upload-item.upload-chunked .upload-track {
+  height: 6px;
+  background: rgba(255, 255, 255, 0.09);
+}
+.upload-item.upload-chunked .upload-fill {
+  background: linear-gradient(90deg, #c7a26b, #f0d9ab);
+  transition: width 0.18s ease-out;
+}
+.upload-sub-meta {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: rgba(244, 244, 245, 0.56);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 768px) {
+  #cmdk-modal {
+    padding-top: calc(16px + env(safe-area-inset-top));
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .cmdk-pro-box {
+    width: 100%;
+    border-radius: 16px;
+  }
+  .cmdk-hints {
+    display: none;
+  }
+  .cmdk-footer {
+    justify-content: flex-end;
+  }
+  .diag-checks-grid {
+    grid-template-columns: 1fr;
+    padding: 12px 14px;
+  }
+  .diag-head,
+  .diag-foot {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .topbar-action-pill kbd {
+    display: none;
+  }
+  .topbar-action-pill {
+    height: 28px;
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+}

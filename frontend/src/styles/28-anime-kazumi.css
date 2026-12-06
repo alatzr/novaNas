@@ -1,0 +1,394 @@
+/* ===== Anime Center (Obsidian + Warm Champagne) ===== */
+.anime-hub, .anime-player-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.anime-hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.anime-sources-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.anime-src-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 11.5px;
+  color: #f3ede2;
+}
+.anime-src-del {
+  border: none;
+  background: transparent;
+  color: rgba(252, 165, 165, 0.85);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0 2px;
+}
+.anime-add-source-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.anime-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 12px;
+}
+.anime-card {
+  background: rgba(15, 17, 23, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 15px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.anime-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(212, 180, 131, 0.54);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.38);
+}
+.anime-poster {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  background: linear-gradient(145deg, rgba(28, 30, 38, 0.96), rgba(11, 13, 18, 0.98));
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+}
+.anime-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.anime-badge-tl {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(12, 14, 19, 0.84);
+  border: 1px solid rgba(212, 180, 131, 0.42);
+  color: #ebd4a8;
+  backdrop-filter: blur(8px);
+}
+.anime-badge-br {
+  position: absolute;
+  bottom: 7px;
+  right: 7px;
+  max-width: 85%;
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: rgba(10, 12, 17, 0.86);
+  color: #f6f3ec;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.anime-card-body {
+  padding: 9px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.anime-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f8f5ef;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.anime-card-meta {
+  font-size: 11px;
+  color: rgba(245, 242, 235, 0.56);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Anime Player View */
+.anime-player-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.anime-player-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8f5ef;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.anime-stage {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 70vh;
+  background: #040507;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(212, 180, 131, 0.22);
+}
+.anime-video {
+  width: 100%;
+  height: 100%;
+  background: #000;
+  display: block;
+}
+.anime-ctrl-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.anime-now-ep {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #ebd4a8;
+}
+.anime-ctrl-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.anime-lines-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.anime-eps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 7px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.anime-ep-btn {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(246, 243, 236, 0.85);
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: all 0.14s ease;
+}
+.anime-ep-btn:hover {
+  border-color: rgba(212, 180, 131, 0.45);
+  color: #fff;
+}
+.anime-ep-btn.active {
+  background: linear-gradient(135deg, #d4b483, #b58d52);
+  border-color: transparent;
+  color: #14110c;
+  font-weight: 700;
+}
+@media (max-width: 768px) {
+  .anime-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .anime-eps-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+}
+
+.media-hub-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  padding: 5px;
+  margin-bottom: 12px;
+  border-radius: 13px;
+  background: rgba(14, 16, 22, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.media-hub-tab {
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(245, 242, 235, 0.72);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.media-hub-tab:hover {
+  color: #fff;
+}
+.media-hub-tab.active {
+  background: linear-gradient(135deg, rgba(212, 180, 131, 0.24), rgba(181, 141, 82, 0.16));
+  border-color: rgba(212, 180, 131, 0.55);
+  color: #f3dfb8;
+}
+
+.favorite-section + .favorite-section { margin-top: 20px; }
+.favorite-section h3 { margin: 0 0 10px; font-size: 16px; color: #f3dfb8; }
+.favorite-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 8px; }
+.favorite-row { display: flex; align-items: center; gap: 8px; padding: 7px; border: 1px solid rgba(212,180,131,.18); border-radius: 10px; }
+.favorite-open { display: flex; align-items: center; flex: 1; min-width: 0; gap: 10px; padding: 0; color: inherit; background: transparent; border: 0; text-align: left; cursor: pointer; font: inherit; }
+.favorite-cover { width: 44px; height: 60px; flex: none; display: grid; place-items: center; border-radius: 6px; overflow: hidden; background: rgba(212,180,131,.1); }
+.favorite-cover img { width: 100%; height: 100%; object-fit: cover; }
+.favorite-open strong, .favorite-open small { display: block; overflow-wrap: anywhere; }
+.favorite-open small { margin-top: 4px; opacity: .7; }
+.source-favorite-star { position: absolute; top: 5px; left: 5px; width: 36px; height: 36px; border: 1px solid rgba(212,180,131,.45); border-radius: 50%; color: #f3dfb8; background: rgba(20,18,18,.85); cursor: pointer; font-size: 20px; }
+
+/* ===== Kazumi Upgrade: Danmaku Layer, Bangumi Detail, Rule Shop, Trace.moe ===== */
+.anime-stage {
+  position: relative;
+}
+#anime-video, #src-video, #drama-video, #iptv-video {
+  touch-action: pan-y pinch-zoom;
+  -webkit-touch-callout: none;
+}
+.video-gesture-hint {
+  position: absolute;
+  z-index: 9;
+  left: 50%;
+  top: 18%;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 12px;
+  background: rgba(18, 16, 18, .85);
+  color: #f3dfb8;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.video-gesture-hint:empty { display: none; }
+.anime-dm-layer {
+  position: absolute;
+  inset: 0 0 42px 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 8;
+}
+.anime-dm-item {
+  position: absolute;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92), 0 0 6px rgba(0, 0, 0, 0.72);
+  will-change: transform;
+  pointer-events: none;
+}
+.anime-dm-item.dm-scroll {
+  left: 100%;
+  animation: dmScroll linear forwards;
+}
+.anime-dm-item.dm-fixed {
+  left: 50%;
+  transform: translateX(-50%);
+}
+.anime-dm-layer.paused .anime-dm-item {
+  animation-play-state: paused !important;
+}
+@keyframes dmScroll {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(calc(-100vw - 100%), 0, 0); }
+}
+
+.anime-bgm-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.bgm-detail-hero {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.bgm-det-poster {
+  width: 150px;
+  aspect-ratio: 3 / 4;
+  border-radius: 13px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(212, 180, 131, 0.28);
+}
+.bgm-det-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kazumi-shop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 8px;
+}
+.kz-rule-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.kz-rule-name { font-size: 12px; font-weight: 600; color: #f6f3ec; }
+.kz-rule-ver { font-size: 10.5px; color: rgba(246, 243, 236, 0.52); }
+
+.anime-trace-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+.trace-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(212, 180, 131, 0.24);
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.15s;
+}
+.trace-card:hover {
+  border-color: rgba(212, 180, 131, 0.65);
+  transform: translateY(-2px);
+}
+.trace-thumb {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 8px;
+  background: #050608;
+}
+@media (max-width: 768px) {
+  .bgm-detail-hero { flex-direction: column; align-items: center; text-align: center; }
+  .bgm-det-poster { width: 132px; }
+  .anime-dm-item { font-size: 13.5px; }
+}
+

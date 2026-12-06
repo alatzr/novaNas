@@ -1,0 +1,512 @@
+  <!-- AI 历史对话黑曜石毛玻璃浮窗（取代丑陋原生下拉框） -->
+  <div id="ai-history-modal" class="dialog-backdrop glass-modal-backdrop hidden">
+    <div class="dialog-card glass-storage-card" style="max-width:440px;">
+      <div class="dialog-head" style="margin-bottom:12px;">
+        <h3 style="margin:0;">历史对话</h3>
+        <div class="btn-group">
+          <button id="btn-ai-hist-new" class="btn btn-xs btn-primary">＋ 新对话</button>
+          <button id="btn-close-ai-history" class="icon-btn" title="关闭">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+      <div id="ai-history-list" class="ai-hist-list"></div>
+    </div>
+  </div>
+
+  <!-- AI Agent Core v4 专属设置控制台（双栏黑曜石工作室，彻底告别弹窗套弹窗） -->
+  <div id="ai-settings-modal" class="dialog-backdrop glass-modal-backdrop hidden">
+    <div class="ais-studio" role="dialog" aria-modal="true" aria-labelledby="ais-stage-title">
+      <!-- 左侧导航栏（桌面端纵栏 / 移动端顶部横滑胶囊栏） -->
+      <aside class="ais-sidebar">
+        <div class="ais-brand">
+          <div class="ais-brand-icon">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+          </div>
+          <div class="ais-brand-text">
+            <div class="ais-brand-name">Agent Core <span class="ais-ver-pill">v4</span></div>
+            <div class="ais-brand-sub">自主智能体控制台</div>
+          </div>
+          <button type="button" class="icon-btn ais-mobile-close" data-ais-close title="关闭">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+
+        <nav class="ais-nav" id="ai-settings-tabs">
+          <div class="ais-nav-group">基础配置</div>
+          <button type="button" class="ais-nav-item active" data-ais-tab="model">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
+            <span>模型与接口</span>
+            <span id="ais-badge-model" class="ais-nav-badge"></span>
+          </button>
+          <button type="button" class="ais-nav-item" data-ais-tab="core">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <span>自治与人设</span>
+            <span id="ais-badge-core" class="ais-nav-badge"></span>
+          </button>
+
+          <div class="ais-nav-group">扩展能力</div>
+          <button type="button" class="ais-nav-item" data-ais-tab="skills">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+            <span>按需技能</span>
+            <span id="ais-badge-skills" class="ais-nav-badge"></span>
+          </button>
+          <button type="button" class="ais-nav-item" data-ais-tab="mcp">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2v6"/><path d="M8 8h8l-1 5a3 3 0 0 1-6 0L8 8z"/><path d="M12 16v6"/><path d="M5 10H2"/><path d="M22 10h-3"/></svg>
+            <span>MCP 插件</span>
+            <span id="ais-badge-mcp" class="ais-nav-badge"></span>
+          </button>
+          <button type="button" class="ais-nav-item" data-ais-tab="memory">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            <span>长期记忆</span>
+          </button>
+
+          <div class="ais-nav-group">后台自动化</div>
+          <button type="button" class="ais-nav-item" data-ais-tab="cron">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
+            <span>定时任务</span>
+            <span id="ais-badge-cron" class="ais-nav-badge"></span>
+          </button>
+          <button type="button" class="ais-nav-item" data-ais-tab="notify">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span>巡检与通知</span>
+            <span id="ais-badge-notify" class="ais-nav-badge"></span>
+          </button>
+        </nav>
+      </aside>
+
+      <!-- 右侧内容工作区 -->
+      <div class="ais-stage">
+        <header class="ais-stage-head">
+          <div class="ais-stage-titles">
+            <h3 id="ais-stage-title">模型与接口</h3>
+            <p id="ais-stage-sub">管理多套 OpenAI 兼容接口、一键热切服务商并持久化默认对话模型</p>
+          </div>
+          <button id="btn-close-ai-settings" type="button" class="icon-btn ais-desktop-close" data-ais-close title="关闭 (ESC)">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+          </button>
+        </header>
+
+        <div class="ais-stage-body">
+          <!-- ===== 1. 模型与接口 ===== -->
+          <section id="ais-panel-model" class="ais-panel">
+            <!-- 当前生效模型与服务商总览 -->
+            <div class="ais-hero-card">
+              <div class="ais-hero-top">
+                <div class="ais-hero-meta">
+                  <div class="ais-hero-kicker">
+                    <span class="ais-live-dot"></span>
+                    <span>当前生效配置</span>
+                    <span id="ais-active-provider-badge" class="ais-gold-tag">加载中...</span>
+                    <span id="ais-active-proxy-badge" class="ais-soft-tag hidden">代理</span>
+                    <span id="ais-active-test-badge" class="ais-soft-tag hidden"></span>
+                  </div>
+                  <div id="ais-active-url-preview" class="ais-mono-sub">—</div>
+                </div>
+                <div class="ais-hero-picker">
+                  <select id="ai-model-select" class="ais-select" title="切换当前对话模型（自动保存）"></select>
+                  <button type="button" id="btn-ais-test-active" class="btn btn-xs btn-soft" title="向当前接口发送最小对话请求验证真实连通性与延迟">测试连通</button>
+                  <button type="button" id="btn-ais-refresh-models" class="btn btn-xs btn-soft" title="从当前接口实时拉取可用模型列表">刷新列表</button>
+                </div>
+              </div>
+              <div id="ais-quick-model-bar" class="ais-chip-row hidden"></div>
+            </div>
+
+            <!-- 已保存 API 接口卡片列表 -->
+            <div class="ais-sec-head">
+              <div>
+                <div class="ais-sec-title">API 接口配置集</div>
+                <div class="ais-sec-desc">点击卡片「切换启用」即时生效，所有 Key 仅加密存于手机本地</div>
+              </div>
+              <button type="button" id="btn-ais-add-profile" class="btn btn-xs btn-primary">＋ 新增接口</button>
+            </div>
+            <div id="ais-profiles-list" class="ais-provider-grid"></div>
+
+            <!-- 内联 API 接口编辑器（不再弹第二层窗口） -->
+            <div id="ais-profile-editor" class="ais-editor-card hidden">
+              <div class="ais-editor-head">
+                <div class="ais-editor-title" id="ais-pe-title">编辑 API 接口</div>
+                <div class="ais-preset-row">
+                  <span class="ais-preset-lbl">快速填充：</span>
+                  <button type="button" class="ais-preset-chip" data-preset="deepseek">DeepSeek</button>
+                  <button type="button" class="ais-preset-chip" data-preset="openai">OpenAI</button>
+                  <button type="button" class="ais-preset-chip" data-preset="openrouter">OpenRouter</button>
+                  <button type="button" class="ais-preset-chip" data-preset="gemini">Gemini</button>
+                  <button type="button" class="ais-preset-chip" data-preset="siliconflow">硅基流动</button>
+                  <button type="button" class="ais-preset-chip" data-preset="ollama">本地 Ollama</button>
+                </div>
+              </div>
+
+              <form id="ai-config-form" class="ais-form-grid">
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-cfg-name">配置名称</label>
+                  <input id="ai-cfg-name" class="field-input" type="text" placeholder="如：DeepSeek / AIHub / Gemini" required />
+                </div>
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-cfg-baseurl">Base URL（OpenAI 兼容地址）</label>
+                  <input id="ai-cfg-baseurl" class="field-input ais-mono" type="text" placeholder="如：https://api.deepseek.com/v1" required />
+                </div>
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-cfg-key">API Key</label>
+                  <div class="ais-input-combo">
+                    <input id="ai-cfg-key" class="field-input ais-mono" type="password" autocomplete="off" placeholder="sk-...（留空保持原有密钥）" />
+                    <button type="button" id="btn-ais-toggle-key" class="ais-eye-btn" title="显示 / 隐藏密钥">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
+                  </div>
+                </div>
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-cfg-model">默认模型 ID</label>
+                  <div class="ais-input-combo">
+                    <input id="ai-cfg-model" class="field-input ais-mono" type="text" placeholder="如：deepseek-chat / gpt-4o" />
+                    <button type="button" id="btn-ai-fetch-models" class="btn btn-xs btn-soft" style="flex-shrink:0;">拉取模型</button>
+                  </div>
+                </div>
+
+                <!-- 实时探测返回的模型快选区 -->
+                <div id="ais-fetched-models-wrap" class="ais-fetched-box hidden">
+                  <div class="ais-fetched-top">
+                    <span id="ais-fetched-meta" class="ais-fetched-meta"></span>
+                    <input id="ais-fetched-search" class="ais-mini-search" type="text" placeholder="过滤模型名..." />
+                  </div>
+                  <div id="ais-fetched-chips" class="ais-chip-row"></div>
+                </div>
+
+                <div class="ais-toggle-row">
+                  <div>
+                    <div class="ais-row-title">走全局代理访问</div>
+                    <div class="ais-row-sub">通过手机内置 Mihomo（127.0.0.1:7890）转发请求，直连国内接口建议关闭</div>
+                  </div>
+                  <label class="ais-switch"><input id="ai-cfg-proxy" type="checkbox" /><span class="ais-slider"></span></label>
+                </div>
+
+                <div id="ai-cfg-status" class="ais-status-bar hidden"></div>
+
+                <div class="ais-form-actions">
+                  <button type="button" id="btn-ais-test-profile" class="btn btn-xs btn-soft" style="margin-right:auto;">测试连通性</button>
+                  <button type="button" id="btn-ais-cancel-profile" class="btn btn-xs btn-ghost">取消</button>
+                  <button type="button" id="btn-ais-save-only" class="btn btn-xs btn-soft">仅保存</button>
+                  <button type="submit" id="btn-ais-save-activate" class="btn btn-xs btn-primary">保存并立即启用</button>
+                </div>
+              </form>
+            </div>
+          </section>
+
+          <!-- ===== 2. 自治与人设 ===== -->
+          <section id="ais-panel-core" class="ais-panel hidden">
+            <!-- v4 能力架构条 -->
+            <div class="ais-v4-strip">
+              <div class="ais-v4-head">
+                <span class="ais-gold-tag">Agent Core v4</span>
+                <span class="ais-v4-desc">按需动态工具集（省 ~65% Schema Token）+ 独立子代理 + 后台 SSE 引擎</span>
+              </div>
+              <div class="ais-v4-pills">
+                <span class="ais-tool-pill active">核心 9 工具</span>
+                <span class="ais-tool-pill">code_dev</span>
+                <span class="ais-tool-pill">nas_ops</span>
+                <span class="ais-tool-pill">media_files</span>
+                <span class="ais-tool-pill">life_pc</span>
+                <span class="ais-tool-pill">web_net</span>
+                <span class="ais-tool-pill">automation</span>
+                <span class="ais-tool-pill">mcp</span>
+                <span class="ais-tool-pill sub">Subagent: research / coder / ops</span>
+              </div>
+            </div>
+
+            <form id="ai-core-form" class="ais-stack">
+              <div class="ais-card-group">
+                <div class="ais-setting-row">
+                  <div class="ais-row-meta">
+                    <div class="ais-row-title">新对话默认工作模式</div>
+                    <div class="ais-row-sub">决定对话开始时的工具路由策略与技能预挂载</div>
+                  </div>
+                  <div class="ais-seg" id="ais-default-mode-group">
+                    <button type="button" class="ais-seg-btn active" data-mode="auto">⚡ 自动</button>
+                    <button type="button" class="ais-seg-btn" data-mode="chat">💬 闲聊</button>
+                    <button type="button" class="ais-seg-btn" data-mode="dev">🛠️ 开发</button>
+                    <button type="button" class="ais-seg-btn" data-mode="ops">📡 运维</button>
+                  </div>
+                </div>
+
+                <div class="ais-setting-row">
+                  <div class="ais-row-meta">
+                    <div class="ais-row-title">启用 NAS 与联网工具</div>
+                    <div class="ais-row-sub">允许读写文件、查询系统状态、搜索网络、记账与控制电脑</div>
+                  </div>
+                  <label class="ais-switch"><input id="ai-cfg-tools" type="checkbox" checked /><span class="ais-slider"></span></label>
+                </div>
+
+                <div class="ais-setting-row">
+                  <div class="ais-row-meta">
+                    <div class="ais-row-title">最高系统权限（代码编辑 + Shell + 热部署）</div>
+                    <div class="ais-row-sub">允许读写 <code>~/novanas</code> 源码、执行 Termux 命令与 <code>safe_deploy.sh</code> 自动回滚部署</div>
+                  </div>
+                  <label class="ais-switch"><input id="ai-core-shell" type="checkbox" checked /><span class="ais-slider"></span></label>
+                </div>
+
+                <div class="ais-setting-row ais-setting-row-col">
+                  <div class="ais-range-head">
+                    <div class="ais-row-meta">
+                      <div class="ais-row-title">单次最大自主思考轮次</div>
+                      <div class="ais-row-sub">复杂代码改造或运维排障建议 16~25 轮</div>
+                    </div>
+                    <span id="ai-core-rounds-val" class="ais-gold-tag">20 轮</span>
+                  </div>
+                  <input id="ai-core-rounds" class="ais-range" type="range" min="4" max="30" step="1" value="20" />
+                </div>
+              </div>
+
+              <!-- 系统提示词 / 人设 -->
+              <div class="ais-card-group ais-prompt-card">
+                <div class="ais-prompt-head">
+                  <div>
+                    <div class="ais-row-title">自定义系统提示词（人设与行为偏好）</div>
+                    <div class="ais-row-sub">留空使用内置 NovaNAS 全能管家设定，会与长期记忆和按需技能目录自动融合</div>
+                  </div>
+                  <div class="ais-preset-row">
+                    <button type="button" class="ais-preset-chip ais-prompt-preset" data-prompt-preset="default">恢复默认</button>
+                    <button type="button" class="ais-preset-chip ais-prompt-preset" data-prompt-preset="engineer">极客工程师</button>
+                    <button type="button" class="ais-preset-chip ais-prompt-preset" data-prompt-preset="concise">极简干练</button>
+                  </div>
+                </div>
+                <textarea id="ai-cfg-prompt" class="field-input ais-code-editor" rows="5" placeholder="例：回答一律简洁直给，优先用表格展示数据，涉及系统修改前先说明影响范围..."></textarea>
+                <div class="ais-prompt-foot">
+                  <span id="ais-prompt-count" class="ais-mono-sub">0 / 4000 字符</span>
+                  <button type="submit" class="btn btn-xs btn-primary">保存自治与人设配置</button>
+                </div>
+              </div>
+            </form>
+          </section>
+
+          <!-- ===== 3. 按需技能 ===== -->
+          <section id="ais-panel-skills" class="ais-panel hidden">
+            <div class="ais-toolbar">
+              <div class="ais-search-wrap">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                <input id="ais-skill-search" type="text" placeholder="搜索技能名称或触发条件..." />
+              </div>
+              <button id="btn-ai-new-skill" type="button" class="btn btn-xs btn-primary">＋ 新建技能</button>
+            </div>
+            <p class="ais-hint-line">平时仅注入 1 行触发目录（零冗余）；只有命中场景时 Agent 才会调用 <code>load_skill</code> 按需读取完整操作手册。</p>
+
+            <form id="ai-skill-form" class="ais-editor-card hidden">
+              <div class="ais-editor-head">
+                <div class="ais-editor-title" id="ai-skill-editor-title">新建按需技能</div>
+              </div>
+              <div class="ais-form-grid">
+                <input id="ai-skill-id" type="hidden" />
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-skill-name">技能名称</label>
+                  <input id="ai-skill-name" class="field-input" type="text" placeholder="如：番剧追更专家 / 家庭运维规范" required />
+                </div>
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-skill-desc">一句话触发条件（展示在索引中）</label>
+                  <input id="ai-skill-desc" class="field-input" type="text" placeholder="当用户询问某某场景时加载本技能" />
+                </div>
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-skill-content">完整 Markdown 手册</label>
+                  <textarea id="ai-skill-content" class="field-input ais-code-editor" rows="7" placeholder="用 Markdown 写明操作步骤、工具用法与避坑规范..." required></textarea>
+                </div>
+                <div class="ais-form-actions">
+                  <button type="button" id="btn-ai-cancel-skill" class="btn btn-xs btn-ghost">取消</button>
+                  <button type="submit" class="btn btn-xs btn-primary">保存技能</button>
+                </div>
+              </div>
+            </form>
+
+            <div id="ai-skills-list" class="ais-list-grid"></div>
+          </section>
+
+          <!-- ===== 4. MCP 插件 ===== -->
+          <section id="ais-panel-mcp" class="ais-panel hidden">
+            <div class="ais-toolbar">
+              <div class="ais-hint-line" style="margin:0;">零依赖原生 JSON-RPC 2.0 客户端，支持远程 Streamable HTTP/SSE 与本地 Stdio Server；探测后通过 <code>load_toolset(['mcp'])</code> 按需挂载。</div>
+              <button id="btn-ai-new-mcp" type="button" class="btn btn-xs btn-primary" style="flex-shrink:0;">＋ 接入 MCP</button>
+            </div>
+
+            <form id="ai-mcp-form" class="ais-editor-card hidden">
+              <div class="ais-editor-head">
+                <div class="ais-editor-title" id="ai-mcp-editor-title">接入 MCP 外部插件</div>
+                <div class="ais-seg" id="ais-mcp-tp-seg">
+                  <button type="button" class="ais-seg-btn active" data-tp="http">HTTP / SSE</button>
+                  <button type="button" class="ais-seg-btn" data-tp="stdio">本地 Stdio</button>
+                </div>
+              </div>
+              <div class="ais-form-grid">
+                <input id="ai-mcp-id" type="hidden" />
+                <input id="ai-mcp-transport" type="hidden" value="http" />
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-mcp-name">插件名称</label>
+                  <input id="ai-mcp-name" class="field-input" type="text" placeholder="如：GitHub / Context7 / Memory Server" required />
+                </div>
+                <div id="ai-mcp-http-fields" class="ais-form-grid">
+                  <div class="ais-field">
+                    <label class="ais-label" for="ai-mcp-url">Endpoint URL</label>
+                    <input id="ai-mcp-url" class="field-input ais-mono" type="url" placeholder="https://mcp.example.com/mcp" />
+                  </div>
+                  <div class="ais-field">
+                    <label class="ais-label" for="ai-mcp-auth">Authorization Header（可选，加密存本地）</label>
+                    <input id="ai-mcp-auth" class="field-input ais-mono" type="password" autocomplete="off" placeholder="Bearer xxx（编辑时留空保留原有鉴权）" />
+                  </div>
+                </div>
+                <div id="ai-mcp-stdio-fields" class="ais-form-grid hidden">
+                  <div class="ais-field">
+                    <label class="ais-label" for="ai-mcp-cmd">可执行命令</label>
+                    <input id="ai-mcp-cmd" class="field-input ais-mono" type="text" placeholder="如：npx 或 python3" />
+                  </div>
+                  <div class="ais-field">
+                    <label class="ais-label" for="ai-mcp-args">启动参数（空格分隔）</label>
+                    <input id="ai-mcp-args" class="field-input ais-mono" type="text" placeholder="如：-y @modelcontextprotocol/server-memory" />
+                  </div>
+                </div>
+                <div class="ais-form-actions">
+                  <button type="button" id="btn-ai-cancel-mcp" class="btn btn-xs btn-ghost">取消</button>
+                  <button type="submit" class="btn btn-xs btn-primary">保存并探测工具</button>
+                </div>
+              </div>
+            </form>
+
+            <div id="ai-mcp-list" class="ais-list-grid"></div>
+          </section>
+
+          <!-- ===== 5. 长期记忆 ===== -->
+          <section id="ais-panel-memory" class="ais-panel hidden">
+            <div class="ais-card-group ais-prompt-card">
+              <div class="ais-prompt-head">
+                <div>
+                  <div class="ais-row-title">长期记忆 <code>MEMORY.md</code></div>
+                  <div class="ais-row-sub">每次对话自动注入上下文，支持 Ctrl/Cmd + S 快速保存</div>
+                </div>
+                <div class="btn-group">
+                  <span id="ais-mem-stats" class="ais-mono-sub"></span>
+                  <button id="btn-ai-save-mem" type="button" class="btn btn-xs btn-primary">保存记忆</button>
+                </div>
+              </div>
+              <textarea id="ai-memory-editor" class="field-input ais-code-editor" rows="10" placeholder="记录你的设备拓扑、习惯偏好与经验教训..."></textarea>
+            </div>
+
+            <div class="ais-card-group ais-prompt-card" style="margin-top:12px;">
+              <div class="ais-prompt-head">
+                <div>
+                  <div class="ais-row-title">自动事件日志 <code>HISTORY.md</code></div>
+                  <div class="ais-row-sub">记录 Agent 执行过的重要变更、定时任务与记账流水（最近 80 条）</div>
+                </div>
+                <button id="btn-ai-refresh-mem" type="button" class="btn btn-xs btn-soft">刷新</button>
+              </div>
+              <pre id="ai-history-log" class="ais-log-box"></pre>
+            </div>
+          </section>
+
+          <!-- ===== 6. 定时任务 ===== -->
+          <section id="ais-panel-cron" class="ais-panel hidden">
+            <div class="ais-toolbar">
+              <div class="ais-hint-line" style="margin:0;">后台自动按计划唤醒 Agent 执行并推送结果到收件箱/外部通知。</div>
+              <button id="btn-ai-new-cron" type="button" class="btn btn-xs btn-primary" style="flex-shrink:0;">＋ 新建任务</button>
+            </div>
+
+            <form id="ai-cron-form" class="ais-editor-card hidden">
+              <div class="ais-editor-head">
+                <div class="ais-editor-title" id="ai-cron-editor-title">新建定时任务</div>
+                <div class="ais-seg" id="ais-cron-mode-seg">
+                  <button type="button" class="ais-seg-btn active" data-cmode="daily">每天定时</button>
+                  <button type="button" class="ais-seg-btn" data-cmode="interval">循环间隔</button>
+                  <button type="button" class="ais-seg-btn" data-cmode="manual">仅手动</button>
+                </div>
+              </div>
+              <div class="ais-form-grid">
+                <input id="ai-cron-id" type="hidden" />
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-cron-name">任务名称</label>
+                  <input id="ai-cron-name" class="field-input" type="text" placeholder="如：每日科技早报 / 晚间磁盘健康巡检" required />
+                </div>
+                <div id="ais-cron-daily-wrap" class="ais-field">
+                  <label class="ais-label" for="ai-cron-time">每日触发时间（24 小时制）</label>
+                  <input id="ai-cron-time" class="field-input ais-mono" type="time" value="08:30" />
+                </div>
+                <div id="ais-cron-interval-wrap" class="ais-field hidden">
+                  <label class="ais-label" for="ai-cron-interval">间隔分钟数（至少 5 分钟）</label>
+                  <div class="ais-input-combo">
+                    <input id="ai-cron-interval" class="field-input ais-mono" type="number" min="5" max="1440" value="60" />
+                    <div class="ais-preset-row">
+                      <button type="button" class="ais-preset-chip ais-iv-chip" data-iv="15">15分</button>
+                      <button type="button" class="ais-preset-chip ais-iv-chip" data-iv="30">30分</button>
+                      <button type="button" class="ais-preset-chip ais-iv-chip" data-iv="60">1小时</button>
+                      <button type="button" class="ais-preset-chip ais-iv-chip" data-iv="360">6小时</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="ais-field">
+                  <label class="ais-label" for="ai-cron-prompt">自动执行指令</label>
+                  <textarea id="ai-cron-prompt" class="field-input ais-code-editor" rows="3" placeholder="如：汇总今日科技与 AI 热榜要点，精炼为 5 条写入剪贴板并通知我" required></textarea>
+                </div>
+                <div class="ais-form-actions">
+                  <button type="button" id="btn-ai-cancel-cron" class="btn btn-xs btn-ghost">取消</button>
+                  <button type="submit" id="btn-ai-cron-submit" class="btn btn-xs btn-primary">创建定时任务</button>
+                </div>
+              </div>
+            </form>
+
+            <div id="ai-cron-list" class="ais-list-grid"></div>
+          </section>
+
+          <!-- ===== 7. 巡检与通知 ===== -->
+          <section id="ais-panel-notify" class="ais-panel hidden">
+            <form id="ai-notify-form" class="ais-stack">
+              <div class="ais-card-group">
+                <div class="ais-setting-row">
+                  <div class="ais-row-meta">
+                    <div class="ais-row-title">零 Token 心跳巡检</div>
+                    <div class="ais-row-sub" id="ai-hb-status-txt">定时检测磁盘/温度/服务/外网，无异常静默 0 Token</div>
+                  </div>
+                  <div class="ais-hb-ctrl">
+                    <div class="ais-num-unit">
+                      <span>每</span>
+                      <input id="ai-core-hb-min" class="ais-num-inp" type="number" min="5" max="360" value="30" />
+                      <span>分钟</span>
+                    </div>
+                    <label class="ais-switch"><input id="ai-core-hb" type="checkbox" checked /><span class="ais-slider"></span></label>
+                  </div>
+                </div>
+
+                <div class="ais-setting-row">
+                  <div class="ais-row-meta">
+                    <div class="ais-row-title">后台长任务完成主动推送</div>
+                    <div class="ais-row-sub">锁屏/切后台时 Agent 跑完长任务自动触发外部消息提醒</div>
+                  </div>
+                  <label class="ais-switch"><input id="ai-core-notify-long" type="checkbox" checked /><span class="ais-slider"></span></label>
+                </div>
+
+                <div class="ais-setting-row ais-setting-row-col">
+                  <div class="ais-row-meta">
+                    <div class="ais-row-title">外部推送通道（Bark / 企业微信 / 钉钉 / Telegram / Webhook）</div>
+                    <div class="ais-row-sub">填入推送 Webhook 后，异常告警、定时任务与长任务完成将直达手机弹窗</div>
+                  </div>
+                  <div class="ais-input-combo">
+                    <input id="ai-core-notify-url" class="field-input ais-mono" type="url" placeholder="例：https://api.day.app/你的BarkKey/ 或企微/钉钉/Telegram Webhook" />
+                    <button type="button" id="btn-ai-clear-notify" class="btn btn-xs btn-ghost hidden" title="清除已保存的推送通道">清除</button>
+                  </div>
+                  <div class="ais-form-actions" style="margin-top:4px;">
+                    <button type="button" id="btn-ai-hb-now" class="btn btn-xs btn-soft">立即体检</button>
+                    <button type="button" id="btn-ai-test-notify" class="btn btn-xs btn-soft">测试推送</button>
+                    <button type="submit" class="btn btn-xs btn-primary">保存巡检与推送</button>
+                  </div>
+                </div>
+              </div>
+            </form>
+
+            <div class="ais-sec-head" style="margin-top:16px;">
+              <div>
+                <div class="ais-sec-title">后台实时运行 &amp; 收件箱</div>
+                <div class="ais-sec-desc">定时任务产出、后台长任务汇报与异常告警</div>
+              </div>
+              <div class="btn-group">
+                <button type="button" id="btn-ai-inbox-refresh" class="btn btn-xs btn-soft">刷新</button>
+                <button type="button" id="btn-ai-inbox-clear" class="btn btn-xs btn-ghost">清空</button>
+              </div>
+            </div>
+            <div id="ai-inbox-list" class="ais-list-grid"></div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>

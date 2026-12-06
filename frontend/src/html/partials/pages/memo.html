@@ -1,0 +1,252 @@
+        <!-- 3.7a 备忘录 / 记事本 (Obsidian Smoked Glass Split Studio) -->
+        <section id="page-memo" class="page">
+          <div id="memo-studio" class="memo-studio">
+            <!-- 左侧：搜索、分类与笔记列表 -->
+            <aside class="memo-sidebar">
+              <div class="memo-side-head">
+                <div class="memo-brand-row">
+                  <div class="memo-brand-left">
+                    <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="#d4b483" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+                    <h2>备忘录</h2>
+                    <span id="memo-total-badge" class="memo-count-pill">0</span>
+                  </div>
+                  <div class="btn-group" style="gap:5px;">
+                    <button type="button" id="btn-memo-new-canvas" class="btn btn-xs btn-soft" title="新建自由白板画布">🎨 白板</button>
+                    <button type="button" id="btn-memo-new" class="btn btn-xs btn-primary memo-new-btn" title="新建 Markdown 文档">
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                      <span>新建</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="memo-search-wrap">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                  <input id="memo-search-input" type="search" placeholder="搜索标题、内容或 #标签..." autocomplete="off" />
+                </div>
+                <div id="memo-filter-bar" class="memo-filter-bar"></div>
+              </div>
+
+              <div id="memo-trash-bar" class="memo-trash-bar hidden">
+                <span>回收站中的笔记可随时恢复</span>
+                <button type="button" id="btn-memo-empty-trash" class="btn btn-xs btn-danger">清空</button>
+              </div>
+
+              <div id="memo-list" class="memo-list"></div>
+            </aside>
+
+            <!-- 右侧：沉浸式编辑器 & Markdown 预览 -->
+            <div class="memo-editor-pane">
+              <div id="memo-empty-state" class="memo-empty-state hidden">
+                <div class="memo-empty-icon">
+                  <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#d4b483" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/></svg>
+                </div>
+                <div class="memo-empty-title">记录你的灵感与待办</div>
+                <div class="memo-empty-sub">支持 Markdown、可勾选待办清单、分类标签与自动云保存</div>
+                <button type="button" id="btn-memo-empty-new" class="btn btn-sm btn-primary" style="margin-top:14px;">+ 新建一条备忘录</button>
+              </div>
+
+              <div id="memo-editor-wrap" class="memo-editor-wrap">
+                <!-- 顶部操作栏 -->
+                <div class="memo-toolbar">
+                  <div class="memo-toolbar-left">
+                    <button type="button" id="btn-memo-back" class="memo-icon-btn memo-mobile-only" title="返回列表">
+                      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
+                    </button>
+                    <button type="button" id="btn-memo-toggle-side" class="memo-icon-btn memo-desktop-only" title="折叠 / 展开左侧列表">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+                    </button>
+                    <select id="memo-folder-select" class="memo-folder-select" title="切换分类"></select>
+                    <div id="memo-color-dots" class="memo-color-dots" title="标记颜色">
+                      <button type="button" class="memo-cdot active" data-color="default" title="默认"></button>
+                      <button type="button" class="memo-cdot" data-color="gold" title="香槟金"></button>
+                      <button type="button" class="memo-cdot" data-color="rose" title="玫瑰"></button>
+                      <button type="button" class="memo-cdot" data-color="emerald" title="翡翠"></button>
+                      <button type="button" class="memo-cdot" data-color="sky" title="天蓝"></button>
+                      <button type="button" class="memo-cdot" data-color="violet" title="紫罗兰"></button>
+                    </div>
+                  </div>
+                  <div class="memo-toolbar-right">
+                    <span id="memo-online-badge" class="memo-count-pill hidden" style="background:rgba(52,211,153,.16);color:#6ee7b7;border-color:rgba(52,211,153,.32);">🟢 2 人协作</span>
+                    <button type="button" id="memo-save-state" class="memo-save-state" title="立即保存或重试" aria-live="polite">已保存</button>
+                    <div class="memo-mode-seg">
+                      <button type="button" id="btn-memo-mode-wysiwyg" class="memo-mode-btn active" data-mode="wysiwyg" title="腾讯文档风连续富文本编辑">富文本</button>
+                      <button type="button" id="btn-memo-mode-edit" class="memo-mode-btn" data-mode="edit">编辑</button>
+                      <button type="button" id="btn-memo-mode-split" class="memo-mode-btn memo-desktop-only" data-mode="split" title="左写右看实时渲染">实时分屏</button>
+                      <button type="button" id="btn-memo-mode-preview" class="memo-mode-btn" data-mode="preview">预览</button>
+                    </div>
+                    <button type="button" id="btn-memo-history" class="memo-icon-btn memo-history-btn" title="版本历史快照（查看/恢复历史版本）">⏱ 历史</button>
+                    <button type="button" id="btn-memo-ai-toggle" class="memo-icon-btn memo-ai-btn" title="AI 写作助手（总结/润色/待办/续写）">✨</button>
+                    <button type="button" id="btn-memo-share" class="memo-icon-btn" title="公开只读分享链接">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                    </button>
+                    <button type="button" id="btn-memo-pin" class="memo-icon-btn" title="置顶 / 取消置顶">
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+                    </button>
+                    <button type="button" id="btn-memo-copy" class="memo-icon-btn" title="复制内容">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    </button>
+                    <button type="button" id="btn-memo-export" class="memo-icon-btn" title="导出 Markdown (.md)">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    </button>
+                    <button type="button" id="btn-memo-restore" class="btn btn-xs btn-primary hidden" title="从回收站恢复">恢复</button>
+                    <button type="button" id="btn-memo-trash" class="memo-icon-btn danger" title="移入回收站">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- 快捷格式条（编辑模式显示） -->
+                <div id="memo-fmt-bar" class="memo-fmt-bar">
+                  <button type="button" class="memo-fmt-btn" data-fmt="h1" title="一级标题">H1</button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="h2" title="二级标题">H2</button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="bold" title="粗体"><b>B</b></button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="italic" title="斜体"><i>I</i></button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="todo" title="待办清单">☑ 待办</button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="ul" title="无序列表">• 列表</button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="quote" title="引用块">❝ 引用</button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="code" title="代码块">&lt;/&gt;</button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="math" title="LaTeX 数学公式">∑ 公式</button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="hr" title="分割线">—</button>
+                  <button type="button" class="memo-fmt-btn" data-fmt="time" title="插入当前时间">🕒 时间</button>
+                  <button type="button" id="btn-memo-insert-img" class="memo-fmt-btn" title="上传/插入图片（也支持直接粘贴截图或拖图进来）">🖼 插图</button>
+                  <input id="memo-img-file" type="file" accept="image/*" multiple class="hidden" />
+                </div>
+
+                <!-- AI 写作助手面板 -->
+                <div id="memo-ai-bar" class="memo-pro-drawer hidden">
+                  <div class="memo-pro-drawer-head">
+                    <span class="memo-pro-drawer-title">✨ AI 写作助手</span>
+                    <div class="btn-group" style="gap:5px;flex-wrap:wrap;">
+                      <button type="button" class="btn btn-xs btn-soft" data-memo-ai="summarize">总结要点</button>
+                      <button type="button" class="btn btn-xs btn-soft" data-memo-ai="polish">润色排版</button>
+                      <button type="button" class="btn btn-xs btn-soft" data-memo-ai="todo">提取待办</button>
+                      <button type="button" class="btn btn-xs btn-soft" data-memo-ai="expand">灵感续写</button>
+                      <button type="button" id="btn-memo-ai-close" class="btn btn-xs btn-ghost">✕</button>
+                    </div>
+                  </div>
+                  <div id="memo-ai-result-wrap" class="memo-ai-result-wrap hidden">
+                    <pre id="memo-ai-output" class="memo-ai-output"></pre>
+                    <div class="btn-group" style="gap:6px;margin-top:8px;">
+                      <button type="button" id="btn-memo-ai-append" class="btn btn-xs btn-primary">追加到末尾</button>
+                      <button type="button" id="btn-memo-ai-replace" class="btn btn-xs btn-soft">替换正文</button>
+                      <button type="button" id="btn-memo-ai-copy" class="btn btn-xs btn-ghost">复制结果</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 公开分享面板（默认只读，可选开启协作写入） -->
+                <div id="memo-share-bar" class="memo-pro-drawer hidden">
+                  <div class="memo-pro-drawer-head">
+                    <span class="memo-pro-drawer-title">🔗 公开分享链接（免登录访问）<span id="memo-share-perm-badge" class="memo-count-pill" style="margin-left:6px;">只读</span></span>
+                    <button type="button" id="btn-memo-share-close" class="btn btn-xs btn-ghost">✕</button>
+                  </div>
+                  <div class="memo-share-row">
+                    <select id="memo-share-route" class="memo-folder-select" style="height:30px;" title="选择外网线路">
+                      <option value="fast">⚡ 京东云极速</option>
+                      <option value="wan">🌐 HTTPS 域名</option>
+                    </select>
+                    <select id="memo-share-hours" class="memo-folder-select" style="height:30px;">
+                      <option value="24">24 小时有效</option>
+                      <option value="168" selected>7 天有效</option>
+                      <option value="720">30 天有效</option>
+                      <option value="0">永久有效</option>
+                    </select>
+                    <label id="memo-share-writable-wrap" style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-main);cursor:pointer;user-select:none;">
+                      <input type="checkbox" id="memo-share-writable" />
+                      <span>允许写入编辑</span>
+                    </label>
+                    <button type="button" id="btn-memo-share-create" class="btn btn-xs btn-primary">生成并复制链接</button>
+                    <button type="button" id="btn-memo-share-revoke" class="btn btn-xs btn-danger hidden">撤销分享</button>
+                  </div>
+                  <div id="memo-share-link-row" class="memo-share-link-row hidden">
+                    <input id="memo-share-url-input" class="field-input" type="text" readonly style="height:30px;font-size:12px;flex:1;" />
+                    <button type="button" id="btn-memo-share-copy" class="btn btn-xs btn-soft">复制</button>
+                    <a id="btn-memo-share-open" class="btn btn-xs btn-ghost" href="#" target="_blank" rel="noopener">预览 ↗</a>
+                  </div>
+                </div>
+
+                <!-- 编辑/实时分屏/预览/自由白板主体 -->
+                <div id="memo-canvas" class="memo-canvas">
+                  <input id="memo-title-input" class="memo-title-input" type="text" placeholder="输入标题..." autocomplete="off" />
+                  <div id="memo-editor-body" class="memo-editor-body">
+                    <div id="memo-rich-editor" class="memo-rich-editor hidden" contenteditable="true" spellcheck="false" data-placeholder="开始书写… 支持直接粘贴 Markdown、代码块与 $LaTeX$ 公式，图片可直接粘贴"></div>
+                    <textarea id="memo-content-input" class="memo-content-input" placeholder="开始记录... 支持 Markdown 语法、- [ ] 待办事项、#标签、Ctrl+V 贴图"></textarea>
+                    <div id="memo-preview-body" class="memo-preview-body hidden"></div>
+                  </div>
+                  <!-- 自由白板 / 画布模式 -->
+                  <div id="memo-board-wrap" class="memo-board-wrap hidden">
+                    <div class="cv-toolbar">
+                      <div class="btn-group" style="gap:6px;flex-wrap:wrap;">
+                        <button type="button" id="btn-cv-add-text" class="btn btn-xs btn-primary">+ 文字/公式卡片</button>
+                        <button type="button" id="btn-cv-add-img" class="btn btn-xs btn-soft">+ 自由贴图</button>
+                      </div>
+                      <div class="cv-zoom-group">
+                        <button type="button" id="btn-cv-zoom-out" class="memo-fmt-btn" title="缩小画布">−</button>
+                        <button type="button" id="btn-cv-zoom-reset" class="memo-fmt-btn" title="重置视角">100%</button>
+                        <button type="button" id="btn-cv-zoom-in" class="memo-fmt-btn" title="放大画布">+</button>
+                        <button type="button" id="btn-cv-fit" class="memo-fmt-btn" title="适应全部内容">适应</button>
+                      </div>
+                    </div>
+                    <div id="memo-board-viewport" class="cv-viewport">
+                      <div id="memo-board-stage" class="cv-stage"></div>
+                      <div class="cv-hint">拖空白平移 · Ctrl+滚轮缩放画布 · 悬停元素 Alt+滚轮缩放 · Ctrl+V/拖图直接贴图</div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 底部标签与字数状态栏 -->
+                <div class="memo-statusbar">
+                  <div class="memo-tags-wrap">
+                    <div id="memo-tags-list" class="memo-tags-list"></div>
+                    <input id="memo-tag-input" class="memo-tag-input" type="text" placeholder="+ 标签 (回车)" maxlength="20" autocomplete="off" />
+                  </div>
+                  <div id="memo-meta-info" class="memo-meta-info">0 字</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 移动端列表视图悬浮新建按钮 -->
+            <button type="button" id="btn-memo-fab" class="memo-fab" title="新建备忘录" aria-label="新建备忘录">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </button>
+          </div>
+
+          <!-- 备忘录版本历史快照抽屉弹窗 (Obsidian Smoked Glass) -->
+          <div id="memo-history-modal" class="memo-history-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="memo-history-title">
+            <div class="memo-history-card">
+              <div class="memo-history-head">
+                <div class="memo-history-head-left">
+                  <span class="memo-history-icon" aria-hidden="true">⏱</span>
+                  <div>
+                    <h3 id="memo-history-title">版本历史快照</h3>
+                    <div id="memo-history-sub" class="memo-history-sub">自动记录每次保存的快照，支持预览与一键回滚</div>
+                  </div>
+                </div>
+                <div class="btn-group" style="gap:6px;">
+                  <button type="button" id="btn-memo-history-refresh" class="btn btn-xs btn-soft" title="刷新历史快照">刷新</button>
+                  <button type="button" id="btn-memo-history-close" class="memo-icon-btn" title="关闭">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="memo-history-body">
+                <aside class="memo-history-list-pane">
+                  <div id="memo-history-list" class="memo-history-list">
+                    <div class="memo-history-empty">加载历史记录中...</div>
+                  </div>
+                </aside>
+                <div class="memo-history-preview-pane">
+                  <div class="memo-history-preview-head">
+                    <div id="memo-history-preview-meta" class="memo-history-preview-meta">请选择左侧历史快照以预览内容</div>
+                    <div class="memo-history-preview-acts">
+                      <button type="button" id="btn-memo-history-raw" class="btn btn-xs btn-ghost hidden" title="切换排版预览 / 原始 Markdown">源码</button>
+                      <button type="button" id="btn-memo-history-restore" class="btn btn-xs btn-primary hidden">恢复此版本</button>
+                    </div>
+                  </div>
+                  <div id="memo-history-preview-content" class="memo-history-preview-content">
+                    <div class="memo-history-empty">点击左侧快照查看完整内容，支持一键恢复到此版本</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>

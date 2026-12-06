@@ -1,0 +1,154 @@
+        <!-- 3.92 复古云游戏厅 -->
+        <section id="page-games" class="page">
+          <div id="games-dropzone" class="surface-card games-hub">
+            <div class="games-hero">
+              <div class="games-hero-main">
+                <div class="games-title-row">
+                  <h3 class="games-heading">🕹️ 复古云游戏厅</h3>
+                  <span id="games-stats-badge" class="games-stats-pill">加载中...</span>
+                </div>
+                <p class="muted-text games-sub">支持 NDS / GBA / NES / SFC / PS1 / N64 / MD / 街机，支持多槽位云存档与 NAS 本地核心缓存</p>
+              </div>
+              <div class="games-hero-actions">
+                <button id="btn-games-upload" class="btn btn-xs btn-primary">＋ 上传 ROM</button>
+                <button id="btn-games-batch" class="btn btn-xs btn-soft">☑ 批量删除</button>
+                <button id="btn-games-settings" class="btn btn-xs btn-soft">⚡ 加速与设置</button>
+                <button id="btn-games-refresh" class="btn btn-xs btn-soft">刷新</button>
+                <input id="games-upload-input" type="file" multiple class="hidden" />
+                <input id="games-cover-input" type="file" accept="image/*" class="hidden" />
+              </div>
+            </div>
+
+            <!-- 批量删除操作条 -->
+            <div id="games-batch-bar" class="games-batch-bar hidden">
+              <div class="games-batch-left">
+                <span id="games-batch-count" class="games-batch-count">已选 0 款</span>
+                <button id="btn-games-sel-all" class="btn btn-xs btn-soft">全选当前筛选</button>
+                <button id="btn-games-sel-none" class="btn btn-xs btn-ghost">取消全选</button>
+              </div>
+              <div class="games-batch-right">
+                <label class="gm-check"><input id="games-batch-del-saves" type="checkbox" checked /><span>含云存档与缓存</span></label>
+                <button id="btn-games-batch-del" class="btn btn-xs btn-danger" disabled>🗑️ 删除所选</button>
+                <button id="btn-games-batch-exit" class="btn btn-xs btn-ghost">退出</button>
+              </div>
+            </div>
+
+            <!-- 上传目标与进度条 -->
+            <div id="games-upload-panel" class="games-subpanel hidden">
+              <div class="games-upload-row">
+                <span class="muted-text" style="font-size:12px;">上传归档目录：</span>
+                <select id="games-upload-folder" class="select-pill">
+                  <option value="auto">自动按后缀分目录（推荐）</option>
+                  <option value="GBA">GBA (/Games/GBA)</option>
+                  <option value="NES">NES / FC (/Games/NES)</option>
+                  <option value="SFC">SFC / SNES (/Games/SFC)</option>
+                  <option value="NDS">NDS (/Games/NDS)</option>
+                  <option value="GB">GB / GBC (/Games/GB)</option>
+                  <option value="PS1">PS1 (/Games/PS1)</option>
+                  <option value="Arcade">街机 .zip (/Games/Arcade)</option>
+                  <option value="MD">MD 世嘉 (/Games/MD)</option>
+                  <option value="N64">N64 (/Games/N64)</option>
+                </select>
+                <button id="btn-games-pick-files" class="btn btn-xs btn-primary">选择文件</button>
+                <span class="muted-text" style="font-size:11.5px;">也可直接将 ROM 拖放到本页面</span>
+              </div>
+              <div id="games-upload-progress" class="games-progress hidden">
+                <div class="games-progress-head">
+                  <span id="games-upload-fname" class="games-progress-name">准备上传...</span>
+                  <span id="games-upload-pct" class="games-progress-pct">0%</span>
+                </div>
+                <div class="games-progress-track"><div id="games-upload-fill" class="games-progress-fill"></div></div>
+              </div>
+            </div>
+
+            <!-- 加速与云存档全局设置 -->
+            <div id="games-settings-panel" class="games-subpanel hidden">
+              <div class="games-settings-grid">
+                <label class="games-setting-item">
+                  <span>EmulatorJS 核心加载源</span>
+                  <select id="games-cdn-select" class="select-pill">
+                    <option value="local">⚡ NAS 本地离线缓存（推荐 · 首次自动缓存）</option>
+                    <option value="jsdelivr">🌐 jsDelivr CDN 镜像</option>
+                    <option value="fastly">🌐 Fastly jsDelivr 镜像</option>
+                    <option value="official">🌍 EmulatorJS 官方 CDN</option>
+                  </select>
+                </label>
+                <label class="games-setting-item">
+                  <span>定时自动云存档</span>
+                  <select id="games-autosave-select" class="select-pill">
+                    <option value="120">每 2 分钟自动云存档（推荐）</option>
+                    <option value="60">每 1 分钟</option>
+                    <option value="300">每 5 分钟</option>
+                    <option value="0">仅手动存档（关闭定时）</option>
+                  </select>
+                </label>
+                <div class="games-setting-item">
+                  <span>NAS 本地核心缓存</span>
+                  <div class="games-cache-row">
+                    <span id="games-cache-info" class="muted-text" style="font-size:12px;">0 个文件 · 0 B</span>
+                    <button id="btn-games-clear-cache" class="btn btn-xs btn-ghost">清空缓存</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 搜索与排序 -->
+            <div class="games-toolbar">
+              <div class="games-search-wrap">
+                <input id="games-search-input" class="field-input games-search-input" type="search" placeholder="搜索游戏名称、文件名或平台..." autocomplete="off" />
+              </div>
+              <select id="games-sort-select" class="select-pill">
+                <option value="recent">最近游玩优先</option>
+                <option value="favorite">收藏优先</option>
+                <option value="name">名称 A-Z</option>
+                <option value="save">最新存档优先</option>
+                <option value="size">文件体积降序</option>
+              </select>
+            </div>
+
+            <!-- 平台分类胶囊 -->
+            <div id="games-filter-bar" class="games-filter-bar"></div>
+
+            <!-- 最近游玩继续条 -->
+            <div id="games-recent-strip" class="games-recent-strip hidden"></div>
+
+            <!-- 游戏网格 -->
+            <div id="games-grid" class="games-grid"></div>
+
+            <!-- 分页条 -->
+            <div id="games-pagination" class="games-pagination hidden"></div>
+          </div>
+
+          <!-- 游戏管理弹窗 -->
+          <div id="game-manage-modal" class="modal hidden" role="dialog" aria-modal="true">
+            <div class="modal-card game-manage-card">
+              <div class="modal-head">
+                <h3 id="gm-modal-title" style="margin:0;font-size:15px;">管理游戏</h3>
+                <button id="btn-gm-close" class="btn btn-xs btn-ghost">✕</button>
+              </div>
+              <div class="gm-body">
+                <div class="gm-meta-line muted-text" id="gm-file-info"></div>
+                <label class="gm-field">
+                  <span>显示名称</span>
+                  <input id="gm-name-input" class="field-input" type="text" placeholder="留空则使用文件名" />
+                </label>
+                <label class="gm-field">
+                  <span>模拟器核心</span>
+                  <select id="gm-core-select" class="select-pill"></select>
+                </label>
+                <div class="gm-actions-row">
+                  <button id="btn-gm-cover" class="btn btn-xs btn-soft">🖼️ 上传/更换封面</button>
+                  <button id="btn-gm-save-meta" class="btn btn-xs btn-primary">保存修改</button>
+                </div>
+                <div class="gm-section">
+                  <div class="gm-section-title">☁ 云存档槽位</div>
+                  <div id="gm-saves-list" class="gm-saves-list"></div>
+                </div>
+                <div class="gm-danger-zone">
+                  <label class="gm-check"><input id="gm-del-saves" type="checkbox" checked /><span>同时删除云存档与本地缓存</span></label>
+                  <button id="btn-gm-delete" class="btn btn-xs btn-danger">🗑️ 删除 ROM</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>

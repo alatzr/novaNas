@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#090b10" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="NovaNAS" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg?v=20261127gm11" />
+  <link rel="apple-touch-icon" href="/icon.svg?v=20261127gm11" />
+  <title>NovaNAS</title>
+  <link rel="stylesheet" href="/style.css?v={{CSS_HASH}}" />
+</head>
+<body>
+  <div class="ambient-glow"></div>
+  <div id="app-wallpaper" class="app-wallpaper" aria-hidden="true"></div>
+
+  <!-- @include partials/login.html -->
+
+  <!-- 主应用外壳 -->
+  <div id="app-view" class="app-layout hidden">
+    <!-- @include partials/sidebar.html -->
+
+    <!-- 主内容区 -->
+    <div class="workspace">
+      <!-- @include partials/topbar.html -->
+
+      <main class="content-scroll">
+        <!-- @include partials/pages/home.html -->
+
+        <!-- @include partials/pages/files.html -->
+
+        <!-- @include partials/pages/media.html -->
+
+        <!-- @include partials/pages/comics.html -->
+
+        <!-- @include partials/pages/ai.html -->
+
+        <!-- @include partials/pages/music.html -->
+
+        <!-- @include partials/pages/anime.html -->
+
+        <!-- @include partials/pages/games.html -->
+
+        <!-- @include partials/pages/ytdlp.html -->
+
+        <!-- @include partials/pages/memo.html -->
+
+        <!-- @include partials/pages/bills.html -->
+
+        <!-- @include partials/pages/fitness.html -->
+
+        <!-- @include partials/pages/imgstudio.html -->
+
+        <!-- @include partials/pages/hot.html -->
+
+        <!-- @include partials/pages/privacy.html -->
+
+        <!-- @include partials/pages/pc.html -->
+
+        <!-- @include partials/pages/iptv.html -->
+
+        <!-- @include partials/pages/connect.html -->
+
+        <!-- @include partials/pages/settings.html -->
+      </main>
+
+      <!-- @include partials/mini-player.html -->
+
+      <!-- @include partials/mobile-tabbar.html -->
+    </div>
+  </div>
+
+  <!-- @include partials/modals/lightbox.html -->
+
+  <!-- @include partials/modals/comics.html -->
+
+  <!-- @include partials/modals/files.html -->
+
+  <!-- @include partials/modals/ai.html -->
+
+  <!-- @include partials/modals/fitness.html -->
+
+  <!-- @include partials/modals/ai-artifact.html -->
+
+  <!-- @include partials/modals/system-hw.html -->
+
+  <!-- @include partials/modals/imgstudio.html -->
+
+  <!-- @include partials/modals/command-palette.html -->
+
+  <!-- @include partials/modals/overlays.html -->
+  <script src="/app.js?v={{JS_HASH}}"></script>
+</body>
+</html>

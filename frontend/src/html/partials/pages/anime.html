@@ -1,0 +1,418 @@
+        <!-- 3.91 影视中心 (动漫影视多源聚合 + IPTV 电视直播) -->
+        <section id="page-anime" class="page">
+          <!-- 顶部模式切换条 -->
+          <div class="media-hub-switch">
+            <button type="button" class="media-hub-tab active" data-hub-mode="vod">🎬 动漫与影视</button>
+            <button type="button" class="media-hub-tab" data-hub-mode="sources">🌐 多源影视库</button>
+            <button type="button" class="media-hub-tab" data-hub-mode="drama">🎞️ 短剧剧场</button>
+            <button type="button" class="media-hub-tab" data-hub-mode="live">📺 电视直播</button>
+            <button type="button" class="media-hub-tab" data-hub-mode="favorites">★ 收藏夹</button>
+          </div>
+
+          <div id="media-favorites-slot" class="surface-card anime-hub hidden">
+            <div id="media-favorites-list"></div>
+          </div>
+
+          <div id="anime-vod-slot">
+          <!-- 列表/大厅视图 -->
+          <div id="anime-lobby-view" class="surface-card anime-hub">
+            <div class="anime-hero">
+              <div>
+                <h3 class="games-heading" style="margin:0;">🎬 影视中心</h3>
+                <p class="muted-text" style="margin:4px 0 0;font-size:12px;">Kazumi 规则引擎 · Bangumi 榜单/新番表 · 实时滚动弹幕 · trace.moe 以图搜番</p>
+              </div>
+              <div class="games-hero-actions">
+                <button id="btn-anime-trace" class="btn btn-xs btn-soft" title="上传动漫截图识别番剧 (trace.moe)">📷 以图搜番</button>
+                <button id="btn-anime-sources" class="btn btn-xs btn-soft">🧩 规则商店</button>
+                <button id="btn-anime-refresh" class="btn btn-xs btn-soft">刷新</button>
+                <input id="anime-trace-input" type="file" accept="image/*" class="hidden" />
+              </div>
+            </div>
+
+            <!-- 以图搜番结果面板 -->
+            <div id="anime-trace-panel" class="games-subpanel hidden">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span style="font-size:12.5px;font-weight:700;color:#ebd4a8;">📷 以图搜番识别结果 (trace.moe)</span>
+                <button id="btn-trace-close" class="btn btn-xs btn-ghost">✕ 关闭</button>
+              </div>
+              <div id="anime-trace-results" class="anime-trace-grid"></div>
+            </div>
+
+            <!-- 规则商店 & 源管理面板 -->
+            <div id="anime-sources-panel" class="games-subpanel hidden">
+              <div style="font-size:12.5px;font-weight:700;color:#ebd4a8;">已启用的播放源（Kazumi 规则 + MacCMS v10 高速专线）</div>
+              <div id="anime-sources-list" class="anime-sources-list"></div>
+              <form id="anime-add-source-form" class="anime-add-source-row">
+                <input id="anime-src-name" class="field-input" type="text" placeholder="自定义 MacCMS 源名称" required style="flex:0 0 150px;height:32px;font-size:12px;" />
+                <input id="anime-src-api" class="field-input" type="url" placeholder="https://.../api.php/provide/vod/" required style="flex:1;min-width:180px;height:32px;font-size:12px;" />
+                <button type="submit" class="btn btn-xs btn-primary">＋ 添加源</button>
+              </form>
+
+              <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <span style="font-size:12.5px;font-weight:700;color:#ebd4a8;">🧩 KazumiRules 官方规则商店 (GitHub)</span>
+                  <button type="button" id="btn-kazumi-shop-load" class="btn btn-xs btn-soft">同步官方规则仓库</button>
+                </div>
+                <div id="kazumi-shop-list" class="kazumi-shop-grid">
+                  <span class="muted-text" style="font-size:11.5px;">点击「同步官方规则仓库」可从 Predidit/KazumiRules 一键安装社区番剧规则。</span>
+                </div>
+              </div>
+
+              <details style="border-top:1px solid rgba(255,255,255,0.08);padding-top:8px;">
+                <summary style="cursor:pointer;font-size:12px;color:#ebd4a8;">💬 弹幕源配置（默认免配置直连 B站公开弹幕，可选填弹弹play）</summary>
+                <div class="anime-add-source-row" style="margin-top:8px;">
+                  <input id="anime-dd-appid" class="field-input" type="text" placeholder="弹弹play AppId（选填）" style="flex:1;min-width:140px;height:32px;font-size:12px;" />
+                  <input id="anime-dd-secret" class="field-input" type="password" placeholder="弹弹play AppSecret（选填）" style="flex:1;min-width:160px;height:32px;font-size:12px;" />
+                  <button type="button" id="btn-anime-save-dd" class="btn btn-xs btn-primary">保存弹幕配置</button>
+                </div>
+              </details>
+            </div>
+
+            <!-- 搜索栏 -->
+            <form id="anime-search-form" class="games-toolbar">
+              <div class="games-search-wrap">
+                <input id="anime-search-input" class="field-input games-search-input" type="search" placeholder="全网多源搜索动漫 / 电影 / 电视剧（如：葬送的芙莉莲、进击的巨人、漫长的季节）..." autocomplete="off" />
+              </div>
+              <select id="anime-source-select" class="select-pill">
+                <option value="all">🌐 全网多源聚合</option>
+              </select>
+              <button type="submit" class="btn btn-xs btn-primary" style="height:34px;padding:0 14px;">搜索</button>
+            </form>
+
+            <!-- 频道标签 (Kazumi 风格) -->
+            <div class="games-filter-bar" id="anime-tabs">
+              <button type="button" class="game-pill active" data-atab="trending">🔥 热门趋势</button>
+              <button type="button" class="game-pill" data-atab="calendar">📅 每日新番</button>
+              <button type="button" class="game-pill" data-atab="browse">🏆 高分殿堂</button>
+              <button type="button" class="game-pill" data-atab="latest">⚡ 最新片源</button>
+              <button type="button" class="game-pill" data-atab="favorites">★ 我的追番</button>
+              <button type="button" class="game-pill" data-atab="history">🕒 观看记录</button>
+            </div>
+
+            <!-- 每日新番星期条 -->
+            <div id="anime-weekday-bar" class="games-filter-bar hidden"></div>
+
+            <!-- 高分殿堂标签筛选条 -->
+            <div id="anime-tag-bar" class="games-filter-bar hidden"></div>
+
+            <!-- 番剧网格 -->
+            <div id="anime-grid" class="anime-grid"></div>
+
+            <!-- 分页 -->
+            <div id="anime-pager" class="games-pagination hidden"></div>
+          </div>
+
+          <!-- Bangumi 番剧详情与一键匹配源视图 -->
+          <div id="anime-bgm-view" class="surface-card anime-bgm-detail hidden">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <button id="btn-bgm-back" class="btn btn-xs btn-soft">← 返回列表</button>
+              <span id="bgm-rank-pill" class="games-stats-pill">Bangumi</span>
+            </div>
+            <div class="bgm-detail-hero">
+              <img id="bgm-det-poster" class="bgm-det-poster" src="" alt="" />
+              <div class="bgm-det-info">
+                <h2 id="bgm-det-title" style="margin:0;font-size:18px;color:#f8f5ef;"></h2>
+                <div id="bgm-det-sub" class="muted-text" style="font-size:12px;"></div>
+                <div id="bgm-det-tags" class="anime-sources-list"></div>
+                <p id="bgm-det-summary" class="muted-text" style="font-size:12.5px;line-height:1.65;margin:4px 0 0;"></p>
+              </div>
+            </div>
+            <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:12px;display:flex;flex-direction:column;gap:10px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <span style="font-size:13.5px;font-weight:700;color:#ebd4a8;">⚡ 已为您自动匹配全网高清播放源</span>
+                <button id="btn-bgm-manual-search" class="btn btn-xs btn-soft">自定义关键词搜源</button>
+              </div>
+              <div id="bgm-matched-sources" class="anime-grid"></div>
+            </div>
+          </div>
+
+          <!-- 沉浸式番剧播放视图 (含实时滚动弹幕层) -->
+          <div id="anime-player-view" class="surface-card anime-player-wrap hidden">
+            <div class="anime-player-head">
+              <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                <button id="btn-anime-back" class="btn btn-xs btn-soft">← 返回</button>
+                <h3 id="ap-title" class="anime-player-title">加载中...</h3>
+                <span id="ap-source-badge" class="games-stats-pill">源</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                <button id="btn-ap-fav" class="btn btn-xs btn-soft">☆ 追番</button>
+                <button id="btn-ap-switch-src" class="btn btn-xs btn-soft">⇄ 换源搜索</button>
+              </div>
+            </div>
+
+            <div class="anime-stage">
+              <video id="anime-video" class="anime-video" controls playsinline webkit-playsinline></video>
+              <iframe id="anime-iframe" class="anime-video hidden" allowfullscreen referrerpolicy="no-referrer" style="border:none;"></iframe>
+              <div id="anime-dm-layer" class="anime-dm-layer" aria-hidden="true"></div>
+            </div>
+
+            <div class="anime-ctrl-bar">
+              <div class="anime-ctrl-left" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="ap-now-ep" class="anime-now-ep">准备播放...</span>
+                <span id="ap-dm-status" class="muted-text" style="font-size:11.5px;">💬 弹幕就绪</span>
+              </div>
+              <div class="anime-ctrl-right" style="flex-wrap:wrap;">
+                <button id="btn-ap-dm-toggle" class="btn btn-xs btn-primary" title="开关实时弹幕">💬 弹幕开</button>
+                <button id="btn-ap-dm-search" class="btn btn-xs btn-soft" title="手动输入番名重新匹配弹幕">🔍 换弹幕</button>
+                <input id="ap-dm-opacity" type="range" min="20" max="100" value="85" title="弹幕透明度" style="width:62px;accent-color:#d4b483;" />
+                <button id="btn-ap-prev" class="btn btn-xs btn-soft">上一集</button>
+                <button id="btn-ap-next" class="btn btn-xs btn-primary">下一集</button>
+                <select id="ap-speed" class="select-pill" style="height:28px;font-size:11.5px;">
+                  <option value="0.75">0.75x</option>
+                  <option value="1" selected>1.0x</option>
+                  <option value="1.25">1.25x</option>
+                  <option value="1.5">1.5x</option>
+                  <option value="2">2.0x</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="anime-lines-bar" id="ap-lines"></div>
+            <div class="anime-eps-grid" id="ap-episodes"></div>
+            <p id="ap-desc" class="muted-text" style="font-size:12px;line-height:1.65;margin:4px 0 0;"></p>
+          </div>
+
+          </div>
+
+          <!-- 多源影视库 -->
+          <div id="anime-sources-slot" class="hidden">
+            <div id="src-lobby-view" class="surface-card drama-hub">
+              <div class="drama-hero">
+                <div>
+                  <div class="drama-title-row">
+                    <h3 class="games-heading" style="margin:0;">🌐 多源影视库</h3>
+                    <span id="src-count-pill" class="drama-pill">加载中…</span>
+                  </div>
+                </div>
+              </div>
+
+              <form id="src-search-form" class="drama-search-bar">
+                <input id="src-search-input" type="search" class="field-input" placeholder="在当前源搜索影片 / 动漫 / 短剧名..." autocomplete="off" />
+                <button type="submit" class="btn primary">搜索</button>
+                <button type="button" id="btn-src-clear-search" class="btn ghost hidden">返回目录</button>
+              </form>
+
+              <div class="drama-chip-row" id="src-source-pills"></div>
+              <div class="drama-chip-row drama-sub-row hidden" id="src-cat-pills"></div>
+
+              <div class="drama-meta-bar">
+                <span id="src-meta-text" class="muted-text" style="font-size:12px;">请选择片源开始浏览...</span>
+                <select id="src-grid-columns" class="select-pill" aria-label="每行海报数">
+                  <option value="2">2 列</option>
+                  <option value="3" selected>3 列</option>
+                  <option value="4">4 列</option>
+                </select>
+                <button type="button" id="btn-src-refresh" class="btn ghost sm">↻ 刷新</button>
+              </div>
+
+              <div id="src-grid" class="drama-grid"></div>
+
+              <div id="src-more-wrap" class="drama-more-wrap hidden">
+                <button type="button" id="btn-src-more" class="btn ghost">加载下一页</button>
+              </div>
+            </div>
+
+            <div id="src-player-view" class="surface-card drama-player-card hidden">
+              <div class="drama-player-top">
+                <button type="button" id="btn-src-back" class="btn ghost sm">← 返回片库</button>
+                <div class="drama-player-titles">
+                  <div class="drama-player-title-line">
+                    <strong id="sp-title">影片加载中...</strong>
+                    <span id="sp-ep-badge" class="drama-pill">第 1 集</span>
+                    <span id="sp-src-badge" class="drama-pill drama-pill-muted">源</span>
+                  </div>
+                </div>
+                <button type="button" id="btn-sp-favorite" class="btn ghost sm">☆ 收藏</button>
+              </div>
+
+              <div class="src-video-wrap">
+                <video id="src-video" controls playsinline webkit-playsinline preload="metadata"></video>
+                <div id="sp-loading" class="drama-loading hidden">
+                  <div class="drama-spinner"></div>
+                  <span id="sp-loading-text">正在解析播放线路...</span>
+                </div>
+              </div>
+
+              <div class="drama-controls-bar">
+                <button type="button" id="btn-sp-prev" class="btn ghost sm">⏮ 上一集</button>
+                <button type="button" id="btn-sp-next" class="btn primary sm">⏭ 下一集</button>
+                <label class="drama-toggle-lbl">
+                  <input type="checkbox" id="sp-autonext" checked />
+                  <span>自动连播</span>
+                </label>
+                <select id="sp-speed" class="select-pill" title="播放倍速">
+                  <option value="0.75">0.75x</option>
+                  <option value="1" selected>1.0x</option>
+                  <option value="1.25">1.25x</option>
+                  <option value="1.5">1.5x</option>
+                  <option value="2">2.0x</option>
+                </select>
+                <button type="button" id="btn-sp-reload" class="btn ghost sm">↻ 重试</button>
+              </div>
+
+              <div id="sp-variants" class="src-variants-bar hidden"></div>
+              <div id="sp-ep-ranges" class="drama-ep-ranges"></div>
+              <div id="sp-ep-grid" class="drama-ep-grid"></div>
+              <p id="sp-desc" class="drama-intro-text"></p>
+            </div>
+          </div>
+
+          <!-- 电视直播挂载槽位（无缝复用 IPTV 完整功能） -->
+          <div id="anime-iptv-slot" class="hidden"></div>
+
+          <div id="anime-drama-slot" class="hidden">
+          <!-- 大厅视图 -->
+          <div id="drama-lobby-view" class="surface-card drama-hub">
+            <div class="drama-hero">
+              <div>
+                <div class="drama-title-row">
+                  <h3 class="games-heading" style="margin:0;">🎬 短剧剧场</h3>
+                  <span id="drama-status-pill" class="drama-pill">检测中...</span>
+                </div>
+                <p class="muted-text" style="margin:4px 0 0;font-size:12px;">红果 / 西饭 / 河马 + 6 大公开短剧源 · 加密流自动解密直播 · 自动连播预加载 · 支持分享链接直达</p>
+              </div>
+              <div class="drama-view-tabs" id="drama-view-tabs">
+                <button type="button" class="drama-tab active" data-dview="discover">🔥 发现热榜</button>
+                <button type="button" class="drama-tab" data-dview="favorites">❤️ 追剧收藏</button>
+                <button type="button" class="drama-tab" data-dview="history">🕒 观看记录</button>
+              </div>
+            </div>
+
+            <form id="drama-search-form" class="drama-search-bar">
+              <input id="drama-search-input" type="search" class="field-input" placeholder="搜剧名，或直接粘贴红果分享链接 / 剧集 ID 立即播放..." autocomplete="off" />
+              <select id="drama-search-source" class="select-pill" title="搜索来源">
+                <option value="all">全源联搜</option>
+                <option value="hongguo">仅红果</option>
+                <option value="xifan">仅西饭</option>
+                <option value="hema">仅河马</option>
+                <option value="cms_lzi">量子短剧</option>
+                <option value="cms_bfzy">暴风短剧</option>
+                <option value="cms_ffzy">非凡短剧</option>
+                <option value="cms_jszy">极速短剧</option>
+              </select>
+              <button type="submit" class="btn primary">搜索</button>
+            </form>
+
+            <div id="drama-discover-controls">
+              <div class="drama-chip-row" id="drama-source-tabs">
+                <button type="button" class="drama-chip active" data-dsrc="hongguo">🍎 红果短剧</button>
+                <button type="button" class="drama-chip" data-dsrc="xifan">🍜 西饭短剧</button>
+                <button type="button" class="drama-chip" data-dsrc="hema">🦛 河马剧场</button>
+                <button type="button" class="drama-chip" data-dsrc="cms_lzi">⚡ 量子短剧</button>
+                <button type="button" class="drama-chip" data-dsrc="cms_bfzy">🌪 暴风短剧</button>
+                <button type="button" class="drama-chip" data-dsrc="cms_ffzy">✨ 非凡短剧</button>
+                <button type="button" class="drama-chip" data-dsrc="cms_jszy">🚀 极速短剧</button>
+                <button type="button" class="drama-chip" data-dsrc="cms_hnzy">🐂 红牛短剧</button>
+                <button type="button" class="drama-chip" data-dsrc="cms_360">🌐 360短剧</button>
+              </div>
+
+              <div class="drama-chip-row drama-sub-row" id="drama-hg-cats">
+                <button type="button" class="drama-sub-chip active" data-dcat="hot-drama">🔥 综合热播</button>
+                <button type="button" class="drama-sub-chip" data-dcat="hot-real-drama">🎭 真人热榜</button>
+                <button type="button" class="drama-sub-chip" data-dcat="hot-comic-drama">🎨 漫剧热榜</button>
+                <button type="button" class="drama-sub-chip" data-dcat="hot-ai-drama">🤖 AI热榜</button>
+                <button type="button" class="drama-sub-chip" data-dcat="real-drama">📺 真人短剧</button>
+                <button type="button" class="drama-sub-chip" data-dcat="comic-drama">✨ 漫剧</button>
+                <button type="button" class="drama-sub-chip" data-dcat="ai-drama">⚡ AI短剧</button>
+              </div>
+
+              <div class="drama-chip-row drama-genre-row hidden" id="drama-genre-bar"></div>
+            </div>
+
+            <div class="drama-meta-bar">
+              <span id="drama-result-meta" class="muted-text" style="font-size:12px;">准备加载短剧片单...</span>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <button type="button" id="btn-drama-clear-hist" class="btn ghost sm hidden">清空记录</button>
+                <button type="button" id="btn-drama-refresh" class="btn ghost sm">↻ 刷新</button>
+              </div>
+            </div>
+
+            <div id="drama-grid" class="drama-grid"></div>
+
+            <div id="drama-more-wrap" class="drama-more-wrap hidden">
+              <button type="button" id="btn-drama-more" class="btn ghost">加载更多剧集</button>
+            </div>
+          </div>
+
+          <!-- 沉浸式短剧播放器视图 -->
+          <div id="drama-player-view" class="surface-card drama-player-card hidden">
+            <div class="drama-player-top">
+              <button type="button" id="btn-drama-back" class="btn ghost sm">← 返回剧场</button>
+              <div class="drama-player-titles">
+                <div class="drama-player-title-line">
+                  <strong id="dp-title">短剧加载中...</strong>
+                  <span id="dp-ep-badge" class="drama-pill">第 1 集</span>
+                  <span id="dp-meta-badge" class="drama-pill drama-pill-muted">红果</span>
+                </div>
+              </div>
+              <div class="drama-player-top-actions">
+                <button type="button" id="btn-drama-fav" class="btn ghost sm">🤍 追剧</button>
+                <button type="button" id="btn-drama-dl" class="btn ghost sm" title="保存当前集 MP4 到 NAS /ShortDrama">⬇ 存 NAS</button>
+              </div>
+            </div>
+
+            <div class="drama-theater">
+              <div class="drama-stage-col">
+                <div class="drama-video-stage">
+                  <div id="dp-ambient" class="drama-ambient"></div>
+                  <video id="drama-video" controls playsinline webkit-playsinline preload="metadata"></video>
+                  <div id="dp-loading" class="drama-loading hidden">
+                    <div class="drama-spinner"></div>
+                    <span id="dp-loading-text">正在解析片源...</span>
+                  </div>
+                </div>
+                <div class="drama-controls-bar">
+                  <button type="button" id="btn-dp-prev" class="btn ghost sm">⏮ 上一集</button>
+                  <button type="button" id="btn-dp-next" class="btn primary sm">⏭ 下一集</button>
+                  <label class="drama-toggle-lbl" title="播完本集自动连播并预加载下一集">
+                    <input type="checkbox" id="dp-autonext" checked />
+                    <span>自动连播</span>
+                  </label>
+                  <select id="dp-speed" class="select-pill" title="播放倍速">
+                    <option value="0.75">0.75x</option>
+                    <option value="1" selected>1.0x</option>
+                    <option value="1.25">1.25x</option>
+                    <option value="1.5">1.5x</option>
+                    <option value="2">2.0x</option>
+                  </select>
+                  <select id="dp-quality" class="select-pill" title="画质偏好">
+                    <option value="auto" selected>自动画质</option>
+                    <option value="1080p">1080p</option>
+                    <option value="720p">720p</option>
+                    <option value="540p">540p</option>
+                  </select>
+                  <button type="button" id="btn-dp-reload" class="btn ghost sm" title="重新解析播放流">↻ 重试</button>
+                </div>
+              </div>
+
+              <div class="drama-side-col">
+                <div class="drama-side-tabs" id="dp-side-tabs">
+                  <button type="button" class="drama-side-tab active" data-dside="episodes">选集 (<span id="dp-ep-total">0</span>)</button>
+                  <button type="button" class="drama-side-tab" data-dside="info">简介与剧评</button>
+                </div>
+
+                <div id="dp-panel-episodes" class="drama-side-panel">
+                  <div id="dp-ep-ranges" class="drama-ep-ranges"></div>
+                  <div id="dp-ep-grid" class="drama-ep-grid"></div>
+                </div>
+
+                <div id="dp-panel-info" class="drama-side-panel hidden">
+                  <div class="drama-info-head">
+                    <img id="dp-info-cover" class="drama-info-cover" alt="" referrerpolicy="no-referrer" />
+                    <div class="drama-info-meta">
+                      <div id="dp-info-title" style="font-weight:600;font-size:14px;"></div>
+                      <div id="dp-info-sub" class="muted-text" style="font-size:12px;margin-top:4px;"></div>
+                    </div>
+                  </div>
+                  <p id="dp-intro" class="drama-intro-text"></p>
+                  <div class="drama-comments-hdr">
+                    <span>💬 本集热评</span>
+                    <button type="button" id="btn-dp-load-comments" class="btn ghost sm">刷新评论</button>
+                  </div>
+                  <div id="dp-comments-list" class="drama-comments-list"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          </div>
+        </section>

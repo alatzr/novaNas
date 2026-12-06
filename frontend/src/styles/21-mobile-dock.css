@@ -1,0 +1,120 @@
+/* =====================================================================
+   Mobile Home & Floating Liquid-Glass Bottom Dock Redesign (≤ 900px)
+   ===================================================================== */
+@media (max-width: 900px) {
+  /* Leave room for floating capsule bottom dock */
+  .content-scroll {
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 92px) !important;
+  }
+
+  /* Compact, airy 3x2 mobile metric grid */
+  .metrics-grid {
+    gap: 8px !important;
+  }
+  .metrics-grid .metric-card {
+    padding: 10px 8px !important;
+    border-radius: 16px !important;
+    background: rgba(18, 22, 36, 0.42) !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    backdrop-filter: blur(22px) saturate(1.5) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(1.5) !important;
+  }
+  .metrics-grid .ring-wrap { width: 42px; height: 42px; }
+  .metrics-grid .ring-svg { width: 42px; height: 42px; }
+  .metrics-grid .ring-val { font-size: 10.5px; }
+
+  /* Single-row horizontal scrollable category bar + clean circular search icon (no ⌘K!) */
+  .launcher-header {
+    flex-wrap: nowrap;
+    margin: 14px 0 10px;
+    gap: 8px;
+  }
+  .launcher-cats {
+    flex: 1;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .launcher-cats::-webkit-scrollbar { display: none; }
+  .lcat-pill {
+    flex-shrink: 0;
+    padding: 5px 12px;
+    font-size: 12px;
+    background: rgba(20, 24, 38, 0.42);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+  .launcher-search-pill {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    justify-content: center;
+    flex-shrink: 0;
+    background: rgba(20, 24, 38, 0.48);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+  .launcher-search-pill span,
+  .launcher-search-pill kbd { display: none; }
+
+  /* Clean iOS Home Screen tiles: hide cluttered yellow stars on mobile */
+  #home-app-launcher .tile-pin-btn { display: none !important; }
+  #home-app-launcher .launch-tile {
+    padding: 12px 6px 10px !important;
+    border-radius: 16px !important;
+    background: rgba(18, 22, 36, 0.42) !important;
+    border: 1px solid rgba(255, 255, 255, 0.13) !important;
+    backdrop-filter: blur(20px) saturate(1.5) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(1.5) !important;
+  }
+  #home-app-launcher .tile-icon {
+    width: 42px !important;
+    height: 42px !important;
+    border-radius: 13px !important;
+  }
+  #home-app-launcher .tile-name { font-size: 11.5px !important; margin-top: 6px; }
+
+  /* iOS 26 Liquid-Glass Floating Capsule Bottom Tabbar */
+  .mobile-tabbar {
+    position: fixed !important;
+    left: 14px !important;
+    right: 14px !important;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 10px) !important;
+    width: auto !important;
+    height: 60px !important;
+    padding: 5px 6px !important;
+    border-radius: 28px !important;
+    border: 1px solid rgba(255, 255, 255, 0.2) !important;
+    background: rgba(16, 20, 34, 0.52) !important;
+    backdrop-filter: blur(30px) saturate(1.85) !important;
+    -webkit-backdrop-filter: blur(30px) saturate(1.85) !important;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+    gap: 2px;
+    z-index: 90 !important;
+  }
+  .mobile-tabbar .tab-item {
+    border-radius: 22px;
+    padding: 5px 2px !important;
+    gap: 2px;
+    color: rgba(255, 255, 255, 0.62);
+    transition: background 0.2s ease, color 0.2s ease, transform 0.15s ease;
+  }
+  .mobile-tabbar .tab-item span { font-size: 10.5px; font-weight: 600; }
+  .mobile-tabbar .tab-item.active {
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  }
+  .mobile-tabbar .tab-item:active { transform: scale(0.94); }
+
+  /* Align mobile music glass dock neatly above the new floating capsule tabbar */
+  .ym-mobile-dock {
+    left: 14px;
+    right: 14px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 78px);
+    border-radius: 20px;
+  }
+}
+

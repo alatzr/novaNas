@@ -1,0 +1,52 @@
+        <!-- 3.8 电视直播 IPTV -->
+        <section id="page-iptv" class="page">
+          <div class="surface-card">
+            <div class="fm-header">
+              <div class="fm-tools">
+                <select id="iptv-source-select" class="select-pill" title="选择直播源">
+                  <option value="vbskycn_v4">vbskycn IPTV (IPv4 推荐)</option>
+                  <option value="vbskycn_v6">vbskycn IPTV (IPv6)</option>
+                  <option value="guovin">Guovin iptv-api 聚合源</option>
+                  <option value="custom">自定义 M3U 源</option>
+                </select>
+                <button id="btn-iptv-custom" class="btn btn-sm btn-soft">自定义源</button>
+                <button id="btn-iptv-refresh" class="btn btn-sm btn-soft">刷新频道</button>
+                <button id="btn-iptv-copy-m3u" class="btn btn-sm btn-soft" title="复制给电视机 TVBox / Kodi / 酷9 使用">复制电视订阅</button>
+              </div>
+              <div class="search-box">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                <input id="iptv-search" type="search" placeholder="搜索频道（如 CCTV5、湖南）..." />
+              </div>
+            </div>
+
+            <div class="iptv-layout">
+              <!-- 播放器区 -->
+              <div class="iptv-player-col">
+                <div class="iptv-video-box">
+                  <video id="iptv-video" controls playsinline autoplay></video>
+                  <div id="iptv-placeholder" class="iptv-placeholder">
+                    <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.5"><rect x="2" y="6" width="20" height="14" rx="2.5"/><path d="M17 2l-5 4-5-4"/></svg>
+                    <span>在右侧选择频道开始观看直播</span>
+                  </div>
+                </div>
+                <div class="iptv-now-bar">
+                  <div class="iptv-now-info">
+                    <div id="iptv-now-title" class="iptv-now-title">未选择频道</div>
+                    <div id="iptv-now-status" class="muted-text">支持自动切线与 HLS 跨域代理</div>
+                  </div>
+                  <div class="btn-group">
+                    <button id="btn-iptv-fav" class="btn btn-xs btn-soft hidden">☆ 收藏</button>
+                    <button id="btn-iptv-next-line" class="btn btn-xs btn-soft hidden">换一条线路</button>
+                  </div>
+                </div>
+                <div id="iptv-lines-bar" class="pill-strip hidden" style="padding-bottom:0;margin-top:8px;"></div>
+              </div>
+
+              <!-- 频道列表区 -->
+              <div class="iptv-list-col">
+                <div id="iptv-groups" class="pill-strip" style="padding-bottom:8px;"></div>
+                <div id="iptv-channels" class="iptv-channel-list"></div>
+              </div>
+            </div>
+          </div>
+        </section>

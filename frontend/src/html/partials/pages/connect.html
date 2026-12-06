@@ -1,0 +1,79 @@
+        <!-- 4. 电视与挂载 -->
+        <section id="page-connect" class="page">
+          <div class="surface-card" id="wol-card" style="margin-bottom:16px;">
+            <h3 style="margin-bottom:6px;">🖥️ 远程开机棒 (Wake-on-LAN)</h3>
+            <p class="muted-text" style="margin-bottom:12px;">手机 7×24 在线，出门通过已配置的外网入口 点一下即可发送局域网魔术包唤醒家里电脑（需电脑主板 BIOS 开启 Wake on LAN）。</p>
+            <form id="wol-form" class="ai-cron-form">
+              <input id="wol-name" class="field-input" type="text" placeholder="设备名称（如：书房台式机）" required />
+              <input id="wol-mac" class="field-input" type="text" placeholder="MAC 地址（如 AA:BB:CC:DD:EE:FF）" required />
+              <button type="submit" class="btn btn-sm btn-primary">+ 添加设备</button>
+            </form>
+            <div id="wol-list" class="ai-card-list" style="margin-top:12px;"></div>
+          </div>
+          <div class="page-head">
+            <div>
+              <h1>电视与多端挂载</h1>
+              <p class="page-sub">电视免装 App 直连、海报墙播放器与电脑磁盘挂载</p>
+            </div>
+          </div>
+          <div class="two-col">
+            <div class="surface-card">
+              <div class="card-title-row">
+                <h3>电视机直连（DLNA 影院）</h3>
+                <span id="connect-dlna-pill" class="pill-state">--</span>
+              </div>
+              <p class="muted-text">确保电视与手机在同一 Wi-Fi，打开电视自带“媒体中心 / 家庭共享”即可直接播放。</p>
+              <div class="kv-list">
+                <div class="kv-row"><span>设备名称</span><code>NovaNAS 家庭影院</code></div>
+                <div class="kv-row"><span>共享目录</span><code>/Movies · /Downloads · /Photos</code></div>
+              </div>
+              <div class="btn-group">
+                <button class="btn btn-primary" data-svc="minidlna" data-act="rescan">刷新电视媒体库</button>
+                <button class="btn btn-soft" data-svc="minidlna" data-act="restart">重启 DLNA</button>
+              </div>
+              <p class="hint-note">安卓电视 / 盒子 / Apple TV 装 <strong>Kodi、Nova Player、当贝播放器、Infuse</strong> 连接右侧 WebDAV 可自动刮削电影海报墙。</p>
+            </div>
+
+            <div class="surface-card">
+              <h3>挂载与远程地址</h3>
+              <div class="addr-list">
+                <div class="addr-card">
+                  <div class="addr-meta">
+                    <div class="addr-label">电视专属大屏影院 + IPTV 直播（免装 App，电视浏览器直开）</div>
+                    <code id="addr-tv-mode">--</code>
+                  </div>
+                  <div class="btn-group">
+                    <a class="btn btn-xs btn-primary" href="/tv" target="_blank">预览大屏</a>
+                    <button class="btn btn-xs btn-soft" data-copy="addr-tv-mode">复制</button>
+                  </div>
+                </div>
+                <div class="addr-card">
+                  <div class="addr-meta">
+                    <div class="addr-label">OpenList WebDAV（电视海报墙 / 电脑磁盘）</div>
+                    <code id="addr-webdav">--</code>
+                  </div>
+                  <button class="btn btn-xs btn-soft" data-copy="addr-webdav">复制</button>
+                </div>
+                <div class="addr-card">
+                  <div class="addr-meta">
+                    <div class="addr-label">SFTP 磁盘（Linux 文件管理器直连）</div>
+                    <code id="addr-sftp">--</code>
+                  </div>
+                  <button class="btn btn-xs btn-soft" data-copy="addr-sftp">复制</button>
+                </div>
+                <div class="addr-card">
+                  <div class="addr-meta">
+                    <div class="addr-label">SSH 终端维护</div>
+                    <code id="addr-ssh">--</code>
+                  </div>
+                  <button class="btn btn-xs btn-soft" data-copy="addr-ssh">复制</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="surface-card span-2">
+              <h3>主力手机安装为桌面 App</h3>
+              <p class="muted-text">在手机浏览器打开 <code id="addr-portal">--</code>，点击浏览器菜单中的 <strong>「添加到主屏幕」</strong>，即可全屏像原生 App 一样使用。</p>
+            </div>
+          </div>
+        </section>

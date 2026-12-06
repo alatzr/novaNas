@@ -1,0 +1,19 @@
+      <!-- 全局常驻毛玻璃迷你音乐播放条 -->
+      <div id="music-mini-bar" class="music-mini-bar hidden">
+        <audio id="global-audio" preload="metadata"></audio>
+        <div class="mini-m-left" id="mini-m-jump">
+          <img id="mini-m-cover" class="mini-m-cover hidden" alt="" />
+          <div class="mini-m-info">
+            <div id="mini-m-title" class="mini-m-title">--</div>
+            <div id="mini-m-lrc" class="mini-m-sub">--</div>
+          </div>
+        </div>
+        <div class="mini-m-controls">
+          <button id="mini-m-prev" class="icon-btn" title="上一首">⏮</button>
+          <button id="mini-m-play" class="icon-btn mini-play-btn" title="播放/暂停">▶</button>
+          <button id="mini-m-next" class="icon-btn" title="下一首">⏭</button>
+          <button id="mini-m-mode" class="icon-btn" title="循环/随机">🔁</button>
+          <button id="mini-m-close" class="icon-btn" title="关闭播放器">✕</button>
+        </div>
+        <input id="mini-m-seek" class="mini-m-seek" type="range" min="0" max="100" value="0" />
+      </div>

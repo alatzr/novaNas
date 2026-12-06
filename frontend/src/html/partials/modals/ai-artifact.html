@@ -1,0 +1,30 @@
+  <!-- AI 产物黑曜石实时预览浮窗（SVG/HTML 动画、图片、Markdown 文档、代码、音视频、PDF 一键直开） -->
+  <div id="ai-artifact-modal" class="dialog-backdrop glass-modal-backdrop hidden">
+    <div class="ai-art-dialog" role="dialog" aria-modal="true" aria-labelledby="ai-art-title">
+      <header class="ai-art-head">
+        <div class="ai-art-head-l">
+          <span id="ai-art-kind" class="ais-gold-tag">FILE</span>
+          <div class="ai-art-titles">
+            <h3 id="ai-art-title">产物预览</h3>
+            <div id="ai-art-meta" class="ais-mono-sub" style="margin-top:2px;">—</div>
+          </div>
+        </div>
+        <div class="ai-art-head-r">
+          <div id="ai-art-view-seg" class="ais-seg hidden">
+            <button type="button" class="ais-seg-btn active" data-art-view="preview">预览</button>
+            <button type="button" class="ais-seg-btn" data-art-view="source">源码</button>
+          </div>
+          <button type="button" id="btn-ai-art-bg" class="btn btn-xs btn-soft hidden" title="切换浅色 / 深色画布背景">浅色画布</button>
+          <button type="button" id="btn-ai-art-copy" class="btn btn-xs btn-soft hidden">复制</button>
+          <button type="button" id="btn-ai-art-edit" class="btn btn-xs btn-soft hidden">在线编辑</button>
+          <button type="button" id="btn-ai-art-locate" class="btn btn-xs btn-soft hidden">所在目录</button>
+          <a id="btn-ai-art-newtab" class="btn btn-xs btn-soft" target="_blank" rel="noopener">新窗口</a>
+          <a id="btn-ai-art-download" class="btn btn-xs btn-primary" download>下载</a>
+          <button type="button" id="btn-close-ai-artifact" class="icon-btn" title="关闭 (ESC)">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </header>
+      <div id="ai-art-body" class="ai-art-body"></div>
+    </div>
+  </div>

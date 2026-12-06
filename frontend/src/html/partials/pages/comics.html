@@ -1,0 +1,59 @@
+        <!-- 3.5 漫画书架 -->
+        <section id="page-comics" class="page">
+          <div class="surface-card">
+            <div class="fm-header">
+              <div class="segmented-tabs">
+                <button class="seg-btn comic-tab active" data-comic-tab="popular">热门排行</button>
+                <button class="seg-btn comic-tab" data-comic-tab="latest">最新更新</button>
+                <button class="seg-btn comic-tab" data-comic-tab="favorites">我的收藏</button>
+                <button class="seg-btn comic-tab" data-comic-tab="local">本地书架</button>
+              </div>
+              <div class="fm-tools">
+                <select id="comic-provider" class="select-pill" title="漫画源">
+                  <optgroup label="内置核心源">
+                    <option value="pica">Pica (哔咔)</option>
+                    <option value="jm">JMComic (禁漫)</option>
+                    <option value="mangadex">MangaDex</option>
+                  </optgroup>
+                  <optgroup id="venera-optgroup" label="Venera 漫画源 (加载中...)"></optgroup>
+                </select>
+                <select id="comic-lang" class="select-pill hidden" title="翻译语言">
+                  <option value="zh">中文优先</option>
+                  <option value="all">全部语言</option>
+                  <option value="en">English</option>
+                  <option value="ja">日本語</option>
+                </select>
+                <select id="pica-tt" class="select-pill" title="榜单周期">
+                  <option value="H24">24小时榜</option>
+                  <option value="D7">7天榜</option>
+                  <option value="D30">30天榜</option>
+                </select>
+                <select id="pica-sort" class="select-pill hidden" title="分类排序">
+                  <option value="ld">最多爱心</option>
+                  <option value="vd">最多观看</option>
+                  <option value="dd">最新上传</option>
+                  <option value="da">最早上传</option>
+                </select>
+                <select id="jm-time" class="select-pill hidden" title="JM 榜单周期">
+                  <option value="week">周榜</option>
+                  <option value="month">月榜</option>
+                  <option value="day">日榜</option>
+                  <option value="all">总榜</option>
+                </select>
+                <button id="btn-pica-config" class="btn btn-sm btn-soft" title="配置哔咔账号与代理">账号/代理</button>
+                <button id="btn-pica-punch" class="btn btn-sm btn-soft" title="哔咔每日打卡">打卡</button>
+                <div class="search-box">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                  <input id="comic-search" type="search" placeholder="搜索关键词或车牌/ID(#分隔)..." />
+                </div>
+                <button id="btn-comic-search" class="btn btn-sm btn-primary">搜索</button>
+              </div>
+            </div>
+            <div id="comic-cat-bar" class="comic-cat-bar hidden"></div>
+            <div id="comic-dl-banner" class="comic-dl-banner hidden"></div>
+            <div id="comic-shelf" class="comic-grid"></div>
+            <div id="comic-more-wrap" class="comic-more-wrap hidden">
+              <button id="btn-comic-more" class="btn btn-soft">加载更多</button>
+            </div>
+          </div>
+        </section>

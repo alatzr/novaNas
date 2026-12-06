@@ -24,6 +24,7 @@ import tempfile
 import threading
 import time
 import zipfile
+import media_jobs
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -1007,12 +1008,12 @@ def action_compress(base_dir: str, ids: list[str], opts: dict) -> dict:
     outputs = []
     total_orig = 0
     total_new = 0
-    workers = min(4, max(1, len(ids)))
-    if workers > 1:
-        with ThreadPoolExecutor(max_workers=workers) as ex:
-            results = list(ex.map(_run_one, ids))
-    else:
-        results = [_run_one(ids[0])]
+    with media_jobs.reserve(len(ids)) as workers:
+        if workers > 1:
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                results = list(ex.map(_run_one, ids))
+        else:
+            results = [_run_one(iid) for iid in ids]
 
     for r in results:
         if not r:

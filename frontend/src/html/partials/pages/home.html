@@ -1,0 +1,323 @@
+        <!-- 1. 系统概览 -->
+        <section id="page-home" class="page active">
+          <div class="page-head">
+            <div>
+              <h1>系统概览</h1>
+              <p id="uptime-text" class="page-sub">Huawei nova 2s · 正在读取运行状态...</p>
+            </div>
+            <div class="head-meta">
+              <span id="top-clock" class="clock-badge">--:--</span>
+            </div>
+          </div>
+
+          <div id="default-pw-banner" class="notice-bar hidden">
+            <span>安全提示：当前仍在使用初始密码，建议尽快修改。</span>
+            <button class="btn btn-sm btn-primary" data-nav="settings">前往修改</button>
+          </div>
+
+          <!-- 硬件监控环形卡片 -->
+          <div class="metrics-grid">
+            <div class="metric-card metric-card-clickable" id="card-home-cpu" title="点击调节 CPU 性能与系统守护">
+              <div class="ring-wrap">
+                <svg class="ring-svg" viewBox="0 0 64 64">
+                  <circle class="ring-bg" cx="32" cy="32" r="26"/>
+                  <circle id="ring-cpu" class="ring-fg stroke-blue" cx="32" cy="32" r="26"/>
+                </svg>
+                <span id="stat-cpu" class="ring-val">0%</span>
+              </div>
+              <div class="metric-info">
+                <div class="metric-label">处理器 <span style="opacity:.55;font-size:11px;">›</span></div>
+                <div class="metric-title">Kirin 960</div>
+                <div class="metric-sub">8 核 ARM64</div>
+              </div>
+            </div>
+
+            <div class="metric-card">
+              <div class="ring-wrap">
+                <svg class="ring-svg" viewBox="0 0 64 64">
+                  <circle class="ring-bg" cx="32" cy="32" r="26"/>
+                  <circle id="ring-mem" class="ring-fg stroke-violet" cx="32" cy="32" r="26"/>
+                </svg>
+                <span id="stat-mem" class="ring-val">0%</span>
+              </div>
+              <div class="metric-info">
+                <div class="metric-label">系统内存</div>
+                <div id="stat-mem-used" class="metric-title">--</div>
+                <div id="stat-mem-total" class="metric-sub">共 --</div>
+              </div>
+            </div>
+
+            <div class="metric-card metric-card-clickable" id="card-nas-storage" title="点击查看存储分类统计">
+              <div class="ring-wrap">
+                <svg class="ring-svg" viewBox="0 0 64 64">
+                  <circle class="ring-bg" cx="32" cy="32" r="26"/>
+                  <circle id="ring-disk" class="ring-fg stroke-teal" cx="32" cy="32" r="26"/>
+                </svg>
+                <span id="stat-disk" class="ring-val">0%</span>
+              </div>
+              <div class="metric-info">
+                <div class="metric-label">NAS 存储 <span style="opacity:.55;font-size:11px;">›</span></div>
+                <div id="stat-disk-free" class="metric-title">--</div>
+                <div id="stat-disk-total" class="metric-sub">共 --</div>
+              </div>
+            </div>
+
+            <div class="metric-card metric-card-clickable" id="card-home-battery" title="点击设置 24/7 电池防鼓包与充电控制">
+              <div class="ring-wrap">
+                <svg class="ring-svg" viewBox="0 0 64 64">
+                  <circle class="ring-bg" cx="32" cy="32" r="26"/>
+                  <circle id="ring-bat" class="ring-fg stroke-emerald" cx="32" cy="32" r="26"/>
+                </svg>
+                <span id="stat-bat" class="ring-val">--%</span>
+              </div>
+              <div class="metric-info">
+                <div class="metric-label">电池电源 <span style="opacity:.55;font-size:11px;">›</span></div>
+                <div id="stat-bat-status" class="metric-title">--</div>
+                <div id="stat-bat-temp" class="metric-sub">温度 --°C</div>
+              </div>
+            </div>
+
+            <div class="metric-card metric-net metric-card-clickable" id="card-home-net" title="点击管理 AdGuard 去广告、旁路由与 SMB">
+              <div class="metric-label">实时网络 <span style="opacity:.55;font-size:11px;">›</span></div>
+              <div class="net-speed-list">
+                <div class="net-speed-row">
+                  <span class="net-badge down">↓</span>
+                  <span id="stat-rx" class="net-num">0 B/s</span>
+                </div>
+                <div class="net-speed-row">
+                  <span class="net-badge up">↑</span>
+                  <span id="stat-tx" class="net-num">0 B/s</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="metric-card metric-clock">
+              <div class="metric-label">当前时间</div>
+              <div id="card-clock-time" class="clock-card-time">--:--:--</div>
+              <div id="card-clock-date" class="metric-sub">--/-- 周--</div>
+            </div>
+          </div>
+
+          <div class="launcher-header">
+            <div class="launcher-cats" id="launcher-cats">
+              <button class="lcat-pill active" data-lcat="pinned">⭐ 常用</button>
+              <button class="lcat-pill" data-lcat="media">影音娱乐</button>
+              <button class="lcat-pill" data-lcat="life">生活工具</button>
+              <button class="lcat-pill" data-lcat="net">服务与网络</button>
+              <button class="lcat-pill" data-lcat="all">全部</button>
+            </div>
+            <button id="btn-home-cmdk" class="launcher-search-pill" title="快速搜索应用 (Ctrl + K)">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+              <span>搜应用</span>
+              <kbd>⌘K</kbd>
+            </button>
+          </div>
+          <div class="app-launcher" id="home-app-launcher">
+            <button class="launch-tile" data-nav="files" data-app-id="files" data-cat="life">
+              <div class="tile-icon grad-blue">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">文件管理</div>
+                <div class="tile-desc">上传、整理与多选操作</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="music" data-app-id="music" data-cat="media">
+              <div class="tile-icon grad-rose">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">私人音乐</div>
+                <div class="tile-desc">网易云 VIP 与本地无损</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="ai" data-app-id="ai" data-cat="life">
+              <div class="tile-icon grad-violet">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3z" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">AI 助手</div>
+                <div class="tile-desc">智能对话、记账与控 NAS</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="media" data-app-id="media" data-cat="media">
+              <div class="tile-icon grad-rose">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="3"/><polygon points="10,8.5 16,12 10,15.5" fill="currentColor" stroke="none"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">相册与影音</div>
+                <div class="tile-desc">照片墙与电影在线播</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="comics" data-app-id="comics" data-cat="media">
+              <div class="tile-icon grad-orange">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">漫画书架</div>
+                <div class="tile-desc">本地 CBZ 与 67+ 漫画源</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="anime" data-app-id="anime" data-cat="media">
+              <div class="tile-icon grad-pink">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="5" width="20" height="14" rx="2.5"/><polygon points="10 9 15 12 10 15 10 9"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">影视中心</div>
+                <div class="tile-desc">动漫 / 影视库 / 短剧 / 电视直播</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="memo" data-app-id="memo" data-cat="life">
+              <div class="tile-icon grad-amber">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">备忘录</div>
+                <div class="tile-desc">Markdown 笔记、待办清单与云同步</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="ytdlp" data-app-id="ytdlp" data-cat="life">
+              <div class="tile-icon grad-emerald">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">全网下载</div>
+                <div class="tile-desc">抖音 / B站 / X / YouTube</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="bills" data-app-id="bills" data-cat="life">
+              <div class="tile-icon grad-amber">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M2 10h20M6 15h4" stroke-linecap="round"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">账单统计</div>
+                <div class="tile-desc">AI 自动记账与收支分析</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="fitness" data-app-id="fitness" data-cat="life">
+              <div class="tile-icon grad-emerald">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">健身与饮食</div>
+                <div class="tile-desc">居家课表、拍照识餐与 AI 私教</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="imgstudio" data-app-id="imgstudio" data-cat="life">
+              <div class="tile-icon grad-amber">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">图片工坊</div>
+                <div class="tile-desc">裁剪压缩、格式互转、GIF 与拼图</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="hot" data-app-id="hot" data-cat="life">
+              <div class="tile-icon grad-rose">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2c.5 3.5-2 5.5-2 8.5a4 4 0 1 0 8 0c0-3.5-2.5-6-6-8.5z"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">全网热榜</div>
+                <div class="tile-desc">B站 / 微博 / 抖音 / GitHub</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="games" data-app-id="games" data-cat="media">
+              <div class="tile-icon grad-indigo">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M6 12h4M8 10v4M15 11h.01M17 13h.01" stroke-linecap="round"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">云游戏厅</div>
+                <div class="tile-desc">GBA / NES / SFC 云存档</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="privacy" data-app-id="privacy" data-cat="net">
+              <div class="tile-icon grad-blue">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z"/><path d="M9 12l2 2 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">网络隐私</div>
+                <div class="tile-desc">蹭网检测 / 测速 / 密码箱</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="pc" data-app-id="pc" data-cat="net">
+              <div class="tile-icon">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="3" width="20" height="14" rx="2.5"/><path d="M8 21h8M12 17v4" stroke-linecap="round"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">我的电脑</div>
+                <div class="tile-desc">Fedora 远控 / 音量 / 终端</div>
+              </div>
+            </button>
+
+            <a id="link-qb" class="launch-tile" href="#" target="_blank" rel="noopener" data-app-id="qb" data-cat="net">
+              <div class="tile-icon grad-cyan">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">磁力下载 <span id="dot-qb" class="status-dot"></span></div>
+                <div class="tile-desc">qBittorrent 挂机下载</div>
+              </div>
+            </a>
+
+            <a id="link-openlist" class="launch-tile" href="#" target="_blank" rel="noopener" data-app-id="openlist" data-cat="net">
+              <div class="tile-icon grad-indigo">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">网盘聚合 <span id="dot-openlist" class="status-dot"></span></div>
+                <div class="tile-desc">OpenList 与 WebDAV</div>
+              </div>
+            </a>
+
+            <button class="launch-tile" data-nav="connect" data-app-id="connect" data-cat="net">
+              <div class="tile-icon grad-amber">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">电视与挂载 <span id="dot-dlna" class="status-dot"></span></div>
+                <div class="tile-desc">DLNA / WebDAV 挂载</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="connect" data-focus-wol="1" data-app-id="wol" data-cat="net">
+              <div class="tile-icon grad-cyan">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18.36 6.64a9 9 0 1 1-12.73 0M12 2v10" stroke-linecap="round"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">远程开机</div>
+                <div class="tile-desc">局域网 WOL 唤醒电脑</div>
+              </div>
+            </button>
+          </div>
+
+          <!-- 跨端共享便签（存储分类统计已移至上方「NAS 存储」点击浮窗） -->
+          <div style="margin-top:22px;">
+            <div class="surface-card">
+              <div class="card-title-row">
+                <h3>跨端共享剪贴板 / 便签</h3>
+                <button id="btn-clear-notes" class="btn btn-xs btn-ghost">清空</button>
+              </div>
+              <form id="note-form" class="note-input-row">
+                <input id="note-input" class="field-input note-field" type="text" placeholder="文字、截图(Ctrl+V)或传 ≤50MB 临时文件(24h释放)..." />
+                <input id="note-file-input" type="file" multiple class="hidden" />
+                <button type="button" id="btn-note-upload" class="btn btn-sm btn-soft" title="上传图片或 ≤50MB 文件">📎 文件</button>
+                <button type="submit" class="btn btn-sm btn-primary">发送</button>
+              </form>
+              <div id="notes-list" class="notes-list"></div>
+            </div>
+          </div>
+        </section>

@@ -1,0 +1,182 @@
+  <!-- 服务未启动警告浮窗（支持一键启动并打开） -->
+  <div id="svc-warn-modal" class="dialog-backdrop glass-modal-backdrop hidden">
+    <div class="dialog-card glass-storage-card" style="max-width:400px;">
+      <div class="dialog-head" style="margin-bottom:10px;">
+        <h3 id="svc-warn-title" style="margin:0;">服务未启动</h3>
+        <button id="btn-close-svc-warn" class="icon-btn" title="关闭">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <p id="svc-warn-desc" class="muted-text" style="font-size:13.5px;line-height:1.6;margin:0 0 18px;"></p>
+      <div class="btn-group" style="justify-content:flex-end;flex-wrap:wrap;gap:8px;">
+        <button type="button" id="btn-svc-warn-cancel" class="btn btn-sm btn-ghost">取消</button>
+        <button type="button" id="btn-svc-warn-settings" class="btn btn-sm btn-soft">去设置查看</button>
+        <button type="button" id="btn-svc-warn-start" class="btn btn-sm btn-primary">一键启动并打开</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 存储分类统计毛玻璃浮窗（统一黑曜石香槟金风格 · 可拖拽） -->
+  <div id="storage-modal" class="dialog-backdrop glass-modal-backdrop float-modal-backdrop hidden">
+    <div class="dialog-card hwctrl-modal-card float-modal-card">
+      <div class="dialog-head float-drag-handle" title="按住顶栏可拖拽移动">
+        <div class="hwctrl-head-left">
+          <span class="float-drag-grip" aria-hidden="true">⋮⋮</span>
+          <h3 style="margin:0;">存储分类统计</h3>
+          <span class="hwctrl-badge">NAS 存储</span>
+        </div>
+        <div class="btn-group">
+          <button type="button" id="btn-refresh-storage" class="btn btn-xs btn-soft">刷新</button>
+          <button type="button" id="btn-close-storage" class="icon-btn" title="返回/关闭">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+      <div id="storage-breakdown" class="storage-list hwctrl-storage-list" style="margin-top:14px;">
+        <div class="muted-text">正在统计各目录占用...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 概览硬件快捷控制浮窗（处理器 / 电池 / 网络与高级服务 · 可拖拽） -->
+  <div id="hwctrl-modal" class="dialog-backdrop glass-modal-backdrop float-modal-backdrop hidden">
+    <div class="dialog-card hwctrl-modal-card float-modal-card">
+      <div class="dialog-head float-drag-handle" title="按住顶栏可拖拽移动">
+        <div class="hwctrl-head-left">
+          <span class="float-drag-grip" aria-hidden="true">⋮⋮</span>
+          <h3 id="hwctrl-title" style="margin:0;">硬件与高级服务</h3>
+          <span id="hwctrl-badge" class="hwctrl-badge">检测中...</span>
+        </div>
+        <div class="btn-group">
+          <button type="button" id="btn-hwctrl-refresh" class="btn btn-xs btn-soft">刷新</button>
+          <button type="button" id="btn-hwctrl-close" class="icon-btn" title="关闭">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="hwctrl-tabs" id="hwctrl-tabs">
+        <button type="button" class="hwctrl-tab active" data-hwtab="cpu">处理器</button>
+        <button type="button" class="hwctrl-tab" data-hwtab="battery">电池充电</button>
+        <button type="button" class="hwctrl-tab" data-hwtab="net">去广告 · 旁路由 · SMB</button>
+      </div>
+
+      <div id="hwctrl-offline" class="hwctrl-offline hidden">未检测到 Root 硬件控制守护进程，请确认手机已带 Root 启动。</div>
+
+      <!-- Tab 1: 处理器性能调度 & 守护 -->
+      <div id="hw-pane-cpu" class="hwctrl-pane">
+        <div class="hwctrl-section">
+          <div class="hwctrl-sec-head">
+            <div class="hwctrl-sec-title">Kirin 960 CPU 性能调度</div>
+            <div id="hw-cpu-sub" class="hwctrl-sec-sub">当前：--</div>
+          </div>
+          <div class="hwctrl-gov-grid" id="hw-cpu-btns">
+            <button type="button" class="hwctrl-gov-card" data-hw-gov="powersave">
+              <div class="hwctrl-gov-name">节能模式</div>
+              <div class="hwctrl-gov-desc">powersave · 低温省电</div>
+            </button>
+            <button type="button" class="hwctrl-gov-card" data-hw-gov="interactive">
+              <div class="hwctrl-gov-name">均衡模式</div>
+              <div class="hwctrl-gov-desc">interactive · 日常推荐</div>
+            </button>
+            <button type="button" class="hwctrl-gov-card" data-hw-gov="performance">
+              <div class="hwctrl-gov-name">性能模式</div>
+              <div class="hwctrl-gov-desc">performance · 满频响应</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="hwctrl-section">
+          <div class="hwctrl-sec-head">
+            <div class="hwctrl-sec-title">Root 守护与安全重启</div>
+            <div id="hw-guard-sub" class="hwctrl-sec-sub">--</div>
+          </div>
+          <details class="hwctrl-log-details">
+            <summary>查看守护与旁路由日志</summary>
+            <pre id="hw-guard-logs" class="log-viewer" style="max-height:140px;margin-top:8px;">加载中...</pre>
+          </details>
+          <div class="btn-group" style="margin-top:10px;flex-wrap:wrap;">
+            <button type="button" id="btn-hw-reboot-root" class="btn btn-xs btn-danger">一键带 Root 重启 (Recovery)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: 电池防鼓包硬件保护 -->
+      <div id="hw-pane-battery" class="hwctrl-pane hidden">
+        <div class="hwctrl-section">
+          <div class="hwctrl-sec-head">
+            <div class="hwctrl-sec-title">24/7 电池防鼓包硬件保护</div>
+            <div id="hw-bat-sub" class="hwctrl-sec-sub">--</div>
+          </div>
+          <div id="hw-bat-meta" class="hwctrl-meta-strip">--</div>
+          <div class="hwctrl-bat-grid">
+            <label class="hwctrl-field">
+              <span>停充电量 (%)</span>
+              <input id="hw-stop-pct" class="field-input" type="number" min="45" max="100" value="75" />
+            </label>
+            <label class="hwctrl-field">
+              <span>复充电量 (%)</span>
+              <input id="hw-start-pct" class="field-input" type="number" min="20" max="95" value="60" />
+            </label>
+            <label class="hwctrl-field">
+              <span>高温停充 (°C)</span>
+              <input id="hw-max-temp" class="field-input" type="number" min="35" max="50" value="42" />
+            </label>
+          </div>
+          <div class="btn-group" style="margin-top:12px;flex-wrap:wrap;">
+            <button type="button" id="btn-hw-bat-save" class="btn btn-sm btn-primary">保存保护阈值</button>
+            <button type="button" id="btn-hw-chg-toggle" class="btn btn-sm btn-soft">立即停充</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 3: AdGuard 去广告 / 无感旁路由 / SMB -->
+      <div id="hw-pane-net" class="hwctrl-pane hidden">
+        <div class="hwctrl-section">
+          <div class="hwctrl-sec-head">
+            <div class="hwctrl-sec-title">
+              <span>AdGuard Home 全屋去广告</span>
+              <span id="hw-agh-pill" class="home-netguard-pill ok">防护中</span>
+            </div>
+            <div id="hw-agh-sub" class="hwctrl-sec-sub">加载中...</div>
+          </div>
+          <div class="btn-group" style="flex-wrap:wrap;gap:6px;">
+            <button type="button" id="btn-hw-agh-pause" class="btn btn-xs btn-soft">暂停 5 分钟</button>
+            <a id="btn-hw-agh-open" class="btn btn-xs btn-primary" href="#" target="_blank" rel="noopener">管理面板 ↗</a>
+            <button type="button" id="btn-hw-agh-restart" class="btn btn-xs btn-soft">重启服务</button>
+          </div>
+        </div>
+
+        <div class="hwctrl-section">
+          <div class="hwctrl-sec-head">
+            <div class="hwctrl-sec-title">
+              <span>全家无感旁路由 (透明网关)</span>
+              <span id="hw-gw-pill" class="home-netguard-pill gw">已开启</span>
+            </div>
+            <div id="hw-gw-sub" class="hwctrl-sec-sub">加载中...</div>
+          </div>
+          <div id="hw-gw-guide" class="hwctrl-sec-sub" style="margin-bottom:8px;line-height:1.55;">--</div>
+          <div class="hwctrl-checks">
+            <label><input type="checkbox" id="hw-gw-dns-hijack" checked /> <span>劫持局域网强制 DNS（53 → AdGuard）</span></label>
+            <label><input type="checkbox" id="hw-gw-block-quic" checked /> <span>屏蔽转发 QUIC (UDP 443) 加速代理</span></label>
+          </div>
+          <div class="btn-group" style="margin-top:9px;flex-wrap:wrap;gap:6px;">
+            <button type="button" id="btn-hw-gw-toggle" class="btn btn-xs btn-primary">开启旁路由</button>
+            <button type="button" id="btn-hw-gw-save" class="btn btn-xs btn-soft">保存选项并应用</button>
+          </div>
+        </div>
+
+        <div class="hwctrl-section">
+          <div class="hwctrl-sec-head">
+            <div class="hwctrl-sec-title">SMB 局域网硬盘 (445) &amp; 原生 chroot</div>
+            <div id="hw-smb-sub" class="hwctrl-sec-sub">加载中...</div>
+          </div>
+          <div class="btn-group" style="flex-wrap:wrap;gap:6px;">
+            <button type="button" id="btn-hw-smb-copy" class="btn btn-xs btn-soft">复制共享地址</button>
+            <button type="button" id="btn-hw-smb-restart" class="btn btn-xs btn-soft">重启 SMB</button>
+            <button type="button" id="btn-hw-chroot-restart" class="btn btn-xs btn-soft">重启原生 chroot</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>

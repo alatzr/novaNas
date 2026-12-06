@@ -1,0 +1,116 @@
+/* ================= IPTV Live TV ================= */
+.iptv-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+  align-items: start;
+}
+.iptv-video-box {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.iptv-video-box video {
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: #000;
+}
+.iptv-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text-3);
+  font-size: 13.5px;
+  background: radial-gradient(circle at center, #111827 0%, #05070c 100%);
+  pointer-events: none;
+}
+.iptv-now-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.iptv-now-title { font-size: 15px; font-weight: 600; }
+.iptv-list-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.iptv-channel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 540px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 2px;
+}
+.iptv-ch-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid transparent;
+  text-align: left;
+  transition: background 0.14s, border-color 0.14s;
+}
+.iptv-ch-btn:hover { background: rgba(255, 255, 255, 0.08); }
+.iptv-ch-btn.active {
+  background: rgba(59, 130, 246, 0.18);
+  border-color: rgba(59, 130, 246, 0.55);
+}
+.iptv-ch-logo {
+  width: 34px;
+  height: 24px;
+  border-radius: 5px;
+  object-fit: contain;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 2px;
+  flex-shrink: 0;
+}
+.iptv-ch-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.iptv-ch-lines {
+  font-size: 11px;
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+
+@media (max-width: 960px) {
+  .iptv-layout { grid-template-columns: 1fr; }
+  .iptv-channel-list { max-height: 46vh; }
+}
+
+@media (max-width: 768px) {
+  .comic-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .comic-card { border-radius: 9px; }
+  .comic-card-title { font-size: 11.5px; }
+  .comic-chapters { grid-template-columns: 1fr; }
+  .comic-detail-hero { gap: 12px; padding: 12px; }
+  .comic-detail-cover { width: 82px; height: 112px; }
+}

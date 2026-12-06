@@ -1,0 +1,15 @@
+{
+  "name": "novanas-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Modular frontend architecture and zero-dependency Node v22 bundler for NovaNAS",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node build.mjs --check",
+    "dist": "node build.mjs --dist"
+  }
+}

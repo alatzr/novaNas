@@ -1,0 +1,112 @@
+  <!-- 漫画章节详情弹窗 -->
+  <div id="comic-detail-modal" class="dialog-overlay hidden">
+    <div class="dialog-card comic-detail-card">
+      <div class="dialog-head">
+        <span id="comic-detail-title">漫画详情</span>
+        <button id="comic-detail-close" class="icon-btn">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="comic-detail-hero">
+        <img id="comic-detail-cover" class="comic-detail-cover" src="" alt="" />
+        <div class="comic-detail-meta">
+          <h3 id="comic-detail-name">--</h3>
+          <div id="comic-detail-tags" class="comic-tags"></div>
+          <p id="comic-detail-desc" class="comic-desc"></p>
+          <div class="btn-group" style="margin-top:10px;align-items:center;">
+            <button id="btn-comic-continue" class="btn btn-sm btn-primary">开始阅读</button>
+            <button id="btn-comic-fav" class="btn btn-sm btn-soft">收藏</button>
+            <button id="btn-comic-delete" class="btn btn-sm btn-danger hidden">删除本地</button>
+            <button id="btn-comic-batch-dl" class="btn btn-sm btn-soft hidden">批量缓存全本</button>
+            <label id="comic-cbz-wrap" class="cbz-toggle hidden">
+              <input id="comic-pack-cbz" type="checkbox" checked />
+              <span>打包 CBZ</span>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="comic-ch-head" style="display:flex;align-items:center;justify-content:space-between;padding:8px 18px 4px;border-top:1px solid var(--border);">
+        <span id="comic-ch-count" style="font-size:12px;color:var(--text-dim);">章节列表</span>
+        <button id="btn-comic-ch-sort" class="btn btn-xs btn-soft" title="正序/倒序切换">正序 ↑</button>
+      </div>
+      <div id="comic-chapter-list" class="comic-chapters"></div>
+    </div>
+  </div>
+
+  <!-- 沉浸式漫画阅读器 -->
+  <div id="comic-reader" class="comic-reader hidden">
+    <div id="reader-top" class="reader-bar reader-top">
+      <button id="reader-close" class="icon-btn light-btn" title="退出阅读">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div id="reader-title" class="lightbox-title">漫画阅读器</div>
+      <button id="reader-mode-btn" class="btn btn-xs btn-soft">条漫模式</button>
+    </div>
+
+    <div id="reader-stage" class="reader-stage"></div>
+
+    <div id="reader-bottom" class="reader-bar reader-bottom">
+      <button id="reader-toc-btn" class="btn btn-xs btn-soft" title="章节目录">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" stroke-linecap="round"/></svg>
+        <span>目录</span>
+      </button>
+      <button id="reader-prev-ch" class="btn btn-xs btn-soft">上一话</button>
+      <div class="reader-progress-wrap">
+        <input id="reader-slider" class="zoom-slider reader-slider" type="range" min="1" max="1" value="1" />
+        <span id="reader-page-num" class="reader-page-num">1 / 1</span>
+      </div>
+      <button id="reader-next-ch" class="btn btn-xs btn-primary">下一话</button>
+    </div>
+
+    <!-- 阅读器内章节目录抽屉（桌面右侧抽屉 / 手机底部抽屉） -->
+    <div id="reader-toc-backdrop" class="reader-toc-backdrop hidden"></div>
+    <div id="reader-toc-drawer" class="reader-toc-drawer hidden">
+      <div class="toc-handle"></div>
+      <div class="toc-head">
+        <div class="toc-head-info">
+          <div id="toc-manga-title" class="toc-title">章节目录</div>
+          <div id="toc-count" class="toc-sub">共 0 话</div>
+        </div>
+        <div class="btn-group">
+          <button id="toc-sort-btn" class="btn btn-xs btn-soft" title="正序/倒序切换">正序 ↑</button>
+          <button id="toc-close-btn" class="icon-btn">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="toc-search-wrap">
+        <input id="toc-search" class="field-input toc-search-input" type="search" placeholder="快速查找章节..." />
+      </div>
+      <div id="toc-list" class="toc-list"></div>
+    </div>
+  </div>
+
+  <!-- Pica 账号与代理配置弹窗 -->
+  <div id="pica-config-modal" class="dialog-overlay hidden">
+    <div class="dialog-card">
+      <div class="dialog-head">
+        <span>Pica (哔咔) 账号与代理配置</span>
+        <button id="pica-config-close" class="icon-btn">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="pica-config-form" class="stack-form" style="padding:16px;">
+        <input id="pica-account" class="field-input" type="text" placeholder="哔咔账号（邮箱/用户名）" required />
+        <input id="pica-password" class="field-input" type="password" placeholder="哔咔密码（已保存可留空）" />
+        <input id="pica-proxy" class="field-input" type="text" placeholder="可选代理地址，如 http://192.168.1.x:7890" />
+        <div class="btn-group">
+          <select id="pica-channel" class="select-pill" style="flex:1;">
+            <option value="2">分流 2（推荐）</option>
+            <option value="1">分流 1</option>
+            <option value="3">分流 3</option>
+          </select>
+          <select id="pica-quality" class="select-pill" style="flex:1;">
+            <option value="original">原图画质</option>
+            <option value="high">高清画质</option>
+            <option value="medium">中等画质</option>
+          </select>
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">保存并登录</button>
+      </form>
+    </div>
+  </div>
