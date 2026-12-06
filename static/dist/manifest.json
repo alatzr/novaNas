@@ -2,11 +2,11 @@
   "generator": "novanas/frontend/build.mjs",
   "assets": {
     "style.css": {
-      "version": "1c4e2b30d8",
-      "url": "/style.css?v=1c4e2b30d8",
-      "bytes": 362782,
-      "gzipBytes": 59611,
-      "lines": 14652,
+      "version": "c49b3a7256",
+      "url": "/style.css?v=c49b3a7256",
+      "bytes": 365112,
+      "gzipBytes": 59973,
+      "lines": 14754,
       "moduleCount": 33,
       "modules": [
         "00-tokens.css",
@@ -45,12 +45,12 @@
       ]
     },
     "app.js": {
-      "version": "ffdb33b7a5",
-      "url": "/app.js?v=ffdb33b7a5",
-      "bytes": 884729,
-      "gzipBytes": 208521,
-      "lines": 20557,
-      "moduleCount": 31,
+      "version": "757dfdd9ec",
+      "url": "/app.js?v=757dfdd9ec",
+      "bytes": 486719,
+      "gzipBytes": 118176,
+      "lines": 11639,
+      "moduleCount": 19,
       "modules": [
         "core/dom.js",
         "core/state.js",
@@ -62,34 +62,22 @@
         "modules/overview-nav.js",
         "modules/pc.js",
         "modules/music-ncm.js",
-        "modules/games.js",
-        "modules/anime.js",
-        "modules/ytdlp.js",
-        "modules/bills.js",
-        "modules/fitness.js",
-        "modules/hot-privacy-wol.js",
         "core/router.js",
         "modules/files.js",
         "modules/media-lightbox.js",
-        "modules/comics.js",
         "modules/ops-tools.js",
         "modules/proxy.js",
-        "modules/rootctl.js",
         "modules/memos.js",
-        "modules/iptv.js",
         "core/events.js",
-        "modules/image-studio.js",
-        "modules/drama.js",
-        "modules/media-hub.js",
         "modules/command_palette.js",
         "bootstrap.js"
       ]
     },
     "index.html": {
-      "version": "40a67ffdcf",
-      "bytes": 339591,
-      "gzipBytes": 64950,
-      "lines": 5264,
+      "version": "e4f643e9c1",
+      "bytes": 340465,
+      "gzipBytes": 65261,
+      "lines": 5276,
       "partialCount": 34,
       "partials": [
         "partials/login.html",
@@ -126,6 +114,161 @@
         "partials/pages/ytdlp.html",
         "partials/sidebar.html",
         "partials/topbar.html"
+      ]
+    },
+    "share/memo-share.html": {
+      "version": "c393118d5b",
+      "bytes": 44356,
+      "gzipBytes": 12204,
+      "placeholders": [
+        "{{PAGE_TITLE}}",
+        "{{PERM_CLS}}",
+        "{{PERM_LABEL}}",
+        "{{TOP_ACTIONS_HTML}}",
+        "{{RO_HEADER_CLS}}",
+        "{{RO_META_HTML}}",
+        "{{BODY_CLS}}",
+        "{{BODY_HTML}}",
+        "{{EDIT_AREA_HTML}}",
+        "{{SHARE_BOOT_JSON}}"
+      ]
+    },
+    "manifest.webmanifest": {
+      "version": "f10341ecf1",
+      "url": "/static/manifest.webmanifest",
+      "bytes": 491,
+      "gzipBytes": 262
+    },
+    "sw.js": {
+      "version": "f4195a4d65",
+      "url": "/static/sw.js",
+      "bytes": 1939,
+      "gzipBytes": 837
+    }
+  },
+  "chunks": {
+    "fitness": {
+      "version": "30f434ecc1",
+      "url": "/static/chunks/fitness.js?v=30f434ecc1",
+      "file": "chunks/fitness.js",
+      "bytes": 88847,
+      "gzipBytes": 21989,
+      "pages": [
+        "fitness"
+      ],
+      "modules": [
+        "modules/fitness.js"
+      ]
+    },
+    "imgstudio": {
+      "version": "6c3f7bb885",
+      "url": "/static/chunks/imgstudio.js?v=6c3f7bb885",
+      "file": "chunks/imgstudio.js",
+      "bytes": 60656,
+      "gzipBytes": 14410,
+      "pages": [
+        "imgstudio"
+      ],
+      "modules": [
+        "modules/image-studio.js"
+      ]
+    },
+    "anime": {
+      "version": "d232f03ced",
+      "url": "/static/chunks/anime.js?v=d232f03ced",
+      "file": "chunks/anime.js",
+      "bytes": 114755,
+      "gzipBytes": 26050,
+      "pages": [
+        "anime",
+        "drama",
+        "iptv"
+      ],
+      "modules": [
+        "modules/iptv.js",
+        "modules/drama.js",
+        "modules/media-hub.js",
+        "modules/anime.js"
+      ]
+    },
+    "comics": {
+      "version": "28426188b9",
+      "url": "/static/chunks/comics.js?v=28426188b9",
+      "file": "chunks/comics.js",
+      "bytes": 45717,
+      "gzipBytes": 10845,
+      "pages": [
+        "comics"
+      ],
+      "modules": [
+        "modules/comics.js"
+      ]
+    },
+    "games": {
+      "version": "ec1b95d44d",
+      "url": "/static/chunks/games.js?v=ec1b95d44d",
+      "file": "chunks/games.js",
+      "bytes": 29390,
+      "gzipBytes": 8011,
+      "pages": [
+        "games"
+      ],
+      "modules": [
+        "modules/games.js"
+      ]
+    },
+    "bills": {
+      "version": "9956cda795",
+      "url": "/static/chunks/bills.js?v=9956cda795",
+      "file": "chunks/bills.js",
+      "bytes": 31047,
+      "gzipBytes": 9111,
+      "pages": [
+        "bills"
+      ],
+      "modules": [
+        "modules/bills.js"
+      ]
+    },
+    "rootctl": {
+      "version": "d60960d5ef",
+      "url": "/static/chunks/rootctl.js?v=d60960d5ef",
+      "file": "chunks/rootctl.js",
+      "bytes": 27520,
+      "gzipBytes": 5849,
+      "pages": [
+        "settings"
+      ],
+      "modules": [
+        "modules/rootctl.js"
+      ]
+    },
+    "ytdlp": {
+      "version": "5c20874d88",
+      "url": "/static/chunks/ytdlp.js?v=5c20874d88",
+      "file": "chunks/ytdlp.js",
+      "bytes": 3634,
+      "gzipBytes": 1549,
+      "pages": [
+        "ytdlp"
+      ],
+      "modules": [
+        "modules/ytdlp.js"
+      ]
+    },
+    "hot-privacy-wol": {
+      "version": "195d6a2001",
+      "url": "/static/chunks/hot-privacy-wol.js?v=195d6a2001",
+      "file": "chunks/hot-privacy-wol.js",
+      "bytes": 16978,
+      "gzipBytes": 5268,
+      "pages": [
+        "hot",
+        "privacy",
+        "connect"
+      ],
+      "modules": [
+        "modules/hot-privacy-wol.js"
       ]
     }
   }

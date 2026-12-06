@@ -1,12 +1,17 @@
-"""Thumbnail generation, external subtitle discovery/WebVTT conversion, and media scanner."""
+"""Thumbnail generation, external subtitle discovery/WebVTT conversion, EXIF photo timeline, and media scanner."""
 
+from collections import OrderedDict, deque
+from datetime import datetime
 import hashlib
 import os
+import posixpath
 import re
 import shutil
+import struct
 import subprocess
 import threading
 import time
+from urllib.parse import quote
 
 from ..core.auth import make_media_token
 from ..core.config import (
@@ -23,7 +28,7 @@ from ..core.config import (
     ImageOps,
     _thumb_sem,
 )
-from ..core.storage import detect_external_sd, to_rel_path
+from ..core.storage import detect_external_sd, safe_nas_path, to_rel_path
 
 
 def extract_video_frame(full_path: str, out_jpg: str) -> bool:
@@ -572,3 +577,444 @@ def scan_media():
     videos.sort(key=lambda x: x["mtime"], reverse=True)
     photos.sort(key=lambda x: x["mtime"], reverse=True)
     return {"videos": videos[:300], "photos": photos[:300]}
+
+
+# ================= Pure-Python EXIF Photo Timeline & Thumb Pre-Warming =================
+_EXIF_READ_LIMIT = 65536
+_EXIF_CACHE_MAX = 10000
+_JPEG_EXTS = {".jpg", ".jpeg"}
+_TIMELINE_IMAGE_EXTS = IMAGE_EXTS | {".heic", ".avif"}
+_TIMELINE_SKIP_DIRS = {"backups", "thumbs", "clipboard_tmp", ".git", "__pycache__"}
+_EXIF_DT_RE = re.compile(r"^(\d{4})[:\-/](\d{2})[:\-/](\d{2})\s+(\d{2}):(\d{2}):(\d{2})")
+
+_exif_cache_lock = threading.Lock()
+_exif_ts_cache: "OrderedDict[tuple[str, int, int], tuple[int, str]]" = OrderedDict()
+
+
+def _parse_exif_datetime(raw_text: str):
+    """Parse EXIF 'YYYY:MM:DD HH:MM:SS' into a positive unix timestamp int or None."""
+    if not raw_text:
+        return None
+    s = raw_text.replace("\x00", "").strip()
+    m = _EXIF_DT_RE.match(s)
+    if not m:
+        return None
+    try:
+        year, month, day, hour, minute, second = (int(g) for g in m.groups())
+        if year < 1970 or year > 2100:
+            return None
+        ts = int(datetime(year, month, day, hour, minute, second).timestamp())
+        return ts if ts >= 0 else None
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def _read_tiff_ascii(tiff: bytes, endian: str, typ: int, count: int, val_field_off: int):
+    """Read an ASCII TIFF tag value from an EXIF TIFF block."""
+    if typ != 2 or count <= 0 or count > 256:
+        return None
+    tlen = len(tiff)
+    if val_field_off + 4 > tlen:
+        return None
+    if count <= 4:
+        raw = tiff[val_field_off : val_field_off + count]
+    else:
+        data_off = struct.unpack_from(endian + "I", tiff, val_field_off)[0]
+        if data_off >= tlen:
+            return None
+        raw = tiff[data_off : min(data_off + count, tlen)]
+    return raw.split(b"\x00", 1)[0].decode("ascii", errors="ignore")
+
+
+def _scan_ifd_dates(tiff: bytes, endian: str, ifd_off: int):
+    """Scan a single TIFF IFD for EXIF date tags and ExifIFD pointer (0x8769)."""
+    dates = {}
+    exif_ifd_off = None
+    tlen = len(tiff)
+    if ifd_off < 0 or ifd_off + 2 > tlen:
+        return dates, exif_ifd_off
+    num_entries = struct.unpack_from(endian + "H", tiff, ifd_off)[0]
+    num_entries = min(num_entries, 512)
+    for idx in range(num_entries):
+        ent_off = ifd_off + 2 + idx * 12
+        if ent_off + 12 > tlen:
+            break
+        tag, typ, count = struct.unpack_from(endian + "HHI", tiff, ent_off)
+        val_off = ent_off + 8
+        if tag == 0x8769:
+            if typ in (4, 9) and count >= 1:
+                exif_ifd_off = struct.unpack_from(endian + "I", tiff, val_off)[0]
+            elif typ == 3 and count == 1:
+                exif_ifd_off = struct.unpack_from(endian + "H", tiff, val_off)[0]
+        elif tag in (0x9003, 0x9004, 0x0132):
+            raw_str = _read_tiff_ascii(tiff, endian, typ, count, val_off)
+            ts = _parse_exif_datetime(raw_str)
+            if ts is not None and tag not in dates:
+                dates[tag] = ts
+    return dates, exif_ifd_off
+
+
+def _parse_tiff_exif_ts(tiff: bytes):
+    """Parse a TIFF block (II little-endian or MM big-endian) for EXIF capture timestamp."""
+    if len(tiff) < 8:
+        return None
+    byte_order = tiff[0:2]
+    if byte_order == b"II":
+        endian = "<"
+    elif byte_order == b"MM":
+        endian = ">"
+    else:
+        return None
+    if struct.unpack_from(endian + "H", tiff, 2)[0] != 42:
+        return None
+    ifd0_off = struct.unpack_from(endian + "I", tiff, 4)[0]
+    ifd0_dates, exif_ifd_off = _scan_ifd_dates(tiff, endian, ifd0_off)
+    exif_dates = {}
+    if exif_ifd_off is not None and exif_ifd_off != ifd0_off and 0 < exif_ifd_off < len(tiff):
+        exif_dates, _ = _scan_ifd_dates(tiff, endian, exif_ifd_off)
+    for candidate in (
+        exif_dates.get(0x9003),  # DateTimeOriginal
+        exif_dates.get(0x9004),  # DateTimeDigitized
+        ifd0_dates.get(0x9003),
+        ifd0_dates.get(0x9004),
+        ifd0_dates.get(0x0132),  # DateTime
+        exif_dates.get(0x0132),
+    ):
+        if candidate is not None:
+            return candidate
+    return None
+
+
+def _extract_jpeg_exif_ts(abs_path: str):
+    """Read at most first 64KB of a JPEG and walk APP1 'Exif\\0\\0' segments."""
+    try:
+        with open(abs_path, "rb") as f:
+            data = f.read(_EXIF_READ_LIMIT)
+    except OSError:
+        return None
+    n = len(data)
+    if n < 4 or data[0:2] != b"\xff\xd8":
+        return None
+    pos = 2
+    while pos + 1 < n:
+        if data[pos] != 0xFF:
+            break
+        while pos < n and data[pos] == 0xFF:
+            pos += 1
+        if pos >= n:
+            break
+        marker = data[pos]
+        pos += 1
+        # EOI or SOS (entropy-coded scan data follows; no APP1 metadata after SOS)
+        if marker in (0xD9, 0xDA):
+            break
+        # Standalone markers without a length payload
+        if marker in (0xD8, 0x01) or (0xD0 <= marker <= 0xD7):
+            continue
+        if pos + 2 > n:
+            break
+        seg_len = struct.unpack_from(">H", data, pos)[0]
+        if seg_len < 2:
+            break
+        seg_start = pos + 2
+        seg_end = pos + seg_len
+        if marker == 0xE1 and seg_start + 6 <= n and data[seg_start : seg_start + 6] == b"Exif\x00\x00":
+            tiff = data[seg_start + 6 : min(seg_end, n)]
+            ts = _parse_tiff_exif_ts(tiff)
+            if ts is not None:
+                return ts
+        if seg_end > n:
+            break
+        pos = seg_end
+    return None
+
+
+def extract_photo_taken_ts(abs_path: str, _stat=None):
+    """Extract capture timestamp for a photo, returning (unix_ts, 'exif' | 'mtime').
+
+    Reads at most 64KB of JPEG APP1/EXIF headers in pure Python with LRU caching
+    keyed by (abs_path, size, mtime_ns) and clean fallback to file st_mtime.
+    """
+    try:
+        st = _stat if _stat is not None else os.stat(abs_path)
+    except OSError:
+        return 0, "mtime"
+
+    cache_key = (abs_path, st.st_size, st.st_mtime_ns)
+    with _exif_cache_lock:
+        cached = _exif_ts_cache.get(cache_key)
+        if cached is not None:
+            _exif_ts_cache.move_to_end(cache_key)
+            return cached
+
+    ext = os.path.splitext(abs_path)[1].lower()
+    exif_ts = _extract_jpeg_exif_ts(abs_path) if ext in _JPEG_EXTS else None
+    if exif_ts is not None:
+        result = (exif_ts, "exif")
+    else:
+        result = (int(st.st_mtime), "mtime")
+
+    with _exif_cache_lock:
+        _exif_ts_cache[cache_key] = result
+        _exif_ts_cache.move_to_end(cache_key)
+        while len(_exif_ts_cache) > _EXIF_CACHE_MAX:
+            _exif_ts_cache.popitem(last=False)
+    return result
+
+
+def _resolve_dir_in_root(nas_root: str, rel_dir: str = ""):
+    """Safely resolve rel_dir inside nas_root, never allowing escape outside root."""
+    root_real = os.path.realpath(nas_root or NAS_ROOT)
+    raw = (rel_dir or "").replace("\\", "/").strip()
+    if ".." in [seg for seg in raw.split("/") if seg]:
+        raise ValueError("Invalid path")
+    if root_real == os.path.realpath(NAS_ROOT):
+        target = safe_nas_path(raw or "/")
+        canon_dir = to_rel_path(target)
+        return root_real, target, canon_dir
+    norm = posixpath.normpath("/" + (raw or "/")).lstrip("/")
+    target = os.path.realpath(os.path.join(root_real, norm)) if norm else root_real
+    if target != root_real and not target.startswith(root_real + os.sep):
+        raise ValueError("Invalid path")
+    rel = os.path.relpath(target, root_real)
+    canon_dir = "/" if rel == "." else "/" + rel.replace(os.sep, "/")
+    return root_real, target, canon_dir
+
+
+def _rel_path_in_root(full_path: str, root_real: str) -> str:
+    if root_real == os.path.realpath(NAS_ROOT):
+        return to_rel_path(full_path)
+    real_p = os.path.realpath(full_path)
+    rel = os.path.relpath(real_p, root_real)
+    return "/" if rel == "." else "/" + rel.replace(os.sep, "/")
+
+
+def _has_cached_thumb(full_path: str, st=None) -> bool:
+    """Return True if a cached WebP or JPEG thumbnail already exists on disk."""
+    try:
+        st_obj = st if st is not None else os.stat(full_path)
+    except OSError:
+        return False
+    key = hashlib.sha1(f"{full_path}:{st_obj.st_mtime_ns}:{st_obj.st_size}".encode("utf-8")).hexdigest()
+    return (
+        os.path.isfile(os.path.join(THUMB_DIR, f"{key}.webp"))
+        or os.path.isfile(os.path.join(THUMB_DIR, f"{key}.jpg"))
+    )
+
+
+def get_photo_timeline(nas_root: str = None, rel_dir: str = "", limit: int = 200, offset: int = 0) -> dict:
+    """Walk image files under nas_root/rel_dir and group them into descending YYYY-MM-DD timeline buckets."""
+    root_real, target_dir, canon_dir = _resolve_dir_in_root(nas_root or NAS_ROOT, rel_dir)
+    limit = max(1, min(int(limit), 1000))
+    offset = max(0, int(offset))
+
+    if not os.path.isdir(target_dir):
+        return {
+            "ok": True,
+            "dir": canon_dir,
+            "total": 0,
+            "offset": offset,
+            "limit": limit,
+            "has_more": False,
+            "groups": [],
+        }
+
+    target_real = os.path.realpath(target_dir)
+    items = []
+    for root, dirs, files in os.walk(target_real):
+        dirs[:] = [
+            d for d in dirs
+            if not d.startswith(".") and d.lower() not in _TIMELINE_SKIP_DIRS
+        ]
+        for fn in files:
+            if fn.startswith("."):
+                continue
+            ext = os.path.splitext(fn)[1].lower()
+            if ext not in _TIMELINE_IMAGE_EXTS:
+                continue
+            full = os.path.join(root, fn)
+            if os.path.islink(full):
+                real_f = os.path.realpath(full)
+                if real_f != target_real and not real_f.startswith(target_real + os.sep):
+                    continue
+            try:
+                st = os.stat(full)
+            except OSError:
+                continue
+            taken_ts, date_source = extract_photo_taken_ts(full, _stat=st)
+            rel_path = _rel_path_in_root(full, root_real)
+            items.append((taken_ts, fn, rel_path, st.st_size, int(st.st_mtime), date_source))
+
+    items.sort(key=lambda x: (-x[0], x[1].lower(), x[2].lower()))
+    total = len(items)
+    page = items[offset : offset + limit]
+    has_more = (offset + len(page)) < total
+
+    buckets = {}
+    for taken_ts, fn, rel_path, size, mtime_int, date_source in page:
+        try:
+            dt = datetime.fromtimestamp(taken_ts)
+            date_str = dt.strftime("%Y-%m-%d")
+            month_str = dt.strftime("%Y-%m")
+        except (ValueError, OverflowError, OSError):
+            date_str = "1970-01-01"
+            month_str = "1970-01"
+        enc = quote(rel_path, safe="")
+        item_obj = {
+            "name": fn,
+            "path": rel_path,
+            "size": size,
+            "taken_ts": taken_ts,
+            "date_source": date_source,
+            "thumb_url": f"/api/files/thumb?path={enc}&v={mtime_int}",
+            "raw_url": f"/api/files/raw?path={enc}",
+        }
+        grp = buckets.get(date_str)
+        if grp is None:
+            grp = {"date": date_str, "month": month_str, "count": 0, "items": []}
+            buckets[date_str] = grp
+        grp["items"].append(item_obj)
+        grp["count"] += 1
+
+    return {
+        "ok": True,
+        "dir": canon_dir,
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "has_more": has_more,
+        "groups": list(buckets.values()),
+    }
+
+
+class ThumbWarmQueue:
+    """Gentle, single-threaded lazy daemon queue for pre-warming photo thumbnails."""
+
+    def __init__(self, sleep_sec: float = 0.06, max_per_enqueue: int = 500):
+        self._sleep_sec = float(sleep_sec)
+        self._max_per_enqueue = int(max_per_enqueue)
+        self._lock = threading.Lock()
+        self._queue: "deque[str]" = deque()
+        self._queued_set: "set[str]" = set()
+        self._worker = None
+        self._running = False
+        self._processed = 0
+        self._skipped = 0
+        self._errors = 0
+        self._last_dir = ""
+
+    def enqueue(self, nas_root: str = None, rel_dir: str = "") -> dict:
+        _, target_dir, canon_dir = _resolve_dir_in_root(nas_root or NAS_ROOT, rel_dir)
+        to_enqueue = []
+        already_cached = 0
+
+        if os.path.isdir(target_dir):
+            target_real = os.path.realpath(target_dir)
+            for root, dirs, files in os.walk(target_real):
+                dirs[:] = [
+                    d for d in dirs
+                    if not d.startswith(".") and d.lower() not in _TIMELINE_SKIP_DIRS
+                ]
+                for fn in files:
+                    if fn.startswith("."):
+                        continue
+                    ext = os.path.splitext(fn)[1].lower()
+                    if ext not in _TIMELINE_IMAGE_EXTS:
+                        continue
+                    full = os.path.join(root, fn)
+                    if os.path.islink(full):
+                        real_f = os.path.realpath(full)
+                        if real_f != target_real and not real_f.startswith(target_real + os.sep):
+                            continue
+                    try:
+                        st = os.stat(full)
+                    except OSError:
+                        continue
+                    if _has_cached_thumb(full, st=st):
+                        already_cached += 1
+                        continue
+                    to_enqueue.append(full)
+                    if len(to_enqueue) >= self._max_per_enqueue:
+                        break
+                if len(to_enqueue) >= self._max_per_enqueue:
+                    break
+
+        added = 0
+        with self._lock:
+            self._last_dir = canon_dir
+            self._skipped += already_cached
+            for path in to_enqueue:
+                if path not in self._queued_set:
+                    self._queue.append(path)
+                    self._queued_set.add(path)
+                    added += 1
+            if self._queue and not self._running:
+                self._running = True
+                worker = threading.Thread(
+                    target=self._run_worker,
+                    name="novanas-thumb-warm",
+                    daemon=True,
+                )
+                self._worker = worker
+                worker.start()
+            snap = self._snapshot_locked()
+        snap["enqueued"] = added
+        return snap
+
+    def _run_worker(self):
+        while True:
+            with self._lock:
+                if not self._queue:
+                    self._running = False
+                    self._worker = None
+                    return
+                full_path = self._queue.popleft()
+                self._queued_set.discard(full_path)
+
+            generated = False
+            try:
+                if not os.path.isfile(full_path) or _has_cached_thumb(full_path) or not HAS_PIL:
+                    with self._lock:
+                        self._skipped += 1
+                else:
+                    thumb_path, _ = get_or_create_thumb(full_path)
+                    generated = True
+                    with self._lock:
+                        if thumb_path:
+                            self._processed += 1
+                        else:
+                            self._errors += 1
+            except Exception:
+                with self._lock:
+                    self._errors += 1
+
+            if generated and self._sleep_sec > 0:
+                time.sleep(self._sleep_sec)
+
+    def _snapshot_locked(self) -> dict:
+        return {
+            "ok": True,
+            "running": self._running,
+            "queued": len(self._queue),
+            "processed": self._processed,
+            "skipped": self._skipped,
+            "errors": self._errors,
+            "last_dir": self._last_dir,
+        }
+
+    def status(self) -> dict:
+        with self._lock:
+            return self._snapshot_locked()
+
+
+_thumb_warm_queue = ThumbWarmQueue()
+
+
+def enqueue_thumb_warm(nas_root: str = None, rel_dir: str = "") -> dict:
+    """Enqueue photos in rel_dir for gentle background thumbnail pre-warming."""
+    return _thumb_warm_queue.enqueue(nas_root or NAS_ROOT, rel_dir=rel_dir)
+
+
+def get_thumb_warm_status() -> dict:
+    """Return current status of the background thumbnail pre-warming queue."""
+    return _thumb_warm_queue.status()

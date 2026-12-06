@@ -1,13 +1,156 @@
   // ================= Media & Photos =================
+  let mediaTimelineCache = null;
+  let mediaTimelineLoading = false;
+  let mediaWarmPollTimer = null;
+
   async function loadMedia() {
     try {
       state.mediaData = await api("/api/media");
-      renderMedia();
+      if (state.mediaTab === "timeline") {
+        await loadMediaTimeline();
+      } else {
+        renderMedia();
+      }
     } catch (e) { toast(`扫描失败：${e.message}`); }
   }
 
+  async function loadMediaTimeline() {
+    if (mediaTimelineLoading) return;
+    mediaTimelineLoading = true;
+    const grid = $("#media-grid");
+    if (grid && !mediaTimelineCache) {
+      grid.classList.remove("photo-wall");
+      grid.classList.add("timeline-wall");
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在按拍摄日期整理照片时间线…</div>`;
+    }
+    try {
+      mediaTimelineCache = await api("/api/media/timeline?limit=300&offset=0");
+      renderMediaTimeline();
+    } catch (e) {
+      toast(`时间线加载失败：${e.message}`);
+      if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">时间线加载失败：${escapeHtml(e.message || "未知错误")}</div>`;
+    } finally {
+      mediaTimelineLoading = false;
+    }
+  }
+
+  function renderMediaTimeline() {
+    const grid = $("#media-grid");
+    if (!grid) return;
+    grid.innerHTML = "";
+    grid.classList.remove("photo-wall");
+    grid.classList.add("timeline-wall");
+
+    if (!mediaTimelineCache) {
+      loadMediaTimeline();
+      return;
+    }
+    const q = state.mediaSearch.trim().toLowerCase();
+    const groups = Array.isArray(mediaTimelineCache.groups) ? mediaTimelineCache.groups : [];
+    const filteredGroups = [];
+    const flatPreview = [];
+
+    for (const grp of groups) {
+      const items = (grp.items || []).filter((it) => !q || String(it.name || "").toLowerCase().includes(q));
+      if (!items.length) continue;
+      filteredGroups.push({ ...grp, items });
+      for (const it of items) {
+        flatPreview.push({
+          name: it.name,
+          path: it.path,
+          size: it.size || 0,
+          mtime: it.taken_ts || 0,
+          category: "image",
+        });
+      }
+    }
+
+    if (!filteredGroups.length) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">暂无照片记录，可通过文件管理上传照片体验 EXIF 时间线</div>`;
+      return;
+    }
+
+    let flatIdx = 0;
+    for (const grp of filteredGroups) {
+      const sec = document.createElement("div");
+      sec.className = "media-timeline-group";
+      const exifCount = grp.items.filter((i) => i.date_source === "exif").length;
+      sec.innerHTML = `
+        <div class="media-timeline-head">
+          <span class="media-timeline-date">${escapeHtml(grp.date || "未知日期")}</span>
+          <span class="media-timeline-meta">${grp.items.length} 张${exifCount > 0 ? ` · <span class="media-exif-badge">EXIF</span>` : ""}</span>
+        </div>
+        <div class="media-timeline-grid"></div>
+      `;
+      const rowGrid = sec.querySelector(".media-timeline-grid");
+      for (const item of grp.items) {
+        const myIndex = flatIdx++;
+        const tile = document.createElement("button");
+        tile.type = "button";
+        tile.className = "media-tile";
+        const thumbUrl = item.thumb_url || `/api/files/thumb?path=${encodeURIComponent(item.path)}&v=${item.taken_ts || 0}`;
+        tile.innerHTML = `
+          <img src="${thumbUrl}" loading="lazy" decoding="async" alt="" onerror="this.style.opacity='0'" />
+          <div class="media-caption">
+            <div class="media-title">${escapeHtml(item.name)}</div>
+            <div class="media-sub"><span>${item.date_source === "exif" ? "拍摄日期" : "修改日期"}</span><span>${fmtBytes(item.size || 0)}</span></div>
+          </div>
+        `;
+        tile.onclick = () => openPreviewList(flatPreview, myIndex);
+        rowGrid.appendChild(tile);
+      }
+      grid.appendChild(sec);
+    }
+  }
+
+  async function pollThumbWarmStatus() {
+    const btn = $("#btn-media-warm-thumbs");
+    try {
+      const st = await api("/api/media/thumbs/status");
+      if (btn) {
+        if (st.running || (st.queued || 0) > 0) {
+          btn.textContent = `预热中 ${st.processed || 0}/${(st.processed || 0) + (st.queued || 0)}`;
+          btn.disabled = true;
+          clearTimeout(mediaWarmPollTimer);
+          mediaWarmPollTimer = setTimeout(pollThumbWarmStatus, 2500);
+        } else {
+          btn.textContent = "预热缩略图";
+          btn.disabled = false;
+        }
+      }
+    } catch (_) {
+      if (btn) { btn.textContent = "预热缩略图"; btn.disabled = false; }
+    }
+  }
+
+  $("#btn-media-warm-thumbs")?.addEventListener("click", async () => {
+    const btn = $("#btn-media-warm-thumbs");
+    if (btn) { btn.disabled = true; btn.textContent = "预热启动中…"; }
+    try {
+      const res = await api("/api/media/thumbs/warm", {
+        method: "POST",
+        body: JSON.stringify({ dir: "" }),
+      });
+      if ((res.enqueued || 0) > 0) {
+        toast(`已后台排队预热 ${res.enqueued} 张缩略图`);
+        pollThumbWarmStatus();
+      } else {
+        toast("所有照片缩略图均已就绪");
+        if (btn) { btn.disabled = false; btn.textContent = "预热缩略图"; }
+      }
+    } catch (e) {
+      toast(`缩略图预热失败：${e.message}`);
+      if (btn) { btn.disabled = false; btn.textContent = "预热缩略图"; }
+    }
+  });
+
   function renderMedia() {
     const grid = $("#media-grid");
+    if (state.mediaTab === "timeline") {
+      renderMediaTimeline();
+      return;
+    }
+    grid.classList.remove("timeline-wall");
     grid.innerHTML = "";
     const q = state.mediaSearch.trim().toLowerCase();
     const isPhoto = state.mediaTab === "photos";

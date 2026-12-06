@@ -1,5 +1,5 @@
 {
-  "description": "Ordered frontend JS modules for NovaNAS (bundled inside shared IIFE scope by build.mjs)",
+  "description": "Ordered frontend JS modules & lazy-loaded page chunks for NovaNAS (bundled by build.mjs)",
   "files": [
     "core/dom.js",
     "core/state.js",
@@ -11,26 +11,78 @@
     "modules/overview-nav.js",
     "modules/pc.js",
     "modules/music-ncm.js",
-    "modules/games.js",
-    "modules/anime.js",
-    "modules/ytdlp.js",
-    "modules/bills.js",
-    "modules/fitness.js",
-    "modules/hot-privacy-wol.js",
     "core/router.js",
     "modules/files.js",
     "modules/media-lightbox.js",
-    "modules/comics.js",
     "modules/ops-tools.js",
     "modules/proxy.js",
-    "modules/rootctl.js",
     "modules/memos.js",
-    "modules/iptv.js",
     "core/events.js",
-    "modules/image-studio.js",
-    "modules/drama.js",
-    "modules/media-hub.js",
     "modules/command_palette.js",
     "bootstrap.js"
-  ]
+  ],
+  "chunks": {
+    "fitness": {
+      "files": ["modules/fitness.js"],
+      "pages": ["fitness"],
+      "exports": ["loadFitnessDashboard", "closeFitGuidedPlayer"]
+    },
+    "imgstudio": {
+      "files": ["modules/image-studio.js"],
+      "pages": ["imgstudio"],
+      "exports": ["initImageStudio"]
+    },
+    "anime": {
+      "files": [
+        "modules/iptv.js",
+        "modules/drama.js",
+        "modules/media-hub.js",
+        "modules/anime.js"
+      ],
+      "pages": ["anime", "drama", "iptv"],
+      "exports": [
+        "setMediaHubMode",
+        "loadIptv",
+        "stopIptvPlayer",
+        "stopAnimePlayer",
+        "stopSourcesPlayer",
+        "stopDramaPlayer"
+      ]
+    },
+    "comics": {
+      "files": ["modules/comics.js"],
+      "pages": ["comics"],
+      "exports": [
+        "loadComics",
+        "closeComicReader",
+        "closeReaderToc",
+        "stepReaderPage"
+      ]
+    },
+    "games": {
+      "files": ["modules/games.js"],
+      "pages": ["games"],
+      "exports": ["loadGames"]
+    },
+    "bills": {
+      "files": ["modules/bills.js"],
+      "pages": ["bills"],
+      "exports": ["loadBills"]
+    },
+    "rootctl": {
+      "files": ["modules/rootctl.js"],
+      "pages": ["settings"],
+      "exports": ["loadRootctlStatus"]
+    },
+    "ytdlp": {
+      "files": ["modules/ytdlp.js"],
+      "pages": ["ytdlp"],
+      "exports": ["loadYtdlpTasks"]
+    },
+    "hot-privacy-wol": {
+      "files": ["modules/hot-privacy-wol.js"],
+      "pages": ["hot", "privacy", "connect"],
+      "exports": ["loadHotTrends", "initPrivacyPage", "loadWolDevices"]
+    }
+  }
 }

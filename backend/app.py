@@ -8,16 +8,19 @@ from .core.http import NovaNASHandler, prepare_static_gzip, wan_guard_middleware
 from .core.router import Router
 from .routers import ALL_ROUTERS
 from .routers.search import register_routes as register_search_routes
-from .services import ai_service, clipboard_service
+from .services import ai_service, backup_service, clipboard_service
 
 
 def create_router() -> Router:
     """Build and return the root NovaNAS Router with WAN guard middleware and all domain routers."""
+    from .routers.ops import register_routes as register_ops_routes
+
     root = Router()
     root.use(wan_guard_middleware)
     for sub in ALL_ROUTERS:
         root.include_router(sub)
     register_search_routes(root)
+    register_ops_routes(root)
     return root
 
 
@@ -53,6 +56,8 @@ def create_server(
 def run_server(host: str = None, port: int = None, *, start_background: bool = True):
     """Boot the NovaNAS HTTP server and block until interrupted."""
     server = create_server(host=host, port=port, start_background=start_background)
+    if start_background:
+        backup_service.start_backup_scheduler()
     bind_host, bind_port = server.server_address[:2]
     print(f"[NovaNAS] Listening on http://{bind_host}:{bind_port} (root: {NAS_ROOT})", flush=True)
     try:

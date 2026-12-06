@@ -1,7 +1,6 @@
   // ============================================================
   // 账单统计系统 v2 (旗舰账本：今日汇总 / SVG 图表 / 消费日历 / 默认折叠按日分组)
   // ============================================================
-  const esc = (s) => escapeHtml(s);
   let billsCurrentMonth = "";
   const billsState = {
     data: null,
@@ -586,5 +585,68 @@
     } finally {
       btn.disabled = false;
       btn.textContent = "AI 消费分析";
+    }
+  });
+  $("#btn-bills-budget")?.addEventListener("click", async () => {
+    const val = prompt("请输入每月预算金额（元）：", "3000");
+    if (val === null) return;
+    const num = parseFloat(val);
+    if (isNaN(num) || num < 0) return toast("请输入有效数字");
+    try {
+      const res = await api("/api/bills/budget", {
+        method: "POST",
+        body: JSON.stringify({ budget: num, month: billsCurrentMonth }),
+      });
+      renderBills(res.summary);
+      toast("预算已更新");
+    } catch (err) { toast(err.message || "更新失败"); }
+  });
+  $("#bills-manual-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const amount = parseFloat($("#bill-amount")?.value || "0");
+    if (!amount || amount <= 0) return toast("请输入有效金额");
+    try {
+      const res = await api("/api/bills/add", {
+        method: "POST",
+        body: JSON.stringify({
+          type: $("#bill-type")?.value || "expense",
+          amount,
+          category: $("#bill-category")?.value || "其他",
+          date: $("#bill-date")?.value || "",
+          note: ($("#bill-note")?.value || "").trim(),
+          month: billsCurrentMonth,
+        }),
+      });
+      $("#bill-amount").value = "";
+      $("#bill-note").value = "";
+      renderBills(res.summary);
+      toast("记账成功");
+    } catch (err) { toast(err.message || "记账失败"); }
+  });
+  $("#btn-bills-ai-submit")?.addEventListener("click", async () => {
+    const inp = $("#bills-ai-input");
+    const txt = (inp?.value || "").trim();
+    if (!txt) return toast("请先输入或粘贴账单内容");
+    const btn = $("#btn-bills-ai-submit");
+    const replyBox = $("#bills-ai-reply");
+    btn.disabled = true;
+    btn.textContent = "AI 整理中...";
+    try {
+      const res = await api("/api/bills/ai-parse", {
+        method: "POST",
+        body: JSON.stringify({ text: txt, month: billsCurrentMonth }),
+      });
+      inp.value = "";
+      if (replyBox) {
+        replyBox.textContent = res.reply || "已完成整理入账";
+        replyBox.classList.remove("hidden");
+      }
+      renderBills(res.summary);
+      toast("AI 已整理并写入账单");
+    } catch (err) {
+      toast(err.message || "AI 整理失败，请检查 AI 助手配置");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "AI 整理入账";
     }
   });

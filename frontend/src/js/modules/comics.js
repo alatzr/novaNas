@@ -919,3 +919,150 @@
       box.appendChild(btn);
     }
   }
+
+  // Strip-mode comic scroll auto-tracks current page & saves progress
+  let stripScrollTimer = null;
+  $("#reader-stage")?.addEventListener("scroll", () => {
+    if (!state.reader.open || state.reader.mode !== "strip" || _restoringStrip) return;
+    clearTimeout(stripScrollTimer);
+    stripScrollTimer = setTimeout(() => {
+      if (_restoringStrip) return;
+      const imgs = $$("#reader-stage img[data-page-idx]");
+      const mid = window.innerHeight * 0.35;
+      for (const im of imgs) {
+        const r = im.getBoundingClientRect();
+        if (r.bottom >= mid) {
+          const idx = parseInt(im.dataset.pageIdx, 10) || 0;
+          if (idx !== state.reader.pageIndex) {
+            state.reader.pageIndex = idx;
+            updateReaderBarUI();
+            saveComicProgress();
+          }
+          break;
+        }
+      }
+    }, 250);
+  }, { passive: true });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && state.reader.open) saveComicProgress();
+  });
+  window.addEventListener("pagehide", () => {
+    if (state.reader.open) saveComicProgress();
+  });
+
+  // Comics event bindings (bound lazily when comics chunk loads)
+  $$(".comic-tab").forEach((b) => {
+    b.addEventListener("click", () => {
+      $$(".comic-tab").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+      state.comicTab = b.dataset.comicTab;
+      loadComics();
+    });
+  });
+  $("#comic-provider")?.addEventListener("change", () => {
+    state.comicCategory = "all";
+    loadComics(false);
+  });
+  $("#pica-tt")?.addEventListener("change", () => loadComics(false));
+  $("#pica-sort")?.addEventListener("change", () => loadComics(false));
+  $("#jm-time")?.addEventListener("change", () => loadComics(false));
+  $("#btn-comic-more")?.addEventListener("click", () => loadComics(true));
+  $("#btn-pica-config")?.addEventListener("click", openPicaConfigModal);
+  $("#pica-config-close")?.addEventListener("click", closePicaConfigModal);
+  $("#pica-config-modal")?.addEventListener("click", (e) => { if (e.target.id === "pica-config-modal") closePicaConfigModal(); });
+  $("#pica-config-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    toast("正在登录 Pica...");
+    try {
+      await api("/api/pica/config", {
+        method: "POST",
+        body: JSON.stringify({
+          account: $("#pica-account").value,
+          password: $("#pica-password").value,
+          proxy: $("#pica-proxy").value,
+          channel: parseInt($("#pica-channel").value, 10),
+          image_quality: $("#pica-quality").value,
+        }),
+      });
+      toast("Pica 登录成功");
+      closePicaConfigModal();
+      loadComics();
+    } catch (ex) { toast(`登录失败：${ex.message}`); }
+  });
+  $("#btn-pica-punch")?.addEventListener("click", async () => {
+    try {
+      await api("/api/pica/punch", { method: "POST", body: "{}" });
+      toast("哔咔打卡成功");
+    } catch (ex) { toast(`打卡失败：${ex.message}`); }
+  });
+
+  $("#comic-lang")?.addEventListener("change", () => { if (state.comicTab === "popular" || state.comicTab === "latest") loadComics(); });
+  $("#btn-comic-search")?.addEventListener("click", loadComics);
+  $("#comic-search")?.addEventListener("keydown", (e) => { if (e.key === "Enter") loadComics(); });
+  $("#comic-detail-close")?.addEventListener("click", closeComicDetail);
+  $("#comic-detail-modal")?.addEventListener("click", (e) => { if (e.target.id === "comic-detail-modal") closeComicDetail(); });
+
+  $("#reader-close")?.addEventListener("click", closeComicReader);
+  $("#reader-toc-btn")?.addEventListener("click", openReaderToc);
+  $("#toc-close-btn")?.addEventListener("click", closeReaderToc);
+  $("#reader-toc-backdrop")?.addEventListener("click", closeReaderToc);
+  $("#toc-sort-btn")?.addEventListener("click", () => {
+    state.reader.tocReverse = !state.reader.tocReverse;
+    try { localStorage.setItem("novanas_ch_reverse", state.reader.tocReverse ? "1" : "0"); } catch {}
+    renderComicChapters();
+    renderReaderTocList();
+  });
+  $("#toc-search")?.addEventListener("input", renderReaderTocList);
+  $("#reader-mode-btn")?.addEventListener("click", () => {
+    state.reader.mode = state.reader.mode === "strip" ? "page" : "strip";
+    renderReaderStage();
+  });
+  $("#reader-prev-ch")?.addEventListener("click", () => {
+    if (state.reader.chapterIndex > 0) openComicReader(state.reader.chapterIndex - 1, 0);
+  });
+  $("#reader-next-ch")?.addEventListener("click", () => {
+    const d = state.comicDetail;
+    if (d && state.reader.chapterIndex < d.chapters.length - 1) openComicReader(state.reader.chapterIndex + 1, 0);
+  });
+  $("#reader-slider")?.addEventListener("input", (e) => {
+    const idx = Math.max(0, parseInt(e.target.value, 10) - 1);
+    state.reader.pageIndex = idx;
+    updateReaderBarUI();
+    if (state.reader.mode === "page") {
+      renderReaderStage();
+    } else {
+      const targetImg = $(`#reader-stage img[data-page-idx="${idx}"]`);
+      if (targetImg) targetImg.scrollIntoView({ behavior: "auto", block: "start" });
+    }
+  });
+  $("#reader-stage")?.addEventListener("click", (e) => {
+    if (e.target.closest("button")) return;
+    if (state.reader.mode === "page") {
+      const x = e.clientX / window.innerWidth;
+      if (x < 0.28) { stepReaderPage(-1); return; }
+      if (x > 0.72) { stepReaderPage(1); return; }
+    }
+    $("#comic-reader").classList.toggle("bars-hidden");
+  });
+  // Swipe in page mode of comic reader
+  (() => {
+    const stage = $("#reader-stage");
+    if (!stage) return;
+    let sx = 0, sy = 0, dx = 0, on = false;
+    stage.addEventListener("touchstart", (e) => {
+      if (state.reader.mode !== "page" || e.touches.length !== 1) { on = false; return; }
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; on = true;
+    }, { passive: true });
+    stage.addEventListener("touchmove", (e) => {
+      if (!on || e.touches.length !== 1) return;
+      const cx = e.touches[0].clientX - sx;
+      const cy = e.touches[0].clientY - sy;
+      if (Math.abs(cx) > Math.abs(cy) && Math.abs(cx) > 10) { e.preventDefault(); dx = cx; }
+    }, { passive: false });
+    stage.addEventListener("touchend", () => {
+      if (!on) return;
+      on = false;
+      if (Math.abs(dx) >= 44) stepReaderPage(dx < 0 ? 1 : -1);
+      dx = 0;
+    }, { passive: true });
+  })();

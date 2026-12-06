@@ -613,3 +613,69 @@
       if (btn) btn.disabled = false;
     }
   });
+
+  function _showDiagOpsStatus(tone, title, detailHtml = "") {
+    const box = $("#diag-ops-status");
+    if (!box) return;
+    box.className = `diag-ops-status is-${tone}`;
+    box.innerHTML = `<div class="diag-ops-title">${escapeHtml(title)}</div>${detailHtml ? `<div class="diag-ops-detail">${detailHtml}</div>` : ""}`;
+  }
+
+  $("#btn-diag-backup")?.addEventListener("click", async () => {
+    const btn = $("#btn-diag-backup");
+    if (btn) { btn.disabled = true; btn.textContent = "备份中…"; }
+    _showDiagOpsStatus("neutral", "正在执行数据快照备份…");
+    try {
+      const res = await api("/api/ops/backups/run", {
+        method: "POST",
+        body: JSON.stringify({ reason: "manual" }),
+      });
+      const sizeTxt = fmtBytes(res.size_bytes || 0);
+      const countTxt = res.files_count != null ? `${res.files_count} 个文件` : "已完成";
+      const fname = res.filename || "backup.tar.gz";
+      _showDiagOpsStatus(
+        "ok",
+        `备份完成：${fname}`,
+        `${escapeHtml(countTxt)} · ${escapeHtml(sizeTxt)}${res.pruned ? ` · 已清理 ${res.pruned} 份旧备份` : ""}`
+      );
+      toast(`一键备份完成 (${sizeTxt})`);
+    } catch (err) {
+      _showDiagOpsStatus("err", "备份失败", escapeHtml(err.message || "未知错误"));
+      toast(`备份失败：${err.message}`);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "一键备份"; }
+    }
+  });
+
+  $("#btn-diag-selfheal")?.addEventListener("click", async () => {
+    const btn = $("#btn-diag-selfheal");
+    if (btn) { btn.disabled = true; btn.textContent = "自检修复中…"; }
+    _showDiagOpsStatus("neutral", "正在执行 SQLite / 临时上传 / DNS / 备份自检修复…");
+    try {
+      const res = await api("/api/ops/self-heal", {
+        method: "POST",
+        body: JSON.stringify({ fix: true }),
+      });
+      const actions = Array.isArray(res.actions) ? res.actions : [];
+      const fixed = Number(res.fixed_count || 0);
+      const tone = res.healthy === false ? "warn" : "ok";
+      const listHtml = actions
+        .map((a) => {
+          const badge = a.fixed ? "已修复" : (a.status === "ok" ? "正常" : (a.status || "提示"));
+          return `<div class="diag-ops-row"><strong>${escapeHtml(a.name || "check")}</strong><span>[${escapeHtml(badge)}] ${escapeHtml(a.detail || "")}</span></div>`;
+        })
+        .join("");
+      _showDiagOpsStatus(
+        tone,
+        `自检修复完成 · ${res.healthy === false ? "存在关注项" : "状态健康"}${fixed > 0 ? `（已自动修复 ${fixed} 项）` : ""}`,
+        listHtml
+      );
+      toast(fixed > 0 ? `自检完成，已修复 ${fixed} 项` : "自检完成，系统健康");
+      loadDiagnosticsHealth();
+    } catch (err) {
+      _showDiagOpsStatus("err", "自检修复失败", escapeHtml(err.message || "未知错误"));
+      toast(`自检修复失败：${err.message}`);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "执行自检修复"; }
+    }
+  });

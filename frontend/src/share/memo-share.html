@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover"/>
+<title>{{PAGE_TITLE}} · NovaNAS</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css" crossorigin="anonymous"/>
+<script>try{if(localStorage.getItem("novanas_share_theme")==="light")document.documentElement.setAttribute("data-theme","light");const w=parseInt(localStorage.getItem("novanas_share_width")||"",10);if(w>=560&&w<=1680)document.documentElement.style.setProperty("--doc-w",w+"px");}catch(_){}</script>
+<style>
+/* @inline memo-share.css */
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="tb-left">
+      <span class="logo"><span class="logo-star">✦</span>NovaNAS</span>
+      <span id="sh-brand" class="{{PERM_CLS}}">{{PERM_LABEL}}</span>
+    </div>
+    <div class="tb-right">
+      <span id="sh-online" class="online-pill" title="在线人数"><span class="live-dot"></span>1</span>
+      {{TOP_ACTIONS_HTML}}
+      <button type="button" id="btn-sh-width" class="nav-btn icon-only" title="切换页面宽度" aria-label="切换页面宽度"></button>
+      <button type="button" id="btn-sh-theme" class="nav-btn icon-only" title="切换亮色主题" aria-label="切换亮色主题"></button>
+    </div>
+  </header>
+  <main class="page-wrap">
+    <article class="doc-sheet">
+      <div class="sheet-resize-h is-l" data-side="l" title="拖动调整页面宽度（双击还原）"></div>
+      <div class="sheet-resize-h is-r" data-side="r" title="拖动调整页面宽度（双击还原）"></div>
+      <div id="sh-ro-header" class="{{RO_HEADER_CLS}}">
+        <h1 class="title">{{PAGE_TITLE}}</h1>
+        <div class="doc-meta-row">{{RO_META_HTML}}</div>
+        <div class="doc-divider"></div>
+      </div>
+      <div class="body{{BODY_CLS}}">{{BODY_HTML}}</div>
+      {{EDIT_AREA_HTML}}
+    </article>
+  </main>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.js" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/contrib/auto-render.min.js" crossorigin="anonymous" onload="if(window.renderMathInElement){renderMathInElement(document.querySelector('.body'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false});}"></script>
+<script>window.__SHARE_BOOT__ = {{SHARE_BOOT_JSON}};</script>
+<script>
+/* @inline memo-share.js */
+</script>
+</body>
+</html>

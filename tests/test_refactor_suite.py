@@ -4,20 +4,24 @@ NovaNAS Modular Refactor & Platform Upgrade Integration Test Suite.
 
 Pure Python standard library unittest suite (zero external dependencies).
 Validates:
-  1. Backend compilation & import of backend/** (incl. event_bus, db, search) and server.py shim
-  2. Frontend build verification (frontend/build.mjs --check), JS syntax, .gz pre-compression (>60% savings),
-     upgrade DOM IDs (#cmdk-modal, #diag-modal, #memo-rich-editor, #memo-history-modal), and safe_deploy --check-only
+  1. Backend compilation & import of backend/** (incl. split domain routers, ops, event_bus, db, search) and server.py shim
+  2. Frontend build verification (frontend/build.mjs --check), JS syntax, lazy chunks (static/chunks/*.js + .gz),
+     PWA shell (manifest.webmanifest, sw.js), extracted share template (static/share/memo-share.html),
+     .gz pre-compression (>60% savings), upgrade DOM IDs, and root safe_deploy.sh shim (--check-only)
   3. Infrastructure artifacts (pc-agent/, deploy/, docs/)
-  4. Domain route inventory completeness (280+ routes across all NovaNAS subsystems)
+  4. Domain route inventory completeness (295+ routes across all NovaNAS subsystems)
   5. Live isolated ephemeral-port HTTP server boot & end-to-end checks:
-     - Static Gzip pre-compression, weak ETag, 304 Not Modified, immutable ?v= cache, JSON Gzip
-     - Auth & WAN guard, protected APIs, public read-only vs writable memo sharing
+     - Static Gzip pre-compression, weak ETag, 304 Not Modified, immutable ?v= cache, JSON Gzip, PWA & lazy chunks
+     - Auth & WAN guard, protected APIs, extracted public memo share template (zero {{...}}, inline JS node --check)
      - Real-time SSE (/api/system/stream & /m/<token>/stream), HTTP Range 206, /api/docs, /api/diagnostics/health
      - Resumable chunked uploads (/api/files/upload/{init,chunk,status,complete} + SHA-256 + disk verify)
      - SQLite WAL + Global FTS5 Search (/api/db/status, /api/search/reindex, /api/search across memos/files/apps)
      - Memo Version History & Restore (/api/memos/history, /api/memos/restore)
+     - Automated Backups & Self-Heal (/api/ops/backups/run, /api/ops/backups, /api/ops/self-heal)
+     - Pure-stdlib EXIF Photo Timeline & Background Thumbnail Pre-Warmer (/api/media/timeline, /api/media/thumbs/{warm,status})
 """
 
+import base64
 import gzip
 import hashlib
 import http.cookiejar
@@ -28,8 +32,11 @@ import py_compile
 import re
 import shutil
 import socket
+import sqlite3
+import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import unittest
@@ -61,6 +68,9 @@ CRITICAL_ROUTES = [
     "/api/diagnostics/health",
     "/api/service",
     "/api/ops/storage",
+    "/api/ops/backups",
+    "/api/ops/backups/run",
+    "/api/ops/self-heal",
     "/api/ui/prefs",
     "/api/wallpapers",
     # Global Search & SQLite WAL Core
@@ -114,6 +124,9 @@ CRITICAL_ROUTES = [
     "/api/ncm/search",
     # Media & Comics
     "/api/media",
+    "/api/media/timeline",
+    "/api/media/thumbs/warm",
+    "/api/media/thumbs/status",
     "/api/comics/local",
     "/api/pica/config",
     "/api/jm/rank",
@@ -139,6 +152,54 @@ def _pick_free_port() -> int:
 
 def _norm_headers(headers: dict) -> dict:
     return {k.lower(): v for k, v in headers.items()}
+
+
+# Minimal valid 4x4 Warm Champagne (#d4b483) baseline JPEG (zero external deps)
+_BASE_4X4_JPEG = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwg"
+    "JC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIy"
+    "MjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAEAAQDASIAAhEBAxEB/8QA"
+    "HwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIh"
+    "MUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVW"
+    "V1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXG"
+    "x8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQF"
+    "BgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAV"
+    "YnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOE"
+    "hYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq"
+    "8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDuKKKK8Q9I/9k="
+)
+
+
+def _build_jpeg_with_exif(dt_str: str = "2024:08:15 09:10:11", endian: str = "II") -> bytes:
+    """Synthesize a real decodable JPEG with an EXIF APP1 DateTimeOriginal (0x9003) tag."""
+    bo = "<" if endian == "II" else ">"
+    dt_bytes = dt_str.encode("ascii") + b"\x00"
+    tiff = (
+        endian.encode("ascii")
+        + struct.pack(bo + "HI", 42, 8)
+        + struct.pack(bo + "H", 1)
+        + struct.pack(bo + "HHII", 0x8769, 4, 1, 26)
+        + struct.pack(bo + "I", 0)
+        + struct.pack(bo + "H", 1)
+        + struct.pack(bo + "HHII", 0x9003, 2, len(dt_bytes), 44)
+        + struct.pack(bo + "I", 0)
+        + dt_bytes
+    )
+    app1 = b"Exif\x00\x00" + tiff
+    seg = b"\xff\xe1" + struct.pack(">H", len(app1) + 2) + app1
+    return b"\xff\xd8" + seg + _BASE_4X4_JPEG[2:]
+
+
+def _extract_inline_scripts(html_text: str) -> list:
+    """Return bodies of inline <script> blocks (excluding external src= scripts)."""
+    scripts = []
+    for m in re.finditer(r"<script([^>]*)>(.*?)</script>", html_text, flags=re.IGNORECASE | re.DOTALL):
+        attrs, body = m.group(1), m.group(2)
+        if re.search(r"\bsrc\s*=", attrs, flags=re.IGNORECASE):
+            continue
+        if body.strip():
+            scripts.append(body)
+    return scripts
 
 
 def _http_request(
@@ -227,6 +288,42 @@ class TestBackendStructureAndImports(unittest.TestCase):
                 hasattr(server_mod, sym),
                 f"server.py compatibility shim missing expected export: {sym}",
             )
+
+    def test_round2_split_routers_and_ops_modules(self):
+        repo_str = str(NOVANAS_DIR)
+        if repo_str not in sys.path:
+            sys.path.insert(0, repo_str)
+
+        split_routers = (
+            "image_studio",
+            "fitness",
+            "anime_drama",
+            "iptv",
+            "fun_archive",
+            "ops",
+        )
+        for name in split_routers:
+            r_path = BACKEND_DIR / "routers" / f"{name}.py"
+            with self.subTest(router=name):
+                self.assertTrue(r_path.is_file(), f"Missing split router: backend/routers/{name}.py")
+                mod = importlib.import_module(f"backend.routers.{name}")
+                self.assertTrue(
+                    hasattr(mod, "register_routes") or hasattr(mod, "router"),
+                    f"backend.routers.{name} must export register_routes or router",
+                )
+
+        extras_lines = len((BACKEND_DIR / "routers" / "extras.py").read_text(encoding="utf-8").splitlines())
+        self.assertLessEqual(
+            extras_lines,
+            60,
+            f"backend/routers/extras.py should be a thin aggregator after split (got {extras_lines} lines)",
+        )
+
+        backup_svc_path = BACKEND_DIR / "services" / "backup_service.py"
+        self.assertTrue(backup_svc_path.is_file(), "Missing backend/services/backup_service.py")
+        backup_svc = importlib.import_module("backend.services.backup_service")
+        for fn in ("run_backup", "list_backups", "start_backup_scheduler"):
+            self.assertTrue(hasattr(backup_svc, fn), f"backup_service missing {fn}")
 
 
 class TestFrontendBuildAndAssets(unittest.TestCase):
@@ -340,6 +437,77 @@ class TestFrontendBuildAndAssets(unittest.TestCase):
                     f"Built static/index.html missing required upgrade DOM ID #{dom_id}",
                 )
 
+    def test_lazy_chunks_and_pwa_assets(self):
+        chunks_dir = STATIC_DIR / "chunks"
+        self.assertTrue(chunks_dir.is_dir(), f"Missing lazy chunks directory: {chunks_dir}")
+        chunk_files = sorted(p for p in chunks_dir.glob("*.js") if p.is_file())
+        self.assertGreaterEqual(
+            len(chunk_files),
+            3,
+            f"Expected >= 3 lazy-loaded JS chunks under static/chunks/, found {len(chunk_files)}",
+        )
+        for chunk_path in chunk_files:
+            with self.subTest(chunk=chunk_path.name):
+                gz_path = chunk_path.with_name(f"{chunk_path.name}.gz")
+                self.assertTrue(gz_path.is_file(), f"Missing pre-compressed chunk: {gz_path.name}")
+                self.assertEqual(
+                    gzip.decompress(gz_path.read_bytes()),
+                    chunk_path.read_bytes(),
+                    f"{gz_path.name} bytes do not match {chunk_path.name}",
+                )
+                proc = subprocess.run(
+                    ["node", "--check", str(chunk_path)],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                self.assertEqual(proc.returncode, 0, f"node --check {chunk_path.name} failed:\n{proc.stderr}")
+
+        manifest_path = STATIC_DIR / "manifest.webmanifest"
+        self.assertTrue(manifest_path.is_file(), "Missing static/manifest.webmanifest")
+        manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertTrue(manifest_data.get("name"), "manifest.webmanifest missing name")
+        self.assertTrue(manifest_data.get("display"), "manifest.webmanifest missing display")
+        self.assertTrue(manifest_data.get("icons"), "manifest.webmanifest missing icons")
+
+        sw_path = STATIC_DIR / "sw.js"
+        self.assertTrue(sw_path.is_file(), "Missing static/sw.js")
+        proc_sw = subprocess.run(
+            ["node", "--check", str(sw_path)],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(proc_sw.returncode, 0, f"node --check static/sw.js failed:\n{proc_sw.stderr}")
+
+        for pwa_file in (manifest_path, sw_path):
+            gz_pwa = pwa_file.with_name(f"{pwa_file.name}.gz")
+            if gz_pwa.is_file():
+                self.assertEqual(
+                    gzip.decompress(gz_pwa.read_bytes()),
+                    pwa_file.read_bytes(),
+                    f"{gz_pwa.name} bytes mismatch",
+                )
+
+    def test_extracted_share_template_artifact(self):
+        tpl_path = STATIC_DIR / "share" / "memo-share.html"
+        self.assertTrue(tpl_path.is_file(), f"Missing extracted share template: {tpl_path}")
+        tpl_text = tpl_path.read_text(encoding="utf-8")
+        for token in ("{{PAGE_TITLE}}", "{{SHARE_BOOT_JSON}}", "{{BODY_HTML}}", "{{EDIT_AREA_HTML}}"):
+            self.assertIn(token, tpl_text, f"static/share/memo-share.html missing placeholder {token}")
+
+        src_share_dir = FRONTEND_DIR / "src" / "share"
+        self.assertTrue(src_share_dir.is_dir(), f"Missing frontend/src/share/ source dir")
+        share_js = src_share_dir / "memo-share.js"
+        self.assertTrue(share_js.is_file(), "Missing frontend/src/share/memo-share.js")
+        proc = subprocess.run(
+            ["node", "--check", str(share_js)],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(proc.returncode, 0, f"node --check frontend/src/share/memo-share.js failed:\n{proc.stderr}")
+
     def test_safe_deploy_check_only_passes(self):
         deploy_script = DEPLOY_DIR / "safe_deploy.sh"
         self.assertTrue(deploy_script.is_file(), f"Missing {deploy_script}")
@@ -353,7 +521,31 @@ class TestFrontendBuildAndAssets(unittest.TestCase):
         self.assertEqual(
             proc.returncode,
             0,
-            f"safe_deploy.sh --check-only failed (rc={proc.returncode}):\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
+            f"deploy/safe_deploy.sh --check-only failed (rc={proc.returncode}):\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
+        )
+
+        # Verify root safe_deploy.sh is a thin delegating shim and passes --check-only
+        root_shim = NOVANAS_DIR / "safe_deploy.sh"
+        self.assertTrue(root_shim.is_file(), "Missing root safe_deploy.sh shim")
+        self.assertTrue(os.access(root_shim, os.X_OK), "Root safe_deploy.sh must be executable")
+        shim_text = root_shim.read_text(encoding="utf-8")
+        self.assertLessEqual(
+            len(shim_text.splitlines()),
+            25,
+            f"Root safe_deploy.sh should be a thin shim to deploy/safe_deploy.sh (got {len(shim_text.splitlines())} lines)",
+        )
+        self.assertIn("deploy/safe_deploy.sh", shim_text)
+        proc_shim = subprocess.run(
+            ["bash", str(root_shim), "--check-only"],
+            cwd=str(NOVANAS_DIR),
+            capture_output=True,
+            text=True,
+            timeout=45,
+        )
+        self.assertEqual(
+            proc_shim.returncode,
+            0,
+            f"root safe_deploy.sh --check-only failed (rc={proc_shim.returncode}):\nSTDOUT:\n{proc_shim.stdout}\nSTDERR:\n{proc_shim.stderr}",
         )
 
 
@@ -391,7 +583,7 @@ class TestInfraAndDeployArtifacts(unittest.TestCase):
         self.assertTrue(arch_doc.is_file(), "Missing docs/ARCHITECTURE.md")
         content = arch_doc.read_text(encoding="utf-8")
         self.assertGreater(len(content), 2000, "docs/ARCHITECTURE.md looks unexpectedly short")
-        for keyword in ("EventBus", "WAL", "FTS5", "ETag", "WYSIWYG", "Command Palette"):
+        for keyword in ("EventBus", "WAL", "FTS5", "ETag", "WYSIWYG", "Command Palette", "PWA", "chunks", "memo-share", "backup", "EXIF"):
             with self.subTest(keyword=keyword):
                 self.assertIn(keyword, content, f"docs/ARCHITECTURE.md should document {keyword}")
 
@@ -412,8 +604,8 @@ class TestRouteInventoryCompleteness(unittest.TestCase):
         route_entries = self._collect_live_router_routes()
         self.assertGreaterEqual(
             len(route_entries),
-            280,
-            f"Expected >= 280 routes in live Router, found only {len(route_entries)}",
+            295,
+            f"Expected >= 295 routes in live Router, found only {len(route_entries)}",
         )
         registered = {entry["pattern"] for entry in route_entries if "pattern" in entry}
         missing = []
@@ -450,6 +642,15 @@ class TestLiveIsolatedServerIntegration(unittest.TestCase):
             "searchable file artifact for global search verification\n",
             encoding="utf-8",
         )
+        # Seed synthetic EXIF JPEGs (little-endian II & big-endian MM) for photo timeline & thumb warmer tests
+        photos_dir = cls.nas_root / "Photos"
+        photos_dir.mkdir(parents=True, exist_ok=True)
+        (photos_dir / "exif_test_2024.jpg").write_bytes(
+            _build_jpeg_with_exif("2024:08:15 09:10:11", endian="II")
+        )
+        (photos_dir / "exif_test_2024_mm.jpg").write_bytes(
+            _build_jpeg_with_exif("2024:08:15 11:22:33", endian="MM")
+        )
 
         # Copy Python/JS code into isolated sandbox so real novanas/ data is NEVER mutated
         for item in NOVANAS_DIR.iterdir():
@@ -460,8 +661,8 @@ class TestLiveIsolatedServerIntegration(unittest.TestCase):
                     cls.sandbox_dir / "backend",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
                 )
-            elif name == "static" and item.is_dir():
-                os.symlink(item, cls.sandbox_dir / "static")
+            elif name in ("static", "pc-agent") and item.is_dir():
+                os.symlink(item, cls.sandbox_dir / name)
             elif item.is_file() and item.suffix in (".py", ".js", ".mjs"):
                 shutil.copy2(item, cls.sandbox_dir / name)
 
@@ -695,6 +896,10 @@ class TestLiveIsolatedServerIntegration(unittest.TestCase):
             "/api/system/stream",
             "/api/docs",
             "/api/diagnostics/health",
+            "/api/ops/backups",
+            "/api/ops/self-heal",
+            "/api/media/timeline",
+            "/api/media/thumbs/status",
             "/api/search?q=test",
             "/api/db/status",
             "/api/files/list?path=/",
@@ -765,7 +970,7 @@ class TestLiveIsolatedServerIntegration(unittest.TestCase):
             self.assertIsInstance(data_payload, dict, "Expected JSON object payload in system SSE event")
             self.assertTrue(len(data_payload) > 0, "Initial system SSE payload should not be empty")
 
-        # 2. GET /api/docs -> JSON route catalog with 280+ routes
+        # 2. GET /api/docs -> JSON route catalog with 295+ routes
         st_docs, _, raw_docs = _http_request(self.auth_opener, f"{self.base_url}/api/docs")
         self.assertEqual(st_docs, 200)
         docs_data = json.loads(raw_docs.decode("utf-8"))
@@ -773,8 +978,8 @@ class TestLiveIsolatedServerIntegration(unittest.TestCase):
         self.assertIsInstance(routes_list, list)
         self.assertGreaterEqual(
             len(routes_list),
-            280,
-            f"Expected >= 280 routes in /api/docs catalog, got {len(routes_list)}",
+            295,
+            f"Expected >= 295 routes in /api/docs catalog, got {len(routes_list)}",
         )
 
         # HTML route explorer view
@@ -1128,6 +1333,181 @@ class TestLiveIsolatedServerIntegration(unittest.TestCase):
         norm_range = _norm_headers(hdrs_range)
         self.assertIn("bytes 0-6/", norm_range.get("content-range", ""))
         self.assertNotEqual(norm_range.get("content-encoding", "").lower(), "gzip")
+
+    def test_pwa_and_lazy_chunks_http_serving(self):
+        # 1. PWA manifest
+        st_m, _, raw_m = _http_request(self.anon_opener, f"{self.base_url}/static/manifest.webmanifest")
+        self.assertEqual(st_m, 200, f"GET /static/manifest.webmanifest failed: HTTP {st_m}")
+        manifest = json.loads(raw_m.decode("utf-8"))
+        self.assertTrue(manifest.get("name"), f"Manifest missing name: {manifest}")
+        self.assertTrue(manifest.get("display"), f"Manifest missing display: {manifest}")
+
+        # 2. Service Worker
+        st_sw, _, raw_sw = _http_request(self.anon_opener, f"{self.base_url}/static/sw.js")
+        self.assertEqual(st_sw, 200, f"GET /static/sw.js failed: HTTP {st_sw}")
+        self.assertGreater(len(raw_sw), 50)
+
+        # 3. At least one lazy chunk served with pre-compressed gzip
+        chunks_dir = STATIC_DIR / "chunks"
+        chunk_files = sorted(p for p in chunks_dir.glob("*.js") if p.is_file())
+        self.assertTrue(chunk_files, "No static/chunks/*.js found")
+        first_chunk = chunk_files[0]
+        st_c, raw_hdrs, gz_body = _http_request(
+            self.anon_opener,
+            f"{self.base_url}/static/chunks/{first_chunk.name}",
+            headers={"Accept-Encoding": "gzip"},
+        )
+        self.assertEqual(st_c, 200, f"GET /static/chunks/{first_chunk.name} failed: HTTP {st_c}")
+        hdrs = _norm_headers(raw_hdrs)
+        self.assertEqual(hdrs.get("content-encoding", "").lower(), "gzip")
+        self.assertEqual(gzip.decompress(gz_body), first_chunk.read_bytes())
+
+    def test_extracted_share_template_zero_placeholders_and_valid_js(self):
+        for label, token in (("readonly", self.ro_token), ("writable", self.rw_token)):
+            with self.subTest(mode=label):
+                st, _, body = _http_request(self.anon_opener, f"{self.base_url}/m/{token}")
+                self.assertEqual(st, 200, f"GET /m/{token} failed: HTTP {st}")
+                html = body.decode("utf-8")
+                leftover = re.findall(r"\{\{[A-Z0-9_]+\}\}", html)
+                self.assertEqual(
+                    leftover,
+                    [],
+                    f"Rendered /m/{token} still has unreplaced placeholders: {leftover}",
+                )
+                self.assertIn("__SHARE_BOOT__", html, "Rendered share HTML missing __SHARE_BOOT__ payload")
+                scripts = _extract_inline_scripts(html)
+                self.assertGreaterEqual(len(scripts), 1, "Expected inline <script> in rendered share page")
+                for idx, script_src in enumerate(scripts):
+                    tmp_js = self.sandbox_dir / f"_share_check_{label}_{idx}.js"
+                    tmp_js.write_text(script_src, encoding="utf-8")
+                    proc = subprocess.run(
+                        ["node", "--check", str(tmp_js)],
+                        capture_output=True,
+                        text=True,
+                        timeout=15,
+                    )
+                    self.assertEqual(
+                        proc.returncode,
+                        0,
+                        f"Inline script #{idx} in /m/{token} failed node --check:\n{proc.stderr}",
+                    )
+
+    def test_ops_automated_backups_and_self_heal(self):
+        # Ensure SQLite DB exists in isolated sandbox before backup
+        st_db, _, _ = _http_request(self.auth_opener, f"{self.base_url}/api/db/status")
+        self.assertEqual(st_db, 200)
+
+        # 1. Trigger manual backup -> real .tar.gz inside <temp_NAS_ROOT>/Backups/
+        st_run, _, raw_run = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/ops/backups/run",
+            method="POST",
+            json_body={},
+            timeout=15,
+        )
+        self.assertEqual(st_run, 200, f"POST /api/ops/backups/run failed: HTTP {st_run} {raw_run!r}")
+        run_res = json.loads(raw_run.decode("utf-8"))
+        self.assertTrue(run_res.get("ok"), f"Backup run not ok: {run_res}")
+        filename = run_res.get("filename", "")
+        self.assertTrue(filename.endswith(".tar.gz"), f"Unexpected backup filename: {run_res}")
+
+        archive_path = self.nas_root / "Backups" / filename
+        self.assertTrue(archive_path.is_file(), f"Backup archive missing on disk: {archive_path}")
+
+        # Inspect archive contents: manifest.json + user JSON + valid SQLite DB snapshot (no config.json secret)
+        with tarfile.open(archive_path, "r:gz") as tf:
+            names = tf.getnames()
+            basenames = {os.path.basename(n) for n in names}
+            self.assertIn("manifest.json", basenames, f"Backup missing manifest.json: {names}")
+            self.assertIn("memos_data.json", basenames, f"Backup missing memos_data.json: {names}")
+            self.assertNotIn("config.json", basenames, f"Backup MUST exclude config.json secret: {names}")
+
+            db_member = next((m for m in tf.getmembers() if os.path.basename(m.name) == "novanas_core.db"), None)
+            self.assertIsNotNone(db_member, f"Backup missing novanas_core.db SQLite snapshot: {names}")
+            extracted_db = self.sandbox_dir / "_verify_backup_core.db"
+            with tf.extractfile(db_member) as src_fp:
+                extracted_db.write_bytes(src_fp.read())
+
+            conn = sqlite3.connect(str(extracted_db))
+            try:
+                chk = conn.execute("PRAGMA quick_check").fetchall()
+                self.assertEqual(chk, [("ok",)], f"Backed-up SQLite snapshot failed quick_check: {chk}")
+            finally:
+                conn.close()
+
+        # 2. List backups -> includes newly created archive
+        st_list, _, raw_list = _http_request(self.auth_opener, f"{self.base_url}/api/ops/backups")
+        self.assertEqual(st_list, 200, f"GET /api/ops/backups failed: HTTP {st_list} {raw_list!r}")
+        list_res = json.loads(raw_list.decode("utf-8"))
+        self.assertTrue(list_res.get("ok"), f"List backups not ok: {list_res}")
+        listed_names = [b.get("filename") for b in list_res.get("backups", [])]
+        self.assertIn(filename, listed_names, f"Newly created backup {filename} missing from list: {list_res}")
+
+        # 3. Self-heal check & remediation
+        st_heal, _, raw_heal = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/ops/self-heal",
+            method="POST",
+            json_body={"fix": True},
+            timeout=15,
+        )
+        self.assertEqual(st_heal, 200, f"POST /api/ops/self-heal failed: HTTP {st_heal} {raw_heal!r}")
+        heal_res = json.loads(raw_heal.decode("utf-8"))
+        self.assertTrue(heal_res.get("ok"), f"Self-heal not ok: {heal_res}")
+        actions = heal_res.get("actions", [])
+        self.assertIsInstance(actions, list)
+        self.assertGreaterEqual(len(actions), 2, f"Expected structured self-heal actions, got: {heal_res}")
+        for act in actions:
+            self.assertIsInstance(act, dict)
+            self.assertIn("name", act)
+            self.assertIn("status", act)
+
+    def test_exif_photo_timeline_and_thumb_prewarmer(self):
+        # 1. GET /api/media/timeline -> groups synthetic EXIF JPEGs under 2024-08-15 with date_source == "exif"
+        st_tl, _, raw_tl = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/media/timeline?dir=Photos&limit=50&offset=0",
+        )
+        self.assertEqual(st_tl, 200, f"GET /api/media/timeline failed: HTTP {st_tl} {raw_tl!r}")
+        tl = json.loads(raw_tl.decode("utf-8"))
+        self.assertTrue(tl.get("ok"), f"Timeline response not ok: {tl}")
+        groups = tl.get("groups", [])
+        self.assertIsInstance(groups, list)
+
+        target_group = next((g for g in groups if g.get("date") == "2024-08-15"), None)
+        self.assertIsNotNone(target_group, f"Expected EXIF date group '2024-08-15' in timeline: {tl}")
+        self.assertEqual(target_group.get("month"), "2024-08")
+        items = target_group.get("items", [])
+        by_name = {it.get("name"): it for it in items}
+        for fname in ("exif_test_2024.jpg", "exif_test_2024_mm.jpg"):
+            self.assertIn(fname, by_name, f"Expected {fname} in 2024-08-15 group: {items}")
+            self.assertEqual(
+                by_name[fname].get("date_source"),
+                "exif",
+                f"Expected date_source=='exif' for {fname}: {by_name[fname]}",
+            )
+            self.assertTrue(by_name[fname].get("thumb_url"), f"Missing thumb_url: {by_name[fname]}")
+            self.assertTrue(by_name[fname].get("raw_url"), f"Missing raw_url: {by_name[fname]}")
+
+        # 2. POST /api/media/thumbs/warm -> enqueues background thumbnail pre-warmer cleanly
+        st_warm, _, raw_warm = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/media/thumbs/warm",
+            method="POST",
+            json_body={"dir": "Photos"},
+        )
+        self.assertEqual(st_warm, 200, f"POST /api/media/thumbs/warm failed: HTTP {st_warm} {raw_warm!r}")
+        warm_res = json.loads(raw_warm.decode("utf-8"))
+        self.assertTrue(warm_res.get("ok"), f"thumbs/warm not ok: {warm_res}")
+
+        # 3. GET /api/media/thumbs/status -> structured worker telemetry
+        time.sleep(0.25)
+        st_stat, _, raw_stat = _http_request(self.auth_opener, f"{self.base_url}/api/media/thumbs/status")
+        self.assertEqual(st_stat, 200, f"GET /api/media/thumbs/status failed: HTTP {st_stat} {raw_stat!r}")
+        stat_res = json.loads(raw_stat.decode("utf-8"))
+        self.assertTrue(stat_res.get("ok"), f"thumbs/status not ok: {stat_res}")
+        for key in ("running", "queued", "processed", "skipped", "errors"):
+            self.assertIn(key, stat_res, f"thumbs/status missing key '{key}': {stat_res}")
 
 
 if __name__ == "__main__":

@@ -44,12 +44,15 @@
       <div id="diag-checks-grid" class="diag-checks-grid">
         <div class="diag-loading">正在执行系统自检…</div>
       </div>
+      <div id="diag-ops-status" class="diag-ops-status hidden"></div>
       <div class="diag-foot">
         <div class="diag-foot-left">
           <a id="diag-docs-link" href="/api/docs?format=html" target="_blank" rel="noopener" class="btn btn-sm btn-soft diag-link-btn">
             <span>📘 API 路由文档</span>
           </a>
           <button id="btn-diag-reindex" type="button" class="btn btn-sm btn-soft">重建搜索索引</button>
+          <button id="btn-diag-backup" type="button" class="btn btn-sm btn-soft">一键备份</button>
+          <button id="btn-diag-selfheal" type="button" class="btn btn-sm btn-soft">执行自检修复</button>
         </div>
         <button id="btn-diag-recheck" type="button" class="btn btn-sm btn-primary diag-recheck-btn">重新检测</button>
       </div>

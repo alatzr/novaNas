@@ -184,77 +184,6 @@
   $("#log-service-select").addEventListener("change", loadServiceLog);
   $("#btn-refresh-log").addEventListener("click", loadServiceLog);
 
-  // IPTV Event Bindings
-  $("#iptv-source-select").addEventListener("change", async (e) => {
-    const sid = e.target.value;
-    await api("/api/iptv/config", { method: "POST", body: JSON.stringify({ active_source: sid }) }).catch(() => {});
-    loadIptv(false, sid);
-  });
-  $("#btn-iptv-refresh").addEventListener("click", () => {
-    toast("正在强制刷新直播源...");
-    loadIptv(true);
-  });
-  $("#btn-iptv-custom").addEventListener("click", async () => {
-    const url = prompt("请输入自定义 M3U / TXT 直播源 URL：", state.iptv.customUrl || "");
-    if (!url || !url.trim()) return;
-    try {
-      await api("/api/iptv/config", { method: "POST", body: JSON.stringify({ active_source: "custom", custom_url: url.trim() }) });
-      $("#iptv-source-select").value = "custom";
-      toast("已保存自定义直播源");
-      loadIptv(true, "custom");
-    } catch (ex) { toast(ex.message); }
-  });
-  $("#btn-iptv-copy-m3u").addEventListener("click", () => {
-    copyText(`http://${state.ip}:${location.port || 8888}/api/iptv/playlist.m3u`);
-  });
-  $("#iptv-search").addEventListener("input", renderIptvChannels);
-  $("#btn-iptv-next-line").addEventListener("click", () => {
-    if (state.iptv.currentChannel) playIptvChannel(state.iptv.currentChannel, state.iptv.lineIndex + 1);
-  });
-  $("#btn-iptv-fav").addEventListener("click", async () => {
-    const ch = state.iptv.currentChannel;
-    if (!ch) return;
-    try {
-      const res = await api("/api/iptv/favorites", { method: "POST", body: JSON.stringify({ id: ch.id }) });
-      state.iptv.favorites = res.favorites || [];
-      const btn = $("#btn-iptv-fav");
-      btn.textContent = res.favorited ? "★ 已收藏" : "☆ 收藏";
-      btn.className = `btn btn-xs ${res.favorited ? "btn-primary" : "btn-soft"}`;
-      renderIptvGroups();
-      renderIptvChannels();
-      toast(res.favorited ? "已收藏该频道" : "已取消收藏");
-    } catch (ex) { toast(ex.message); }
-  });
-
-  // Strip-mode comic scroll auto-tracks current page & saves progress
-  let stripScrollTimer = null;
-  $("#reader-stage").addEventListener("scroll", () => {
-    if (!state.reader.open || state.reader.mode !== "strip" || _restoringStrip) return;
-    clearTimeout(stripScrollTimer);
-    stripScrollTimer = setTimeout(() => {
-      if (_restoringStrip) return;
-      const imgs = $$("#reader-stage img[data-page-idx]");
-      const mid = window.innerHeight * 0.35;
-      for (const im of imgs) {
-        const r = im.getBoundingClientRect();
-        if (r.bottom >= mid) {
-          const idx = parseInt(im.dataset.pageIdx, 10) || 0;
-          if (idx !== state.reader.pageIndex) {
-            state.reader.pageIndex = idx;
-            updateReaderBarUI();
-            saveComicProgress();
-          }
-          break;
-        }
-      }
-    }, 250);
-  }, { passive: true });
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden" && state.reader.open) saveComicProgress();
-  });
-  window.addEventListener("pagehide", () => {
-    if (state.reader.open) saveComicProgress();
-  });
   $("#act-clear-sel").addEventListener("click", () => { state.selected.clear(); updateSelectionVisuals(); });
   const actArchiveBtn = $("#act-archive");
   if (actArchiveBtn) actArchiveBtn.addEventListener("click", () => archiveCompress());
@@ -301,123 +230,10 @@
   });
 
   $("#media-search").addEventListener("input", (e) => { state.mediaSearch = e.target.value; renderMedia(); });
-  $("#btn-refresh-media").addEventListener("click", loadMedia);
-
-  // Comics event bindings
-  $$(".comic-tab").forEach((b) => {
-    b.addEventListener("click", () => {
-      $$(".comic-tab").forEach((x) => x.classList.remove("active"));
-      b.classList.add("active");
-      state.comicTab = b.dataset.comicTab;
-      loadComics();
-    });
+  $("#btn-refresh-media").addEventListener("click", () => {
+    if (state.mediaTab === "timeline" && typeof loadMediaTimeline === "function") loadMediaTimeline();
+    else loadMedia();
   });
-  $("#comic-provider").addEventListener("change", () => {
-    state.comicCategory = "all";
-    loadComics(false);
-  });
-  $("#pica-tt").addEventListener("change", () => loadComics(false));
-  $("#pica-sort").addEventListener("change", () => loadComics(false));
-  $("#jm-time").addEventListener("change", () => loadComics(false));
-  $("#btn-comic-more").addEventListener("click", () => loadComics(true));
-  $("#btn-pica-config").addEventListener("click", openPicaConfigModal);
-  $("#pica-config-close").addEventListener("click", closePicaConfigModal);
-  $("#pica-config-modal").addEventListener("click", (e) => { if (e.target.id === "pica-config-modal") closePicaConfigModal(); });
-  $("#pica-config-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    toast("正在登录 Pica...");
-    try {
-      await api("/api/pica/config", {
-        method: "POST",
-        body: JSON.stringify({
-          account: $("#pica-account").value,
-          password: $("#pica-password").value,
-          proxy: $("#pica-proxy").value,
-          channel: parseInt($("#pica-channel").value, 10),
-          image_quality: $("#pica-quality").value,
-        }),
-      });
-      toast("Pica 登录成功");
-      closePicaConfigModal();
-      loadComics();
-    } catch (ex) { toast(`登录失败：${ex.message}`); }
-  });
-  $("#btn-pica-punch").addEventListener("click", async () => {
-    try {
-      await api("/api/pica/punch", { method: "POST", body: "{}" });
-      toast("哔咔打卡成功");
-    } catch (ex) { toast(`打卡失败：${ex.message}`); }
-  });
-
-  $("#comic-lang").addEventListener("change", () => { if (state.comicTab === "popular" || state.comicTab === "latest") loadComics(); });
-  $("#btn-comic-search").addEventListener("click", loadComics);
-  $("#comic-search").addEventListener("keydown", (e) => { if (e.key === "Enter") loadComics(); });
-  $("#comic-detail-close").addEventListener("click", closeComicDetail);
-  $("#comic-detail-modal").addEventListener("click", (e) => { if (e.target.id === "comic-detail-modal") closeComicDetail(); });
-
-  $("#reader-close").addEventListener("click", closeComicReader);
-  $("#reader-toc-btn").addEventListener("click", openReaderToc);
-  $("#toc-close-btn").addEventListener("click", closeReaderToc);
-  $("#reader-toc-backdrop").addEventListener("click", closeReaderToc);
-  $("#toc-sort-btn").addEventListener("click", () => {
-    state.reader.tocReverse = !state.reader.tocReverse;
-    try { localStorage.setItem("novanas_ch_reverse", state.reader.tocReverse ? "1" : "0"); } catch {}
-    renderComicChapters();
-    renderReaderTocList();
-  });
-  $("#toc-search").addEventListener("input", renderReaderTocList);
-  $("#reader-mode-btn").addEventListener("click", () => {
-    state.reader.mode = state.reader.mode === "strip" ? "page" : "strip";
-    renderReaderStage();
-  });
-  $("#reader-prev-ch").addEventListener("click", () => {
-    if (state.reader.chapterIndex > 0) openComicReader(state.reader.chapterIndex - 1, 0);
-  });
-  $("#reader-next-ch").addEventListener("click", () => {
-    const d = state.comicDetail;
-    if (d && state.reader.chapterIndex < d.chapters.length - 1) openComicReader(state.reader.chapterIndex + 1, 0);
-  });
-  $("#reader-slider").addEventListener("input", (e) => {
-    const idx = Math.max(0, parseInt(e.target.value, 10) - 1);
-    state.reader.pageIndex = idx;
-    updateReaderBarUI();
-    if (state.reader.mode === "page") {
-      renderReaderStage();
-    } else {
-      const targetImg = $(`#reader-stage img[data-page-idx="${idx}"]`);
-      if (targetImg) targetImg.scrollIntoView({ behavior: "auto", block: "start" });
-    }
-  });
-  $("#reader-stage").addEventListener("click", (e) => {
-    if (e.target.closest("button")) return;
-    if (state.reader.mode === "page") {
-      const x = e.clientX / window.innerWidth;
-      if (x < 0.28) { stepReaderPage(-1); return; }
-      if (x > 0.72) { stepReaderPage(1); return; }
-    }
-    $("#comic-reader").classList.toggle("bars-hidden");
-  });
-  // Swipe in page mode of comic reader
-  (() => {
-    const stage = $("#reader-stage");
-    let sx = 0, sy = 0, dx = 0, on = false;
-    stage.addEventListener("touchstart", (e) => {
-      if (state.reader.mode !== "page" || e.touches.length !== 1) { on = false; return; }
-      sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; on = true;
-    }, { passive: true });
-    stage.addEventListener("touchmove", (e) => {
-      if (!on || e.touches.length !== 1) return;
-      const cx = e.touches[0].clientX - sx;
-      const cy = e.touches[0].clientY - sy;
-      if (Math.abs(cx) > Math.abs(cy) && Math.abs(cx) > 10) { e.preventDefault(); dx = cx; }
-    }, { passive: false });
-    stage.addEventListener("touchend", () => {
-      if (!on) return;
-      on = false;
-      if (Math.abs(dx) >= 44) stepReaderPage(dx < 0 ? 1 : -1);
-      dx = 0;
-    }, { passive: true });
-  })();
 
   $$(".zoom-step").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -926,14 +742,15 @@
   // Keyboard Shortcuts
   document.addEventListener("keydown", (e) => {
     if (state.reader.open) {
+      const comicsChunk = window.__novanasBridge?.chunks?.comics;
       if (e.key === "Escape") {
-        if (!$("#reader-toc-drawer").classList.contains("hidden")) { closeReaderToc(); return; }
-        closeComicReader();
+        if (!$("#reader-toc-drawer").classList.contains("hidden")) { comicsChunk?.closeReaderToc?.(); return; }
+        comicsChunk?.closeComicReader?.();
         return;
       }
       if (!$("#reader-toc-drawer").classList.contains("hidden")) return;
-      if (e.key === "ArrowLeft") { e.preventDefault(); stepReaderPage(-1); return; }
-      if (e.key === "ArrowRight") { e.preventDefault(); stepReaderPage(1); return; }
+      if (e.key === "ArrowLeft") { e.preventDefault(); comicsChunk?.stepReaderPage?.(-1); return; }
+      if (e.key === "ArrowRight") { e.preventDefault(); comicsChunk?.stepReaderPage?.(1); return; }
       return;
     }
     if (!$("#player-modal").classList.contains("hidden")) {
@@ -952,7 +769,7 @@
     }
     if (e.key === "Escape") {
       hideContextMenu();
-      if ($("#fit-player-modal") && !$("#fit-player-modal").classList.contains("hidden")) { closeFitGuidedPlayer(); return; }
+      if ($("#fit-player-modal") && !$("#fit-player-modal").classList.contains("hidden")) { window.__novanasBridge?.chunks?.fitness?.closeFitGuidedPlayer?.(); return; }
       if ($("#ai-artifact-modal") && !$("#ai-artifact-modal").classList.contains("hidden")) { closeAiArtifactModal(); return; }
       if ($("#ai-settings-modal") && !$("#ai-settings-modal").classList.contains("hidden")) { closeAiSettingsModal(); return; }
       if (!$("#move-modal").classList.contains("hidden")) { closeMoveModal(); return; }

@@ -1,0 +1,960 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover"/>
+<title>{{PAGE_TITLE}} · NovaNAS</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.css" crossorigin="anonymous"/>
+<script>try{if(localStorage.getItem("novanas_share_theme")==="light")document.documentElement.setAttribute("data-theme","light");const w=parseInt(localStorage.getItem("novanas_share_width")||"",10);if(w>=560&&w<=1680)document.documentElement.style.setProperty("--doc-w",w+"px");}catch(_){}</script>
+<style>
+:root{
+  --bg:#090a0f;
+  --surface:rgba(16,18,24,.8);
+  --topbar-bg:rgba(9,10,15,.72);
+  --border:rgba(255,255,255,.075);
+  --topbar-border:rgba(255,255,255,.055);
+  --gold:#d4b483;
+  --gold-text:#e6cda5;
+  --gold-soft:rgba(212,180,131,.13);
+  --gold-border:rgba(212,180,131,.28);
+  --gold-btn-bg:rgba(212,180,131,.18);
+  --gold-btn-hover:rgba(212,180,131,.28);
+  --gold-btn-text:#f3dfba;
+  --text:#ece8df;
+  --title:#f7f4ed;
+  --muted:rgba(236,232,223,.48);
+  --subtle:rgba(236,232,223,.38);
+  --btn-bg:rgba(255,255,255,.045);
+  --btn-hover:rgba(255,255,255,.095);
+  --btn-border:rgba(255,255,255,.1);
+  --btn-border-hover:rgba(255,255,255,.2);
+  --sheet-shadow:0 30px 90px rgba(0,0,0,.48);
+  --row-hover:rgba(255,255,255,.028);
+  --row-active:rgba(212,180,131,.05);
+  --quote-bg:rgba(212,180,131,.06);
+  --quote-text:rgba(236,232,223,.84);
+  --code-bg:rgba(255,255,255,.075);
+  --code-text:#f3dfba;
+  --pre-bg:rgba(7,8,12,.86);
+  --pre-text:#dce3ee;
+  --hr:rgba(255,255,255,.1);
+  --img-shadow:0 12px 34px rgba(0,0,0,.38);
+  --raw-bg:rgba(7,8,12,.55);
+  --ambient:radial-gradient(ellipse 68% 38% at 50% -8%,rgba(212,180,131,.1),transparent 72%),radial-gradient(ellipse 40% 30% at 85% 95%,rgba(96,120,170,.05),transparent 70%);
+}
+html[data-theme="light"]{
+  --bg:#f5f2eb;
+  --surface:rgba(255,255,255,.94);
+  --topbar-bg:rgba(245,242,235,.82);
+  --border:rgba(24,26,32,.075);
+  --topbar-border:rgba(24,26,32,.07);
+  --gold:#9f7535;
+  --gold-text:#8a6226;
+  --gold-soft:rgba(159,117,53,.1);
+  --gold-border:rgba(159,117,53,.26);
+  --gold-btn-bg:#1c1e26;
+  --gold-btn-hover:#2f3340;
+  --gold-btn-text:#f8f5ef;
+  --text:#2b2e37;
+  --title:#14161c;
+  --muted:rgba(28,30,38,.52);
+  --subtle:rgba(28,30,38,.42);
+  --btn-bg:rgba(24,26,32,.04);
+  --btn-hover:rgba(24,26,32,.08);
+  --btn-border:rgba(24,26,32,.11);
+  --btn-border-hover:rgba(24,26,32,.22);
+  --sheet-shadow:0 22px 64px rgba(28,25,20,.07),0 2px 10px rgba(28,25,20,.04);
+  --row-hover:rgba(24,26,32,.03);
+  --row-active:rgba(159,117,53,.065);
+  --quote-bg:rgba(159,117,53,.065);
+  --quote-text:#434754;
+  --code-bg:rgba(24,26,32,.06);
+  --code-text:#8a561f;
+  --pre-bg:#f4f1ea;
+  --pre-text:#232630;
+  --hr:rgba(24,26,32,.1);
+  --img-shadow:0 10px 30px rgba(24,26,32,.12);
+  --raw-bg:#faf8f4;
+  --ambient:radial-gradient(ellipse 70% 40% at 50% -10%,rgba(212,180,131,.16),transparent 72%),radial-gradient(ellipse 40% 30% at 88% 95%,rgba(180,165,140,.1),transparent 70%);
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;min-height:100vh;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;transition:background-color .22s ease,color .22s ease;}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;background:var(--ambient);z-index:0;}
+.hidden{display:none !important;}
+
+/* 极简悬浮顶栏 */
+.topbar{position:sticky;top:0;z-index:20;height:52px;padding:0 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--topbar-bg);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-bottom:1px solid var(--topbar-border);transition:background-color .22s ease,border-color .22s ease;}
+.tb-left,.tb-right{display:flex;align-items:center;gap:9px;min-width:0;}
+.logo{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;letter-spacing:.04em;color:var(--title);}
+.logo-star{color:var(--gold);font-size:14px;}
+.perm-tag{font-size:11px;font-weight:500;padding:2px 8px;border-radius:999px;background:var(--btn-bg);border:1px solid var(--border);color:var(--muted);}
+.perm-tag.is-w{background:var(--gold-soft);border-color:var(--gold-border);color:var(--gold-text);}
+.online-pill{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--muted);padding:3px 9px;border-radius:999px;background:var(--btn-bg);border:1px solid var(--border);}
+.live-dot{width:6px;height:6px;border-radius:50%;background:#10b981;box-shadow:0 0 8px rgba(16,185,129,.65);display:inline-block;}
+.nav-acts{display:flex;align-items:center;gap:7px;}
+.sync-txt{font-size:11.5px;color:var(--subtle);margin-right:2px;white-space:nowrap;}
+.nav-btn{height:28px;padding:0 11px;border-radius:8px;border:1px solid var(--btn-border);background:var(--btn-bg);color:var(--text);font-size:12px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:all .16s ease;}
+.nav-btn:hover{background:var(--btn-hover);border-color:var(--btn-border-hover);}
+.nav-btn.icon-only{width:28px;padding:0;color:var(--muted);}
+.nav-btn.icon-only:hover{color:var(--title);}
+.nav-btn.accent{background:var(--gold-btn-bg);border-color:var(--gold-border);color:var(--gold-btn-text);}
+.nav-btn.accent:hover{background:var(--gold-btn-hover);}
+
+/* 居中杂志纸张区（支持自定义宽度与左右边缘拖拽） */
+.page-wrap{position:relative;z-index:1;max-width:var(--doc-w,820px);width:100%;margin:0 auto;padding:34px 20px 80px;transition:max-width .2s ease;}
+.page-wrap.is-resizing{transition:none;user-select:none;}
+.doc-sheet{position:relative;padding:48px 54px 72px;border-radius:24px;background:var(--surface);border:1px solid var(--border);box-shadow:var(--sheet-shadow);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);transition:background-color .22s ease,border-color .22s ease,box-shadow .22s ease;}
+.sheet-resize-h{position:absolute;top:24px;bottom:24px;width:12px;cursor:ew-resize;z-index:5;border-radius:6px;transition:background .16s ease;}
+.sheet-resize-h.is-l{left:-6px;}
+.sheet-resize-h.is-r{right:-6px;}
+.sheet-resize-h::after{content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:3px;height:42px;border-radius:999px;background:var(--gold);opacity:0;transition:opacity .16s ease;}
+.sheet-resize-h:hover::after,.page-wrap.is-resizing .sheet-resize-h::after{opacity:.65;}
+
+h1.title,.doc-title-inp{width:100%;margin:0 0 14px;padding:0;border:none;background:transparent;color:var(--title);font-size:31px;font-weight:700;line-height:1.28;letter-spacing:-.02em;outline:none;font-family:inherit;}
+.doc-title-inp::placeholder{color:var(--subtle);opacity:.65;}
+.doc-meta-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--muted);}
+.meta-sep{opacity:.35;}
+.tag{padding:1px 8px;border-radius:999px;background:var(--gold-soft);border:1px solid var(--gold-border);color:var(--gold-text);font-size:11.5px;}
+.doc-divider{height:1px;margin:20px 0 26px;background:linear-gradient(90deg,var(--gold-border),var(--border) 55%,transparent);}
+
+/* 腾讯文档风格自由光标富文本与排版 */
+.body,.doc-editor{font-size:15.5px;line-height:1.86;word-break:break-word;color:var(--text);}
+.sh-live-wrap{display:flex;flex-direction:column;}
+.doc-editor{min-height:52vh;outline:none;caret-color:var(--gold);}
+.doc-editor:empty::before{content:attr(data-placeholder);color:var(--subtle);pointer-events:none;}
+.body h1,.doc-editor h1{margin:20px 0 10px;font-size:25px;font-weight:700;letter-spacing:-.018em;line-height:1.35;color:var(--title);}
+.body h2,.doc-editor h2{margin:22px 0 8px;font-size:19.5px;font-weight:650;line-height:1.4;color:var(--gold-text);}
+.body h3,.doc-editor h3{margin:16px 0 6px;font-size:16.5px;font-weight:600;line-height:1.45;color:var(--title);}
+.body p,.doc-editor p{margin:6px 0;min-height:1.6em;}
+.body blockquote,.doc-editor blockquote{margin:10px 0;padding:8px 15px;border-left:2px solid var(--gold);background:var(--quote-bg);border-radius:0 10px 10px 0;color:var(--quote-text);}
+.body code,.doc-editor code{padding:2px 6px;border-radius:6px;background:var(--code-bg);color:var(--code-text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px;}
+.body pre,.doc-editor pre.ed-pre{position:relative;margin:14px 0;padding:15px 16px;border-radius:12px;background:var(--pre-bg);border:1px solid var(--border);overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px;line-height:1.65;}
+.body pre[data-lang]:not([data-lang=""])::before,.doc-editor pre.ed-pre[data-lang]:not([data-lang=""])::before{content:attr(data-lang);display:block;font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--muted);margin:-4px 0 8px;user-select:none;}
+.body pre code,.doc-editor pre.ed-pre code{padding:0;background:none;color:var(--pre-text);font-size:inherit;white-space:pre;display:block;}
+.body ul,.body ol,.doc-editor ul,.doc-editor ol{padding-left:22px;margin:8px 0;}
+.body li,.doc-editor li{margin:3px 0;}
+.body hr,.doc-editor hr{border:none;height:1px;background:var(--hr);margin:18px 0;}
+.body a,.doc-editor a{color:var(--gold-text);text-decoration:none;border-bottom:1px solid var(--gold-border);}
+.body a:hover,.doc-editor a:hover{border-bottom-color:var(--gold-text);}
+.memo-img{display:block;max-width:100%;border-radius:14px;margin:14px 0;border:1px solid var(--border);box-shadow:var(--img-shadow);}
+.ed-todo{display:flex;align-items:flex-start;gap:9px;margin:5px 0;}
+.ed-todo.done .ed-todo-txt{text-decoration:line-through;color:var(--muted);}
+.ed-cb{margin-top:6px;width:15px;height:15px;accent-color:var(--gold);cursor:pointer;flex-shrink:0;}
+.ed-todo-txt{flex:1;min-width:0;}
+.ed-math{display:inline-block;padding:0 3px;border-radius:5px;cursor:pointer;vertical-align:baseline;transition:background .15s ease;}
+.ed-math:hover{background:var(--gold-soft);}
+.ed-math-blk{display:block;margin:12px 0;padding:8px 12px;border-radius:10px;text-align:center;overflow-x:auto;cursor:pointer;transition:background .15s ease;}
+.ed-math-blk:hover{background:var(--gold-soft);}
+.k-raw{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px;color:var(--gold-text);}
+.sh-content-inp{width:100%;min-height:54vh;padding:16px;border-radius:14px;border:1px solid var(--border);background:var(--raw-bg);color:var(--text);font-size:15px;line-height:1.82;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical;outline:none;}
+.sh-content-inp:focus{border-color:var(--gold-border);}
+
+@media(max-width:680px){
+  .topbar{padding:0 14px;height:48px;}
+  .sync-txt,#btn-sh-width,.sheet-resize-h{display:none;}
+  .page-wrap{padding:16px 12px 56px;}
+  .doc-sheet{padding:26px 20px 52px;border-radius:18px;}
+  h1.title,.doc-title-inp{font-size:23px;}
+  .body,.doc-editor{font-size:15px;}
+}
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="tb-left">
+      <span class="logo"><span class="logo-star">✦</span>NovaNAS</span>
+      <span id="sh-brand" class="{{PERM_CLS}}">{{PERM_LABEL}}</span>
+    </div>
+    <div class="tb-right">
+      <span id="sh-online" class="online-pill" title="在线人数"><span class="live-dot"></span>1</span>
+      {{TOP_ACTIONS_HTML}}
+      <button type="button" id="btn-sh-width" class="nav-btn icon-only" title="切换页面宽度" aria-label="切换页面宽度"></button>
+      <button type="button" id="btn-sh-theme" class="nav-btn icon-only" title="切换亮色主题" aria-label="切换亮色主题"></button>
+    </div>
+  </header>
+  <main class="page-wrap">
+    <article class="doc-sheet">
+      <div class="sheet-resize-h is-l" data-side="l" title="拖动调整页面宽度（双击还原）"></div>
+      <div class="sheet-resize-h is-r" data-side="r" title="拖动调整页面宽度（双击还原）"></div>
+      <div id="sh-ro-header" class="{{RO_HEADER_CLS}}">
+        <h1 class="title">{{PAGE_TITLE}}</h1>
+        <div class="doc-meta-row">{{RO_META_HTML}}</div>
+        <div class="doc-divider"></div>
+      </div>
+      <div class="body{{BODY_CLS}}">{{BODY_HTML}}</div>
+      {{EDIT_AREA_HTML}}
+    </article>
+  </main>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/katex.min.js" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.21/dist/contrib/auto-render.min.js" crossorigin="anonymous" onload="if(window.renderMathInElement){renderMathInElement(document.querySelector('.body'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false});}"></script>
+<script>window.__SHARE_BOOT__ = {{SHARE_BOOT_JSON}};</script>
+<script>
+(() => {
+  const BOOT = window.__SHARE_BOOT__ || {};
+  const SAVE_URL = String(BOOT.save_url || "");
+  const STREAM_URL = String(BOOT.stream_url || "");
+  const TOK_ENC = String(BOOT.tok_enc || "");
+  const IS_CANVAS = !!BOOT.is_canvas;
+  const MY_CID = "sh_" + Math.random().toString(36).slice(2, 10);
+  let writable = !!BOOT.writable;
+  let curTitle = String(BOOT.title || "");
+  let curContent = String(BOOT.content || "");
+  let curRev = Number(BOOT.rev || 0);
+  let rawMode = false;
+  let composing = false;
+  let pendingRemote = null;
+  let timer = null;
+
+  const brandEl = document.getElementById("sh-brand");
+  const onlineEl = document.getElementById("sh-online");
+  const editBar = document.getElementById("sh-edit-bar");
+  const roBodyEl = document.querySelector(".body");
+  const roTitleEl = document.querySelector("h1.title");
+  const liveWrap = document.getElementById("sh-live-wrap");
+  const editorEl = document.getElementById("sh-editor");
+  const rawWrap = document.getElementById("sh-raw-wrap");
+  const titleInp = document.getElementById("sh-title-inp");
+  const contentInp = document.getElementById("sh-content-inp");
+  const statusEl = document.getElementById("sh-status");
+  const rawBtn = document.getElementById("btn-sh-raw");
+  const saveBtn = document.getElementById("btn-sh-save");
+  const themeBtn = document.getElementById("btn-sh-theme");
+  const widthBtn = document.getElementById("btn-sh-width");
+  const pageWrapEl = document.querySelector(".page-wrap");
+
+  const ICON_SUN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+  const ICON_MOON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+  const ICON_WIDTH = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M3 12h18"/></svg>';
+  function applyShareTheme(theme) {
+    const isLight = theme === "light";
+    if (isLight) document.documentElement.setAttribute("data-theme", "light");
+    else document.documentElement.removeAttribute("data-theme");
+    try { localStorage.setItem("novanas_share_theme", isLight ? "light" : "dark"); } catch (_) {}
+    if (themeBtn) {
+      themeBtn.innerHTML = isLight ? ICON_MOON : ICON_SUN;
+      themeBtn.title = isLight ? "切换暗色主题" : "切换亮色主题";
+      themeBtn.setAttribute("aria-label", themeBtn.title);
+    }
+  }
+  applyShareTheme(document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");
+  themeBtn?.addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+    applyShareTheme(cur === "light" ? "dark" : "light");
+  });
+
+  // Customizable document width: preset cycle button + symmetric edge drag resize
+  const WIDTH_PRESETS = [
+    { w: 820, label: "标准" },
+    { w: 1080, label: "宽屏" },
+    { w: 1440, label: "超宽" },
+  ];
+  function getCurDocWidth() {
+    const v = parseInt(getComputedStyle(document.documentElement).getPropertyValue("--doc-w"), 10);
+    return Number.isFinite(v) && v >= 560 ? v : 820;
+  }
+  function applyDocWidth(px) {
+    const maxW = Math.max(640, Math.min(1680, window.innerWidth - 24));
+    const clamped = Math.round(Math.max(560, Math.min(maxW, px)));
+    document.documentElement.style.setProperty("--doc-w", clamped + "px");
+    try { localStorage.setItem("novanas_share_width", String(clamped)); } catch (_) {}
+    if (widthBtn) {
+      const preset = WIDTH_PRESETS.find((p) => Math.abs(p.w - clamped) <= 24);
+      const tag = preset ? preset.label : (clamped + "px");
+      widthBtn.title = "页面宽度：" + tag + "（点击切换，或拖动纸张左右边缘微调）";
+    }
+  }
+  if (widthBtn) {
+    widthBtn.innerHTML = ICON_WIDTH;
+    applyDocWidth(getCurDocWidth());
+    widthBtn.addEventListener("click", () => {
+      const cur = getCurDocWidth();
+      const next = WIDTH_PRESETS.find((p) => p.w > cur + 30) || WIDTH_PRESETS[0];
+      applyDocWidth(next.w);
+    });
+  }
+  document.querySelectorAll(".sheet-resize-h").forEach((handle) => {
+    handle.addEventListener("dblclick", () => applyDocWidth(820));
+    handle.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      handle.setPointerCapture?.(e.pointerId);
+      const dir = handle.dataset.side === "l" ? -1 : 1;
+      const startX = e.clientX;
+      const startW = pageWrapEl ? pageWrapEl.getBoundingClientRect().width : getCurDocWidth();
+      pageWrapEl?.classList.add("is-resizing");
+      const onMove = (ev) => {
+        const delta = (ev.clientX - startX) * dir * 2;
+        applyDocWidth(startW + delta);
+      };
+      const onUp = () => {
+        pageWrapEl?.classList.remove("is-resizing");
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
+    });
+  });
+
+  function esc(s) {
+    return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  }
+  function renderKatexStr(expr, displayMode) {
+    const clean = String(expr || "").trim();
+    if (window.katex && typeof window.katex.renderToString === "function") {
+      try { return window.katex.renderToString(clean, { displayMode: !!displayMode, throwOnError: false, strict: false }); } catch (_) {}
+    }
+    return '<span class="k-raw">' + esc(displayMode ? "$" + clean + "$" : "$" + clean + "$") + "</span>";
+  }
+  function makeMathSpanHtml(tex, displayMode) {
+    const t = String(tex || "").trim();
+    return '<span class="ed-math' + (displayMode ? " is-disp" : "") + '" contenteditable="false" data-tex="' + esc(t) + '"' + (displayMode ? ' data-disp="1"' : '') + ' title="点击编辑公式">' + renderKatexStr(t, displayMode) + "</span>";
+  }
+  function inlineMd(s) {
+    const parts = String(s || "").split(/(!\[[^\]]*\]\([^)]+\)|`[^`]+`|\$\$[^$]+\$\$|\$(?!\s)(?:\\.|[^$\\])+(?<!\s)\$)/g);
+    return parts.map((part) => {
+      if (!part) return "";
+      if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) return "<code>" + esc(part.slice(1, -1)) + "</code>";
+      if (part.startsWith("$") && part.endsWith("$") && part.length > 4) return makeMathSpanHtml(part.slice(2, -2), true);
+      if (part.startsWith("$") && part.endsWith("$") && part.length > 2) return makeMathSpanHtml(part.slice(1, -1), false);
+      const mi = part.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+      if (mi) {
+        let rawAlt = mi[1] || "", alt = rawAlt, ws = "";
+        const mw = alt.trim().match(/^(.*?)\|(\d{2,4}%?)$/);
+        if (mw) { alt = mw[1].trim(); ws = ' style="width:' + (mw[2].endsWith("%") ? mw[2] : mw[2] + "px") + ';max-width:100%;"'; }
+        let rawU = mi[2].trim(), u = rawU;
+        if (u.startsWith("/api/files/raw?path=")) u = "/m/" + TOK_ENC + "/img?path=" + u.split("?path=", 1)[1];
+        if (u.startsWith("/m/") || /^https?:\/\//i.test(u)) return '<img class="memo-img" src="' + esc(u) + '" data-raw-src="' + esc(rawU) + '" data-raw-alt="' + esc(rawAlt) + '" alt="' + esc(alt) + '"' + ws + ' loading="lazy"/>';
+      }
+      let h = esc(part);
+      h = h.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      h = h.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+      h = h.replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, "<em>$1</em>");
+      h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+      return h;
+    }).join("");
+  }
+
+  // Full Markdown -> Rich Editable HTML (supports fenced code blocks, lists, math, headings, links, todos)
+  function mdToEditableHtml(md) {
+    const lines = String(md || "").replace(/\r\n?/g, "\n").split("\n");
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      const ln = lines[i];
+      const tr = ln.trim();
+      // Fenced code block ```lang
+      const mf = ln.match(/^```([^`]*)$/);
+      if (mf) {
+        const lang = mf[1].trim();
+        const codeLines = [];
+        i++;
+        while (i < lines.length && !lines[i].trim().startsWith("```")) {
+          codeLines.push(lines[i]);
+          i++;
+        }
+        if (i < lines.length) i++;
+        const codeStr = codeLines.join("\n");
+        out.push('<pre class="ed-pre" data-lang="' + esc(lang) + '"><code>' + (codeStr ? esc(codeStr) : "<br>") + "</code></pre>");
+        continue;
+      }
+      // Display math block $ ... $
+      if (tr === "$") {
+        const mLines = [];
+        i++;
+        while (i < lines.length && lines[i].trim() !== "$") {
+          mLines.push(lines[i]);
+          i++;
+        }
+        if (i < lines.length) i++;
+        const tex = mLines.join("\n").trim();
+        out.push('<div class="ed-math-blk" contenteditable="false" data-tex="' + esc(tex) + '" title="点击编辑公式">' + renderKatexStr(tex, true) + "</div>");
+        continue;
+      }
+      if (tr.startsWith("$") && tr.endsWith("$") && tr.length > 4) {
+        const tex = tr.slice(2, -2).trim();
+        out.push('<div class="ed-math-blk" contenteditable="false" data-tex="' + esc(tex) + '" title="点击编辑公式">' + renderKatexStr(tex, true) + "</div>");
+        i++;
+        continue;
+      }
+      if (!tr) {
+        out.push("<p><br></p>");
+        i++;
+        continue;
+      }
+      if (/^([-*_]){3,}$/.test(tr)) {
+        out.push("<hr/>");
+        i++;
+        continue;
+      }
+      const mh = ln.match(/^(#{1,3})\s+(.*)$/);
+      if (mh) {
+        out.push("<h" + mh[1].length + ">" + (inlineMd(mh[2]) || "<br>") + "</h" + mh[1].length + ">");
+        i++;
+        continue;
+      }
+      const mq = ln.match(/^>\s?(.*)$/);
+      if (mq) {
+        out.push("<blockquote>" + (inlineMd(mq[1]) || "<br>") + "</blockquote>");
+        i++;
+        continue;
+      }
+      const mtd = ln.match(/^\s*[-*]\s+\[([ xX])\]\s*(.*)$/);
+      if (mtd) {
+        const dn = mtd[1].toLowerCase() === "x";
+        out.push('<div class="ed-todo' + (dn ? " done" : "") + '"><input type="checkbox" class="ed-cb" contenteditable="false"' + (dn ? " checked" : "") + '/><span class="ed-todo-txt">' + (inlineMd(mtd[2]) || "<br>") + "</span></div>");
+        i++;
+        continue;
+      }
+      if (/^\s*[-*+]\s+/.test(ln)) {
+        const items = [];
+        while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i]) && !/^\s*[-*]\s+\[[ xX]\]/.test(lines[i])) {
+          items.push("<li>" + (inlineMd(lines[i].replace(/^\s*[-*+]\s+/, "")) || "<br>") + "</li>");
+          i++;
+        }
+        out.push("<ul>" + items.join("") + "</ul>");
+        continue;
+      }
+      if (/^\s*\d+\.\s+/.test(ln)) {
+        const items = [];
+        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+          items.push("<li>" + (inlineMd(lines[i].replace(/^\s*\d+\.\s+/, "")) || "<br>") + "</li>");
+          i++;
+        }
+        out.push("<ol>" + items.join("") + "</ol>");
+        continue;
+      }
+      out.push("<p>" + inlineMd(ln) + "</p>");
+      i++;
+    }
+    return out.length ? out.join("") : "<p><br></p>";
+  }
+
+  function serializeInline(node) {
+    if (!node) return "";
+    if (node.nodeType === 3) return node.nodeValue.replace(/\u200B/g, "");
+    if (node.nodeType !== 1) return "";
+    const tag = node.tagName;
+    if (tag === "BR") return "";
+    if (node.classList.contains("ed-math")) {
+      const tex = node.dataset.tex || "";
+      return node.dataset.disp === "1" ? "$" + tex + "$" : "$" + tex + "$";
+    }
+    if (tag === "IMG") {
+      const rawSrc = node.dataset.rawSrc || node.getAttribute("src") || "";
+      const rawAlt = node.dataset.rawAlt || node.getAttribute("alt") || "";
+      return "![" + rawAlt + "](" + rawSrc + ")";
+    }
+    let inner = "";
+    node.childNodes.forEach((c) => { inner += serializeInline(c); });
+    if (tag === "CODE") return "`" + inner + "`";
+    if (tag === "STRONG" || tag === "B") return inner ? "**" + inner + "**" : "";
+    if (tag === "EM" || tag === "I") return inner ? "*" + inner + "*" : "";
+    if (tag === "DEL" || tag === "S") return inner ? "~~" + inner + "~~" : "";
+    if (tag === "A") {
+      const href = node.getAttribute("href") || "";
+      return href ? "[" + (inner || href) + "](" + href + ")" : inner;
+    }
+    return inner;
+  }
+
+  function domToMarkdown(root) {
+    if (!root) return "";
+    const out = [];
+    root.childNodes.forEach((node) => {
+      if (node.nodeType === 3) {
+        const t = node.nodeValue.replace(/\u200B/g, "");
+        if (t.trim()) out.push(t);
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      const tag = node.tagName;
+      if (tag === "PRE") {
+        const lang = (node.dataset.lang || "").trim();
+        const codeEl = node.querySelector("code") || node;
+        const raw = codeEl.innerText.replace(/\r\n?/g, "\n").replace(/\n$/, "");
+        out.push("```" + lang + "\n" + raw + "\n```");
+        return;
+      }
+      if (node.classList.contains("ed-math-blk")) {
+        out.push("$" + (node.dataset.tex || "") + "$");
+        return;
+      }
+      if (tag === "HR") { out.push("---"); return; }
+      if (tag === "H1") { out.push("# " + serializeInline(node)); return; }
+      if (tag === "H2") { out.push("## " + serializeInline(node)); return; }
+      if (tag === "H3") { out.push("### " + serializeInline(node)); return; }
+      if (tag === "BLOCKQUOTE") { out.push("> " + serializeInline(node)); return; }
+      if (node.classList.contains("ed-todo")) {
+        const cb = node.querySelector(".ed-cb");
+        const txt = node.querySelector(".ed-todo-txt");
+        out.push("- [" + (cb && cb.checked ? "x" : " ") + "] " + serializeInline(txt || node));
+        return;
+      }
+      if (tag === "UL") {
+        node.querySelectorAll(":scope > li").forEach((li) => out.push("- " + serializeInline(li)));
+        return;
+      }
+      if (tag === "OL") {
+        let n = 1;
+        node.querySelectorAll(":scope > li").forEach((li) => { out.push((n++) + ". " + serializeInline(li)); });
+        return;
+      }
+      // P or DIV
+      out.push(serializeInline(node));
+    });
+    return out.join("\n");
+  }
+
+  function upgradeMathIn(container) {
+    if (!container || !window.katex) return;
+    container.querySelectorAll(".ed-math, .ed-math-blk").forEach((el) => {
+      const tex = el.dataset.tex || "";
+      const disp = el.classList.contains("ed-math-blk") || el.dataset.disp === "1";
+      el.innerHTML = renderKatexStr(tex, disp);
+    });
+  }
+
+  function getCurrentBlock() {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !editorEl) return null;
+    let node = sel.anchorNode;
+    if (!editorEl.contains(node)) return null;
+    while (node && node.parentNode !== editorEl) node = node.parentNode;
+    return node && node.nodeType === 1 ? node : null;
+  }
+
+  function setCaretAt(el, toEnd = false) {
+    if (!el) return;
+    const range = document.createRange();
+    const sel = window.getSelection();
+    range.selectNodeContents(el);
+    range.collapse(!toEnd);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
+  function tryLiveBlockTransform() {
+    const blk = getCurrentBlock();
+    if (!blk || blk.tagName === "PRE" || blk.tagName === "UL" || blk.tagName === "OL") return false;
+    if (blk.tagName !== "P" && blk.tagName !== "DIV") return false;
+    if (blk.classList.contains("ed-todo") || blk.classList.contains("ed-math-blk")) return false;
+    const raw = (blk.textContent || "").replace(/\u00A0/g, " ");
+    let newEl = null, rest = "";
+    const mh = raw.match(/^(#{1,3})\s(.*)$/);
+    if (mh) {
+      newEl = document.createElement("h" + mh[1].length);
+      rest = mh[2];
+    } else if (/^>\s/.test(raw)) {
+      newEl = document.createElement("blockquote");
+      rest = raw.replace(/^>\s/, "");
+    } else if (/^[-*]\s\[[ xX]\]\s/.test(raw)) {
+      const dn = /^[-*]\s\[[xX]\]\s/.test(raw);
+      newEl = document.createElement("div");
+      newEl.className = "ed-todo" + (dn ? " done" : "");
+      rest = raw.replace(/^[-*]\s\[[ xX]\]\s/, "");
+      newEl.innerHTML = '<input type="checkbox" class="ed-cb" contenteditable="false"' + (dn ? " checked" : "") + '/><span class="ed-todo-txt">' + (rest ? esc(rest) : "<br>") + "</span>";
+      blk.replaceWith(newEl);
+      setCaretAt(newEl.querySelector(".ed-todo-txt"), true);
+      return true;
+    } else if (/^[-*+]\s/.test(raw)) {
+      const ul = document.createElement("ul");
+      const li = document.createElement("li");
+      rest = raw.replace(/^[-*+]\s/, "");
+      li.innerHTML = rest ? esc(rest) : "<br>";
+      ul.appendChild(li);
+      blk.replaceWith(ul);
+      setCaretAt(li, true);
+      return true;
+    } else if (/^\d+\.\s/.test(raw)) {
+      const ol = document.createElement("ol");
+      const li = document.createElement("li");
+      rest = raw.replace(/^\d+\.\s/, "");
+      li.innerHTML = rest ? esc(rest) : "<br>";
+      ol.appendChild(li);
+      blk.replaceWith(ol);
+      setCaretAt(li, true);
+      return true;
+    }
+    if (newEl) {
+      newEl.innerHTML = rest ? esc(rest) : "<br>";
+      blk.replaceWith(newEl);
+      setCaretAt(newEl, true);
+      return true;
+    }
+    return false;
+  }
+
+  function tryLiveInlineTransform() {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !sel.isCollapsed) return false;
+    const node = sel.anchorNode;
+    if (!node || node.nodeType !== 3 || !editorEl?.contains(node)) return false;
+    if (node.parentElement?.closest("pre, code")) return false;
+    const pos = sel.anchorOffset;
+    const before = node.nodeValue.slice(0, pos);
+    const after = node.nodeValue.slice(pos);
+
+    // Inline math $expr$
+    const mm = before.match(/(.*?)\$([^$\n]+)\$/);
+    if (mm && mm[2].trim()) {
+      const prefix = mm[1], tex = mm[2].trim();
+      const span = document.createElement("span");
+      span.className = "ed-math";
+      span.contentEditable = "false";
+      span.dataset.tex = tex;
+      span.title = "点击编辑公式";
+      span.innerHTML = renderKatexStr(tex, false);
+      const afterNode = document.createTextNode(after || "\u200B");
+      const parent = node.parentNode;
+      if (prefix) parent.insertBefore(document.createTextNode(prefix), node);
+      parent.insertBefore(span, node);
+      parent.insertBefore(afterNode, node);
+      parent.removeChild(node);
+      const r = document.createRange();
+      r.setStart(afterNode, after ? 0 : 1);
+      r.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(r);
+      return true;
+    }
+    // Inline bold **text**
+    const mb = before.match(/(.*?)\*\*([^*\n]+)\*\*$/);
+    if (mb && mb[2]) {
+      const st = document.createElement("strong");
+      st.textContent = mb[2];
+      const afterNode = document.createTextNode(after || "\u200B");
+      const parent = node.parentNode;
+      if (mb[1]) parent.insertBefore(document.createTextNode(mb[1]), node);
+      parent.insertBefore(st, node);
+      parent.insertBefore(afterNode, node);
+      parent.removeChild(node);
+      const r = document.createRange();
+      r.setStart(afterNode, after ? 0 : 1);
+      r.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(r);
+      return true;
+    }
+    // Inline code `code`
+    const mc = before.match(/(.*?)`([^`\n]+)`$/);
+    if (mc && mc[2]) {
+      const cd = document.createElement("code");
+      cd.textContent = mc[2];
+      const afterNode = document.createTextNode(after || "\u200B");
+      const parent = node.parentNode;
+      if (mc[1]) parent.insertBefore(document.createTextNode(mc[1]), node);
+      parent.insertBefore(cd, node);
+      parent.insertBefore(afterNode, node);
+      parent.removeChild(node);
+      const r = document.createRange();
+      r.setStart(afterNode, after ? 0 : 1);
+      r.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(r);
+      return true;
+    }
+    return false;
+  }
+
+  function renderRichEditor() {
+    if (!editorEl || !writable || rawMode) return;
+    editorEl.innerHTML = mdToEditableHtml(curContent);
+    upgradeMathIn(editorEl);
+  }
+
+  function renderReadOnlyDOM() {
+    if (IS_CANVAS || !roBodyEl) return;
+    if (roTitleEl) roTitleEl.textContent = curTitle || "无标题备忘录";
+    document.title = (curTitle || "备忘录") + " · NovaNAS 备忘录";
+    roBodyEl.innerHTML = mdToEditableHtml(curContent);
+    upgradeMathIn(roBodyEl);
+  }
+
+  function syncModeLayout() {
+    if (IS_CANVAS) return;
+    if (brandEl) {
+      brandEl.textContent = writable ? "协作编辑" : "只读";
+      brandEl.className = writable ? "perm-tag is-w" : "perm-tag";
+    }
+    if (editBar) editBar.classList.toggle("hidden", !writable);
+    if (liveWrap) liveWrap.classList.toggle("hidden", !writable);
+    const roHeader = document.getElementById("sh-ro-header");
+    if (roHeader) roHeader.classList.toggle("hidden", writable);
+    if (roBodyEl) roBodyEl.classList.toggle("hidden", writable);
+    if (writable) {
+      if (titleInp && document.activeElement !== titleInp) titleInp.value = curTitle;
+      if (editorEl) editorEl.classList.toggle("hidden", rawMode);
+      if (rawWrap) rawWrap.classList.toggle("hidden", !rawMode);
+      if (rawBtn) rawBtn.textContent = rawMode ? "富文本" : "源码";
+      if (rawMode) {
+        if (contentInp) contentInp.value = curContent;
+      } else {
+        renderRichEditor();
+      }
+    } else {
+      renderReadOnlyDOM();
+    }
+  }
+
+  async function saveNow() {
+    if (!writable) return;
+    clearTimeout(timer);
+    if (!rawMode && editorEl) curContent = domToMarkdown(editorEl);
+    if (statusEl) statusEl.textContent = "同步中...";
+    try {
+      const r = await fetch(SAVE_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: titleInp ? titleInp.value : curTitle, content: curContent, client_id: MY_CID })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || ("HTTP " + r.status));
+      if (titleInp) curTitle = titleInp.value;
+      if (d.rev) curRev = d.rev;
+      if (statusEl) {
+        const now = new Date();
+        statusEl.textContent = "已同步 " + String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
+      }
+    } catch (e) {
+      if (statusEl) statusEl.textContent = "同步失败：" + (e.message || e);
+    }
+  }
+
+  function scheduleSave() {
+    if (!writable) return;
+    if (statusEl) statusEl.textContent = "编辑中...";
+    clearTimeout(timer);
+    timer = setTimeout(saveNow, 280);
+  }
+
+  function applyRemoteUpdate(ev) {
+    if (composing) { pendingRemote = ev; return; }
+    if (ev.rev && ev.rev < curRev) return;
+    if (ev.rev) curRev = ev.rev;
+    if (typeof ev.title === "string") {
+      curTitle = ev.title;
+      if (titleInp && document.activeElement !== titleInp) titleInp.value = curTitle;
+    }
+    if (typeof ev.content === "string" && ev.content !== curContent) {
+      curContent = ev.content;
+      if (contentInp && document.activeElement !== contentInp) contentInp.value = curContent;
+      if (writable) {
+        if (!rawMode) renderRichEditor();
+        else if (contentInp) contentInp.value = curContent;
+      } else {
+        renderReadOnlyDOM();
+      }
+    }
+    if (statusEl) {
+      const now = new Date();
+      statusEl.textContent = "对方已更新 " + String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
+    }
+  }
+
+  if (editorEl && !IS_CANVAS) {
+    editorEl.addEventListener("compositionstart", () => { composing = true; });
+    editorEl.addEventListener("compositionend", () => {
+      composing = false;
+      tryLiveBlockTransform();
+      curContent = domToMarkdown(editorEl);
+      scheduleSave();
+      if (pendingRemote) { const ev = pendingRemote; pendingRemote = null; applyRemoteUpdate(ev); }
+    });
+
+    editorEl.addEventListener("input", () => {
+      if (composing) return;
+      tryLiveBlockTransform();
+      tryLiveInlineTransform();
+      if (!editorEl.firstChild) editorEl.innerHTML = "<p><br></p>";
+      curContent = domToMarkdown(editorEl);
+      scheduleSave();
+    });
+
+    // Click checkbox or math formula
+    editorEl.addEventListener("click", (e) => {
+      const cb = e.target.closest(".ed-cb");
+      if (cb) {
+        const row = cb.closest(".ed-todo");
+        if (row) row.classList.toggle("done", cb.checked);
+        curContent = domToMarkdown(editorEl);
+        saveNow();
+        return;
+      }
+      const mathEl = e.target.closest(".ed-math, .ed-math-blk");
+      if (mathEl) {
+        e.preventDefault();
+        const oldTex = mathEl.dataset.tex || "";
+        const nextTex = window.prompt("编辑 LaTeX 公式（留空删除）：", oldTex);
+        if (nextTex === null) return;
+        const clean = nextTex.trim();
+        if (!clean) {
+          mathEl.remove();
+        } else {
+          mathEl.dataset.tex = clean;
+          const disp = mathEl.classList.contains("ed-math-blk") || mathEl.dataset.disp === "1";
+          mathEl.innerHTML = renderKatexStr(clean, disp);
+        }
+        curContent = domToMarkdown(editorEl);
+        saveNow();
+      }
+    });
+
+    // Smart Markdown Paste (supports pasting full Luogu/Notion/GitHub Markdown directly!)
+    editorEl.addEventListener("paste", (e) => {
+      const text = e.clipboardData?.getData("text/plain");
+      if (!text) return;
+      const sel = window.getSelection();
+      const inPre = sel?.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement)?.closest("pre");
+      if (inPre) {
+        e.preventDefault();
+        document.execCommand("insertText", false, text);
+        curContent = domToMarkdown(editorEl);
+        scheduleSave();
+        return;
+      }
+      const looksLikeMd = /\n/.test(text) || /^#{1,3}\s|```|\$[^$\n]+\$|\[[^\]]+\]\(https?:\/\/|\*\*[^*]+\*\*/.test(text);
+      if (!looksLikeMd) return;
+      e.preventDefault();
+      const html = mdToEditableHtml(text);
+      const blk = getCurrentBlock();
+      // If pasting into an empty paragraph, replace that paragraph cleanly with parsed blocks
+      if (blk && (blk.tagName === "P" || blk.tagName === "DIV") && !blk.textContent.trim() && !blk.querySelector("img,.ed-math")) {
+        const tpl = document.createElement("template");
+        tpl.innerHTML = html;
+        const lastInserted = tpl.content.lastElementChild;
+        blk.replaceWith(tpl.content);
+        if (lastInserted) setCaretAt(lastInserted, true);
+      } else {
+        document.execCommand("insertHTML", false, html);
+      }
+      upgradeMathIn(editorEl);
+      curContent = domToMarkdown(editorEl);
+      scheduleSave();
+    });
+
+    editorEl.addEventListener("keydown", (e) => {
+      if (composing) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveNow(); return; }
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return;
+      const blk = getCurrentBlock();
+
+      // Inside <pre> code block: Enter inserts newline; Shift+Enter exits code block
+      const pre = blk && blk.tagName === "PRE" ? blk : (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement)?.closest("pre");
+      if (pre && e.key === "Enter") {
+        e.preventDefault();
+        if (e.shiftKey) {
+          const p = document.createElement("p");
+          p.innerHTML = "<br>";
+          pre.after(p);
+          setCaretAt(p, false);
+        } else {
+          document.execCommand("insertText", false, "\n");
+        }
+        curContent = domToMarkdown(editorEl);
+        scheduleSave();
+        return;
+      }
+
+      // Fenced code block trigger ```lang + Enter, or --- + Enter
+      if (e.key === "Enter" && !e.shiftKey && blk && (blk.tagName === "P" || blk.tagName === "DIV")) {
+        const raw = (blk.textContent || "").trim();
+        const mf = raw.match(/^```([^`]*)$/);
+        if (mf) {
+          e.preventDefault();
+          const newPre = document.createElement("pre");
+          newPre.className = "ed-pre";
+          newPre.dataset.lang = mf[1].trim();
+          const cd = document.createElement("code");
+          cd.innerHTML = "<br>";
+          newPre.appendChild(cd);
+          blk.replaceWith(newPre);
+          setCaretAt(cd, false);
+          curContent = domToMarkdown(editorEl);
+          scheduleSave();
+          return;
+        }
+        if (/^([-*_]){3,}$/.test(raw)) {
+          e.preventDefault();
+          const hr = document.createElement("hr");
+          const p = document.createElement("p");
+          p.innerHTML = "<br>";
+          blk.replaceWith(hr);
+          hr.after(p);
+          setCaretAt(p, false);
+          curContent = domToMarkdown(editorEl);
+          scheduleSave();
+          return;
+        }
+      }
+
+      // Backspace at start of H1/H2/H3/Blockquote converts back to normal paragraph
+      if (e.key === "Backspace" && sel.isCollapsed && blk && ["H1","H2","H3","BLOCKQUOTE"].includes(blk.tagName)) {
+        const r = sel.getRangeAt(0).cloneRange();
+        r.selectNodeContents(blk);
+        r.setEnd(sel.anchorNode, sel.anchorOffset);
+        if (r.toString().length === 0) {
+          e.preventDefault();
+          const p = document.createElement("p");
+          p.innerHTML = blk.innerHTML || "<br>";
+          blk.replaceWith(p);
+          setCaretAt(p, false);
+          curContent = domToMarkdown(editorEl);
+          scheduleSave();
+        }
+      }
+    });
+  }
+
+  titleInp?.addEventListener("input", () => { curTitle = titleInp.value; scheduleSave(); });
+  contentInp?.addEventListener("input", () => { curContent = contentInp.value; scheduleSave(); });
+  rawBtn?.addEventListener("click", () => {
+    if (!rawMode && editorEl) curContent = domToMarkdown(editorEl);
+    rawMode = !rawMode;
+    syncModeLayout();
+  });
+  saveBtn?.addEventListener("click", saveNow);
+
+  syncModeLayout();
+  window.addEventListener("load", () => {
+    if (writable && !rawMode) upgradeMathIn(editorEl);
+    else if (!writable) upgradeMathIn(roBodyEl);
+  });
+
+  // Live SSE real-time sync stream (works for BOTH read-only & writable!)
+  try {
+    const es = new EventSource(STREAM_URL);
+    es.onmessage = (msg) => {
+      try {
+        const ev = JSON.parse(msg.data);
+        if (onlineEl && typeof ev.online === "number") {
+          onlineEl.innerHTML = '<span class="live-dot"></span>' + ev.online;
+          onlineEl.title = ev.online + " 人正在查看/协作";
+        }
+        if (ev.type === "revoked") {
+          es.close();
+          if (statusEl) statusEl.textContent = "作者已撤销该分享链接";
+          writable = false;
+          syncModeLayout();
+          return;
+        }
+        if (ev.type === "perm") {
+          writable = !!ev.share_writable && !IS_CANVAS;
+          syncModeLayout();
+          return;
+        }
+        if (ev.type === "update") {
+          if (ev.client_id && ev.client_id === MY_CID) return;
+          if (IS_CANVAS) { location.reload(); return; }
+          applyRemoteUpdate(ev);
+        }
+      } catch (_) {}
+    };
+  } catch (_) {}
+})();
+</script>
+</body>
+</html>

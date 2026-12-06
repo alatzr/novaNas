@@ -6,7 +6,7 @@ import urllib.request
 from urllib.parse import urlparse
 
 from ..core.auth import verify_media_token
-from ..core.config import IPTV_FAVS_PATH, PORT
+from ..core.config import IPTV_FAVS_PATH, NAS_ROOT, PORT
 from ..core.http import RequestContext
 from ..core.router import Router
 from ..core.storage import load_json_file, safe_nas_path, save_json_file
@@ -240,6 +240,46 @@ def iptv_stream(ctx: RequestContext):
 @router.get("/api/media")
 def media_scan(ctx: RequestContext):
     ctx.send_json(media_service.scan_media())
+
+
+@router.get("/api/media/timeline", auth="session")
+def media_timeline(ctx: RequestContext):
+    rel_dir = ctx.q("dir", "")
+    try:
+        limit = int(ctx.q("limit", "200"))
+    except ValueError:
+        limit = 200
+    try:
+        offset = int(ctx.q("offset", "0"))
+    except ValueError:
+        offset = 0
+    try:
+        data = media_service.get_photo_timeline(
+            NAS_ROOT, rel_dir=rel_dir, limit=limit, offset=offset
+        )
+    except ValueError as e:
+        ctx.send_json({"ok": False, "error": str(e)}, 403)
+        return
+    ctx.send_json(data)
+
+
+@router.post("/api/media/thumbs/warm", auth="session")
+def media_thumbs_warm(ctx: RequestContext):
+    body = ctx.read_json() or {}
+    if not isinstance(body, dict):
+        body = {}
+    rel_dir = str(body.get("dir", "") or "")
+    try:
+        res = media_service.enqueue_thumb_warm(NAS_ROOT, rel_dir=rel_dir)
+    except ValueError as e:
+        ctx.send_json({"ok": False, "error": str(e)}, 403)
+        return
+    ctx.send_json(res)
+
+
+@router.get("/api/media/thumbs/status", auth="session")
+def media_thumbs_status(ctx: RequestContext):
+    ctx.send_json(media_service.get_thumb_warm_status())
 
 
 @router.get("/api/iptv/channels")

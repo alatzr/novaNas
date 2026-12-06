@@ -1,3 +1,57 @@
+  // ================= Lazy Chunk Loader & Bridge =================
+  const CHUNK_URLS = /* @chunk-manifest */ {};
+  const PAGE_TO_CHUNK = {
+    fitness: "fitness",
+    imgstudio: "imgstudio",
+    anime: "anime",
+    drama: "anime",
+    iptv: "anime",
+    comics: "comics",
+    games: "games",
+    bills: "bills",
+    settings: "rootctl",
+    ytdlp: "ytdlp",
+    hot: "hot-privacy-wol",
+    privacy: "hot-privacy-wol",
+    connect: "hot-privacy-wol",
+  };
+  const chunkPromises = new Map();
+  const loadedChunks = Object.create(null);
+
+  function loadPageChunk(nameOrPage) {
+    const chunkKey = PAGE_TO_CHUNK[nameOrPage] || nameOrPage;
+    if (loadedChunks[chunkKey]) return Promise.resolve(loadedChunks[chunkKey]);
+    if (chunkPromises.has(chunkKey)) return chunkPromises.get(chunkKey);
+    const url = CHUNK_URLS[chunkKey];
+    if (!url) return Promise.resolve(null);
+
+    let slowTimer = setTimeout(() => {
+      slowTimer = null;
+      toast("正在加载模块…");
+    }, 180);
+
+    const pending = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = url;
+      s.async = true;
+      s.onload = () => {
+        if (slowTimer) clearTimeout(slowTimer);
+        resolve(loadedChunks[chunkKey] || {});
+      };
+      s.onerror = () => {
+        if (slowTimer) clearTimeout(slowTimer);
+        chunkPromises.delete(chunkKey);
+        s.remove();
+        toast(`模块 ${chunkKey} 加载失败，请重试`);
+        reject(new Error(`Failed to load chunk: ${chunkKey}`));
+      };
+      document.head.appendChild(s);
+    });
+    chunkPromises.set(chunkKey, pending);
+    return pending;
+  }
+  window.__novanasLoadChunk = loadPageChunk;
+
   // ================= Mobile Back-Button / Gesture History Guard =================
   function _openDialogs() {
     return $$(".dialog-overlay:not(.hidden), .dialog-backdrop:not(.hidden)");
@@ -36,11 +90,11 @@
     }
     // 1. Reader TOC drawer
     else if ($("#reader-toc-drawer") && !$("#reader-toc-drawer").classList.contains("hidden")) {
-      closeReaderToc();
+      loadedChunks.comics?.closeReaderToc?.();
     }
     // 2. Comic reader -> back to comic detail
     else if (state.reader.open || ($("#comic-reader") && !$("#comic-reader").classList.contains("hidden"))) {
-      closeComicReader();
+      loadedChunks.comics?.closeComicReader?.();
     }
     // 3. Comic detail modal -> back to comics shelf
     else if ($("#comic-detail-modal") && !$("#comic-detail-modal").classList.contains("hidden")) {
@@ -93,35 +147,94 @@
       $("#fast-switch-mobile").classList.toggle("hidden", name !== "home" || !$("#fast-switch-mobile").dataset.ready);
     }
     $(".content-scroll").scrollTop = 0;
-    if (name !== "anime") {
-      stopIptvPlayer();
-      stopAnimePlayer();
-      stopSourcesPlayer();
-      stopDramaPlayer();
+    if (name !== "anime" && loadedChunks.anime) {
+      loadedChunks.anime.stopIptvPlayer?.();
+      loadedChunks.anime.stopAnimePlayer?.();
+      loadedChunks.anime.stopSourcesPlayer?.();
+      loadedChunks.anime.stopDramaPlayer?.();
     }
     syncSystemPolling();
     if (typeof syncNotesLive === "function") syncNotesLive();
     else if (name === "home") loadNotes();
     if (name === "files") loadFiles(state.currentDir);
     if (name === "media") loadMedia();
-    if (name === "comics") loadComics();
-    if (name === "anime") {
-      setMediaHubMode(hubShortcut || mediaHubMode);
+    if (name === "comics") {
+      try {
+        const ch = await loadPageChunk("comics");
+        if (state.activePage === "comics") ch?.loadComics?.();
+      } catch (_) {}
     }
-    if (name === "iptv") loadIptv(false);
+    if (name === "anime") {
+      try {
+        const ch = await loadPageChunk("anime");
+        if (state.activePage === "anime") ch?.setMediaHubMode?.(hubShortcut);
+      } catch (_) {}
+    }
+    if (name === "iptv") {
+      try {
+        const ch = await loadPageChunk("anime");
+        if (state.activePage === "iptv") ch?.loadIptv?.(false);
+      } catch (_) {}
+    }
     if (name === "ai") initAiPage();
     if (name === "music") loadMusic();
-    if (name === "games") loadGames();
-    if (name === "ytdlp") loadYtdlpTasks();
+    if (name === "games") {
+      try {
+        const ch = await loadPageChunk("games");
+        if (state.activePage === "games") ch?.loadGames?.();
+      } catch (_) {}
+    }
+    if (name === "ytdlp") {
+      try {
+        const ch = await loadPageChunk("ytdlp");
+        if (state.activePage === "ytdlp") ch?.loadYtdlpTasks?.();
+      } catch (_) {}
+    }
     if (name === "memo") loadMemos();
-    if (name === "bills") loadBills();
-    if (name === "fitness") loadFitnessDashboard();
-    if (name === "imgstudio") initImageStudio();
-    if (name === "hot") loadHotTrends();
-    if (name === "privacy") initPrivacyPage();
+    if (name === "bills") {
+      try {
+        const ch = await loadPageChunk("bills");
+        if (state.activePage === "bills") ch?.loadBills?.();
+      } catch (_) {}
+    }
+    if (name === "fitness") {
+      try {
+        const ch = await loadPageChunk("fitness");
+        if (state.activePage === "fitness") ch?.loadFitnessDashboard?.();
+      } catch (_) {}
+    }
+    if (name === "imgstudio") {
+      try {
+        const ch = await loadPageChunk("imgstudio");
+        if (state.activePage === "imgstudio") ch?.initImageStudio?.();
+      } catch (_) {}
+    }
+    if (name === "hot") {
+      try {
+        const ch = await loadPageChunk("hot-privacy-wol");
+        if (state.activePage === "hot") ch?.loadHotTrends?.();
+      } catch (_) {}
+    }
+    if (name === "privacy") {
+      try {
+        const ch = await loadPageChunk("hot-privacy-wol");
+        if (state.activePage === "privacy") ch?.initPrivacyPage?.();
+      } catch (_) {}
+    }
     if (name === "pc") loadPcStatus();
-    if (name === "connect") loadWolDevices();
-    if (name === "settings") { loadOpsPanel(); loadRootctlStatus(true); }
+    if (name === "connect") {
+      try {
+        const ch = await loadPageChunk("hot-privacy-wol");
+        if (state.activePage === "connect") ch?.loadWolDevices?.();
+      } catch (_) {}
+    }
+    if (name === "settings") {
+      loadOpsPanel();
+      try {
+        const ch = await loadPageChunk("rootctl");
+        if (state.activePage === "settings") ch?.loadRootctlStatus?.(true);
+      } catch (_) {}
+    }
     syncNavGuard();
   }
 

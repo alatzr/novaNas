@@ -1,0 +1,24 @@
+{
+  "name": "NovaNAS",
+  "short_name": "NovaNAS",
+  "description": "NovaNAS 个人私有云工作台",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#090a0f",
+  "background_color": "#090a0f",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

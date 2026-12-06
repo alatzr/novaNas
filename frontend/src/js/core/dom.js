@@ -46,3 +46,20 @@
     }
     return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z" fill="#94a3b8" fill-opacity="0.14" stroke="#94a3b8" stroke-width="1.6"/><path d="M14 3v5h5" stroke="#94a3b8" stroke-width="1.6"/></svg>`;
   }
+
+  const esc = (s) => escapeHtml(s);
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("已复制");
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      toast("已复制");
+    }
+  }

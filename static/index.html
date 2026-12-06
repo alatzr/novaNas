@@ -3,15 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#090b10" />
+  <meta name="theme-color" content="#090a0f" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="NovaNAS" />
-  <link rel="manifest" href="/manifest.json" />
+  <link rel="manifest" href="/static/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg?v=20261127gm11" />
   <link rel="apple-touch-icon" href="/icon.svg?v=20261127gm11" />
   <title>NovaNAS</title>
-  <link rel="stylesheet" href="/style.css?v=1c4e2b30d8" />
+  <link rel="stylesheet" href="/style.css?v=c49b3a7256" />
 </head>
 <body>
   <div class="ambient-glow"></div>
@@ -679,8 +679,10 @@
                 <button class="seg-btn" data-media-tab="Movies">电影</button>
                 <button class="seg-btn" data-media-tab="Downloads">下载</button>
                 <button class="seg-btn" data-media-tab="photos">相册</button>
+                <button class="seg-btn" data-media-tab="timeline">时间线</button>
               </div>
               <div class="fm-tools">
+                <button id="btn-media-warm-thumbs" type="button" class="btn btn-xs btn-soft media-warm-btn" title="后台低功耗预生成照片缩略图">预热缩略图</button>
                 <div class="zoom-pill" title="调节缩略图大小">
                   <button type="button" class="zoom-step" data-zoom-target="media" data-zoom-delta="-24">−</button>
                   <input id="media-zoom-range" class="zoom-slider" type="range" min="72" max="300" step="4" value="180" />
@@ -5242,12 +5244,15 @@
       <div id="diag-checks-grid" class="diag-checks-grid">
         <div class="diag-loading">正在执行系统自检…</div>
       </div>
+      <div id="diag-ops-status" class="diag-ops-status hidden"></div>
       <div class="diag-foot">
         <div class="diag-foot-left">
           <a id="diag-docs-link" href="/api/docs?format=html" target="_blank" rel="noopener" class="btn btn-sm btn-soft diag-link-btn">
             <span>📘 API 路由文档</span>
           </a>
           <button id="btn-diag-reindex" type="button" class="btn btn-sm btn-soft">重建搜索索引</button>
+          <button id="btn-diag-backup" type="button" class="btn btn-sm btn-soft">一键备份</button>
+          <button id="btn-diag-selfheal" type="button" class="btn btn-sm btn-soft">执行自检修复</button>
         </div>
         <button id="btn-diag-recheck" type="button" class="btn btn-sm btn-primary diag-recheck-btn">重新检测</button>
       </div>
@@ -5259,6 +5264,13 @@
   <div id="context-menu" class="context-menu hidden"></div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js?v=ffdb33b7a5"></script>
+  <script src="/app.js?v=757dfdd9ec"></script>
+  <script>
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/static/sw.js").catch(() => {});
+      });
+    }
+  </script>
 </body>
 </html>

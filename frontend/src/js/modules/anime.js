@@ -915,6 +915,7 @@
   let mediaHubMode = "vod";
   let favoriteViewSeq = 0;
   function setMediaHubMode(mode, liveFavorite = null) {
+    if (!mode) mode = mediaHubMode;
     mediaHubMode = mode;
     ++favoriteViewSeq;
     $$(".media-hub-tab").forEach((b) => b.classList.toggle("active", b.dataset.hubMode === mode));

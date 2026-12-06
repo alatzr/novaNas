@@ -177,17 +177,44 @@
     }
   }
 
-  async function copyText(text) {
+  // IPTV Event Bindings (bound lazily when anime/iptv chunk loads)
+  $("#iptv-source-select")?.addEventListener("change", async (e) => {
+    const sid = e.target.value;
+    await api("/api/iptv/config", { method: "POST", body: JSON.stringify({ active_source: sid }) }).catch(() => {});
+    loadIptv(false, sid);
+  });
+  $("#btn-iptv-refresh")?.addEventListener("click", () => {
+    toast("正在强制刷新直播源...");
+    loadIptv(true);
+  });
+  $("#btn-iptv-custom")?.addEventListener("click", async () => {
+    const url = prompt("请输入自定义 M3U / TXT 直播源 URL：", state.iptv.customUrl || "");
+    if (!url || !url.trim()) return;
     try {
-      await navigator.clipboard.writeText(text);
-      toast("已复制");
-    } catch {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      ta.remove();
-      toast("已复制");
-    }
-  }
+      await api("/api/iptv/config", { method: "POST", body: JSON.stringify({ active_source: "custom", custom_url: url.trim() }) });
+      $("#iptv-source-select").value = "custom";
+      toast("已保存自定义直播源");
+      loadIptv(true, "custom");
+    } catch (ex) { toast(ex.message); }
+  });
+  $("#btn-iptv-copy-m3u")?.addEventListener("click", () => {
+    copyText(`http://${state.ip}:${location.port || 8888}/api/iptv/playlist.m3u`);
+  });
+  $("#iptv-search")?.addEventListener("input", renderIptvChannels);
+  $("#btn-iptv-next-line")?.addEventListener("click", () => {
+    if (state.iptv.currentChannel) playIptvChannel(state.iptv.currentChannel, state.iptv.lineIndex + 1);
+  });
+  $("#btn-iptv-fav")?.addEventListener("click", async () => {
+    const ch = state.iptv.currentChannel;
+    if (!ch) return;
+    try {
+      const res = await api("/api/iptv/favorites", { method: "POST", body: JSON.stringify({ id: ch.id }) });
+      state.iptv.favorites = res.favorites || [];
+      const btn = $("#btn-iptv-fav");
+      btn.textContent = res.favorited ? "★ 已收藏" : "☆ 收藏";
+      btn.className = `btn btn-xs ${res.favorited ? "btn-primary" : "btn-soft"}`;
+      renderIptvGroups();
+      renderIptvChannels();
+      toast(res.favorited ? "已收藏该频道" : "已取消收藏");
+    } catch (ex) { toast(ex.message); }
+  });

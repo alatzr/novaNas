@@ -2,7 +2,7 @@
 
 NovaNAS is a zero-dependency, self-hosted Personal NAS Web OS running 24/7 on a Huawei nova 2s Android phone (Termux `aarch64`, Python 3.14 stdlib), paired with a Fedora Linux desktop companion stack and outbound-only WAN relays.
 
-This document describes the modularized layered architecture (`backend/`, `frontend/`, `pc-agent/`, `deploy/`, `tests/`), transport acceleration (Gzip/ETag/304), unified EventBus SSE streaming, SQLite WAL + FTS5 search & revision engine, resumable chunked uploads, `Ctrl+K` Command Palette, Memos Pro WYSIWYG editor, and zero-downtime deployment protocol.
+This document describes the modularized layered architecture (`backend/`, `frontend/`, `pc-agent/`, `deploy/`, `tests/`), transport acceleration (Gzip/ETag/304), lazy-loaded frontend code-splitting & lightweight PWA shell, extracted `/m/<token>` share template, unified EventBus SSE streaming, SQLite WAL + FTS5 search & revision engine, resumable chunked uploads, automated daily backup & self-healing ops, pure-stdlib EXIF photo timeline & background thumbnail pre-warmer, `Ctrl+K` Command Palette, Memos Pro WYSIWYG editor, and zero-downtime deployment protocol.
 
 ---
 
@@ -49,9 +49,10 @@ This document describes the modularized layered architecture (`backend/`, `front
 ```
 novanas/
 ├── server.py                  # Thin backward-compatible entrypoint (<250 lines)
+├── safe_deploy.sh             # Thin executable forwarding shim -> deploy/safe_deploy.sh
 ├── backend/                   # Modular Python stdlib HTTP backend (zero pip deps)
 │   ├── __init__.py
-│   ├── app.py                 # Router assembly (incl. search), middleware, static serving, server boot
+│   ├── app.py                 # Router assembly (incl. search & ops), middleware, static serving, backup scheduler boot
 │   ├── core/
 │   │   ├── config.py          # Paths, runtime config load/save, env overrides (NOVANAS_DATA_DIR, etc.)
 │   │   ├── auth.py            # PBKDF2/HMAC password hashing, signed session cookies, WAN guard
@@ -61,41 +62,55 @@ novanas/
 │   │   ├── db.py              # SQLite WAL + FTS5 (w/ LIKE fallback): search_index & memo_revisions
 │   │   ├── telemetry.py       # CPU, RAM, disk, network, battery, Termux service probes
 │   │   └── storage.py         # Safe path canonicalization, atomic JSON & staged upload I/O
-│   ├── routers/               # Domain-scoped HTTP route modules (280+ routes)
+│   ├── routers/               # Domain-scoped HTTP route modules (295+ routes)
 │   │   ├── auth.py            # /api/login, /api/logout, /api/auth/status, /api/change_password
-│   │   ├── system.py          # /api/system, /api/system/stream, /api/docs, /api/diagnostics/health, /api/ops/*
+│   │   ├── system.py          # /api/system, /api/system/stream, /api/docs, /api/diagnostics/health, /api/ops/storage
+│   │   ├── ops.py             # /api/ops/backups, /api/ops/backups/run, /api/ops/self-heal
 │   │   ├── search.py          # /api/search, /api/search/reindex, /api/db/status
 │   │   ├── files.py           # /api/files/*, /api/files/upload/{init,chunk,status,complete}, /api/ytdlp/*
-│   │   ├── media.py           # /api/media*, /api/comics/*, /api/pica/*, /api/jm/*, /api/venera/*
+│   │   ├── media.py           # /api/media*, /api/media/timeline, /api/media/thumbs/{warm,status}, /api/comics/*
 │   │   ├── music.py           # /api/music/*, /api/ncm/*
 │   │   ├── memos_life.py      # /api/memos*, /api/memos/{history,restore}, /m/<token>*, /api/notes*, /api/bills*
 │   │   ├── pc_proxy.py        # /api/pc/*, /api/wol/*, /api/proxy/*
 │   │   ├── ai.py              # /api/ai/*
 │   │   ├── rootctl.py         # /api/rootctl/*
-│   │   └── extras.py          # /api/imgstudio/*, /api/fitness/*, /api/anime/*, /api/drama/*,
-│   │                          # /api/games/*, /api/sources/*, /api/iptv/*, /api/tv*, /api/tvbox/*
-│   └── services/              # Thin facades wrapping top-level domain engines
+│   │   ├── image_studio.py    # /api/imgstudio/*
+│   │   ├── fitness.py         # /api/fitness/*
+│   │   ├── anime_drama.py     # /api/anime/*, /api/drama/*, /api/sources/*
+│   │   ├── iptv.py            # /api/iptv/*, /api/tv*, /api/tvbox/*
+│   │   ├── fun_archive.py     # /api/games/*, /api/files/archive/*, /api/fun/*
+│   │   └── extras.py          # Thin aggregator (<40 lines) wiring the 5 split domain routers
+│   └── services/              # Domain service layer & facades
+│       ├── backup_service.py  # Automated daily backup (.tar.gz + online SQLite snapshot + 14-archive retention)
+│       ├── media_service.py   # Media scanning, pure-stdlib JPEG EXIF timeline & background thumbnail pre-warmer
+│       └── ...                # Thin facades wrapping top-level domain engines
 ├── frontend/                  # Modular frontend source tree (PC-side zero-dep Node v22 build)
 │   ├── package.json           # "build" & "check" scripts
-│   ├── build.mjs              # Validates modules, bundles static/*, bumps ?v=, emits level-9 .gz siblings
+│   ├── build.mjs              # Validates modules, builds core + lazy chunks + PWA + share template, emits level-9 .gz
 │   └── src/
 │       ├── html/              # Shell + partials (topbar, pages/memo.html, modals/command-palette.html)
 │       ├── styles/            # Obsidian Smoked Glass layers (37-memos-pro-canvas.css, 38-upgrades.css, etc.)
-│       └── js/                # Modular runtime (modules/memos.js, command_palette.js, overview-nav.js, files.js, etc.)
+│       ├── js/                # Modular runtime (core/router.js chunk loader, modules/*)
+│       ├── share/             # Extracted /m/<token> share page (memo-share.html, memo-share.css, memo-share.js)
+│       └── pwa/               # Lightweight PWA App Shell (manifest.webmanifest, sw.js)
 ├── static/                    # Production runtime assets served directly by Python stdlib HTTP
-│   ├── index.html (.gz)       # Generated SPA shell with ?v= cache-busted asset links
+│   ├── index.html (.gz)       # Generated SPA shell with ?v= cache-busted asset links + PWA manifest/SW registration
 │   ├── style.css (.gz)        # Generated Obsidian Smoked Glass + Warm Champagne (#d4b483) CSS
-│   ├── app.js (.gz)           # Generated SPA runtime bundle
+│   ├── app.js (.gz)           # Slimmed core SPA runtime bundle (heavy pages split into chunks/)
+│   ├── chunks/*.js (.gz)      # On-demand lazy-loaded page chunks (fitness, image-studio, anime, comics, games, etc.)
+│   ├── share/memo-share.html  # Compiled public /m/<token> share template (+ .gz) consumed by life_tools.py
+│   ├── manifest.webmanifest   # PWA Web App Manifest (+ .gz)
+│   ├── sw.js (.gz)            # Immutable-only PWA Service Worker (bypasses /api/*, /m/*, SSE, Range)
 │   ├── pc-desktop.html (.gz)  # Self-hosted HTML5 Guacamole remote desktop client
 │   ├── tv.js (.gz)            # TV lean-back runtime
 │   └── play.html / tv.html / guac.min.js / hls.min.js / wallpapers/
-├── pc-agent/                  # Canonical Fedora companion subproject (see pc-agent/README.md)
+├── pc-agent/                  # Canonical Fedora companion subproject (root pc_agent.py / rdp_scaler.py / pc_rdp_bridge.js delegate here)
 │   ├── pc_agent.py
 │   ├── pc_rdp_bridge.js
 │   ├── rdp_scaler.py
 │   └── README.md
 ├── deploy/                    # Deployment & PC->NAS sync automation
-│   ├── safe_deploy.sh         # Preflight checks + git snapshot + detached watchdog + auto-rollback
+│   ├── safe_deploy.sh         # Canonical preflight checks + git snapshot + detached watchdog + auto-rollback
 │   └── sync_to_nas.sh         # Local build + handoff guard + clean sync + remote safe_deploy
 ├── docs/
 │   └── ARCHITECTURE.md        # This document
@@ -168,28 +183,63 @@ To make large uploads resilient across mobile Wi-Fi and WAN tunnels without brea
 
 ---
 
-## 6. Frontend Engineering, Command Palette & Memos Pro WYSIWYG
+## 6. Automated Backups, Self-Healing Ops & EXIF Photo Timeline
+
+### 6.1 Automated Daily Data Backups & Retention (`backend/services/backup_service.py`, `backend/routers/ops.py`)
+- **Zero-Dependency Atomic Archives**: `POST /api/ops/backups/run` (and the lightweight daily scheduler started in `backend/app.py:run_server()`) writes an atomic `novanas-backup-YYYYMMDD-HHMMSS.tar.gz` under `<NAS_ROOT>/Backups/`.
+- **Safe Online SQLite Snapshot**: Uses Python's native `sqlite3.Connection.backup()` into a temporary file so WAL transactions in `novanas_core.db` are captured with 100% transactional consistency alongside user JSON data (`memos_data.json`, `bills_data.json`, `vault_data.json`, `fitness_data.json`, `notes.json`, favorites/progress files) and a `manifest.json` index.
+- **Secrets Hygiene**: Intentionally excludes sensitive runtime secrets (`config.json`, `mihomo_meta.json`, `rootctl_token.txt`, cookie files).
+- **Retention Pruning**: Keeps the newest 14 backup archives automatically and exposes status via `GET /api/ops/backups`.
+
+### 6.2 Self-Healing Ops Watchdog (`GET/POST /api/ops/self-heal`)
+- Runs safe, non-destructive operational health checks (and optional remediation on `POST`):
+  1. **SQLite WAL Checkpoint & Integrity**: Executes `PRAGMA wal_checkpoint(PASSIVE)` + `PRAGMA quick_check` on `novanas_core.db`.
+  2. **Stale Upload Cleanup**: Purges abandoned chunked upload temp directories older than 6 hours under `<tempdir>/novanas_uploads/`.
+  3. **Local DNS / AdGuard Watchdog**: Probes `127.0.0.1:53` with a 1.5s UDP DNS test and surfaces actionable remediation guidance (e.g., verifying `safebrowsing_enabled: false` in AdGuard Home if local DNS stalls while upstream `223.5.5.5` succeeds).
+  4. **Backup Freshness Check**: Verifies the latest backup is `< 48h` old and can trigger a fresh backup when requested.
+
+### 6.3 Pure-Stdlib EXIF Photo Timeline & Background Thumbnail Pre-Warmer (`backend/services/media_service.py`, `backend/routers/media.py`)
+- **Pure-Python JPEG EXIF Parser**: `extract_photo_taken_ts()` reads at most the first 64 KB of `.jpg`/`.jpeg` files, walks JPEG APP1 `Exif\0\0` TIFF headers (handling both little-endian `II` and big-endian `MM` byte orders) to parse `DateTimeOriginal` (`0x9003`) / `DateTimeDigitized` (`0x9004`) / `DateTime` (`0x0132`), and falls back cleanly to `st_mtime` for PNG/WebP/GIF/HEIC/AVIF or EXIF-less images. Results are cached in an in-memory `(abs_path, size, mtime_ns)` LRU cache (up to 10,000 entries).
+- **Date-Grouped Timeline (`GET /api/media/timeline`)**: Resolves `dir` safely inside `NAS_ROOT` (skipping hidden dirs, `Backups`, and `thumbs`), sorts descending by capture timestamp, supports pagination (`limit`, `offset`), and groups into `YYYY-MM-DD` / `YYYY-MM` buckets with `date_source` (`"exif"` | `"mtime"`), `thumb_url`, and `raw_url`.
+- **Throttled Thumbnail Pre-Warmer (`POST /api/media/thumbs/warm`, `GET /api/media/thumbs/status`)**: Uses a single lazy daemon thread (`ThumbWarmQueue`, sleeping `0.06s` between items, skipping already-cached thumbnails) so the phone NAS warms gallery thumbnails smoothly without thermal throttling.
+
+---
+
+## 7. Frontend Engineering: Code-Splitting, PWA Shell, Extracted Share Template & Memos Pro
 
 Because the phone NAS runs Termux without Node toolchains, frontend modularity uses a **build-on-PC, serve-static-on-NAS** architecture:
 
 ```
-novanas/frontend/src/                 (Modular HTML partials, CSS theme layers, JS modules)
+novanas/frontend/src/                 (HTML partials, CSS layers, JS modules, share/, pwa/)
         │
         ▼  [PC: node frontend/build.mjs]   (Zero external npm deps; Node v22 native + zlib)
 novanas/static/
-  ├── index.html + index.html.gz      (Assembled SPA shell; ?v=<hash> cache-busted links)
+  ├── index.html + index.html.gz      (Assembled SPA shell; ?v=<hash> + PWA manifest/SW hooks)
   ├── style.css  + style.css.gz       (Obsidian Smoked Glass + #d4b483 Warm Champagne)
-  ├── app.js     + app.js.gz          (Validated & bundled client runtime)
+  ├── app.js     + app.js.gz          (Slimmed core runtime + __novanasBridge / __novanasLoadChunk)
+  ├── chunks/*.js (+ .gz)             (On-demand lazy-loaded heavy page chunks)
+  ├── share/memo-share.html (+ .gz)   (Compiled /m/<token> standalone share template)
+  ├── manifest.webmanifest (+ .gz)    (PWA Web App Manifest)
+  ├── sw.js (+ .gz)                   (Immutable-only Service Worker)
   └── tv.js.gz / pc-desktop.html.gz   (Pre-compressed auxiliary bundles)
         │
         ▼  [sync_to_nas.sh -> Phone NAS :8888]
 Python stdlib HTTP + zero-CPU .gz + ETag/304 + immutable cache
 ```
 
-- **Verification Mode (`node frontend/build.mjs --check`)**: Validates module syntax, ensures `static/` bundles match `frontend/src/`, and verifies `.gz` pre-compressed artifacts are present and fresh.
+- **Lazy-Loaded Page Chunks (`static/chunks/*.js` + `.gz`)**:
+  - Heavy low-frequency pages (Fitness, Image Studio, Anime, Comics, Games, etc.) are compiled into standalone lazy chunks with Level-9 `.gz` siblings, significantly shrinking initial `static/app.js` download and parse time on mobile WAN.
+  - Core runtime exposes a clean internal bridge (`window.__novanasBridge`) and deduplicated chunk loader (`window.__novanasLoadChunk(pageName)`) invoked transparently by `core/router.js` on page switch.
+- **Lightweight PWA App Shell (`manifest.webmanifest` + `sw.js`)**:
+  - Enables standalone home-screen installation on mobile and desktop browsers (`#090a0f` Obsidian theme color).
+  - `sw.js` uses an ultra-safe cache-first policy strictly for immutable `?v=` static assets and **never** intercepts `/api/*`, `/m/*`, SSE streams, or `Range` media requests.
+- **Extracted Public Memo Share Template (`frontend/src/share/` -> `static/share/memo-share.html`)**:
+  - Separates the `/m/<token>` share page HTML, Obsidian/Ivory CSS, and continuous WYSIWYG + SSE collaboration JS out of `life_tools.py` into proper frontend source files validated by `node --check` at build time.
+  - `life_tools.py:render_shared_memo_html()` loads `static/share/memo-share.html` with mtime-based caching and injects escaped template tokens + JSON-encoded `window.__SHARE_BOOT__`.
+- **Verification Mode (`node frontend/build.mjs --check`)**: Validates module syntax, checks `static/` core bundles, lazy chunks, PWA files, `static/share/memo-share.html`, and all `.gz` siblings for zero drift.
 - **Global `Ctrl+K` / `Cmd+K` Command Palette (`#cmdk-modal`) & Diagnostics Modal (`#diag-modal`)**:
   - Accessible via `Ctrl+K` / `Cmd+K` anywhere or topbar `#btn-open-cmdk`, providing debounced `/api/search` queries across memos, files, and apps with full keyboard navigation (`↑`/`↓`/`Enter`/`Esc`) and direct jump actions.
-  - `#diag-modal` (topbar `#btn-open-diag` or via Command Palette) renders live health pills from `/api/diagnostics/health` and links directly to `/api/docs?format=html`.
+  - `#diag-modal` (topbar `#btn-open-diag` or via Command Palette) renders live health pills from `/api/diagnostics/health`, backup & self-heal triggers, and links directly to `/api/docs?format=html`.
 - **Memos Pro Continuous WYSIWYG & Version History (`memos.js`, `memo.html`, `37-memos-pro-canvas.css`)**:
   - Adds a Tencent-Docs-style continuous `contenteditable="true"` rich-text editor (`#memo-rich-editor`, `data-mode="wysiwyg"`) alongside `edit / split / preview` with lossless DOM <-> Markdown serialization, fenced code blocks with language badges, interactive checkboxes, clickable inline/display KaTeX `$...$`/`$$...$$`, Obsidian `![alt|width](url)` images, smart multi-line Markdown paste, clipboard image upload, and live Markdown shortcuts.
   - Keeps `memo-content-inp`, auto-save, and SSE live sync coherent across mode switches and remote edits.
@@ -198,14 +248,14 @@ Python stdlib HTTP + zero-CPU .gz + ETag/304 + immutable cache
 
 ---
 
-## 7. Zero-Downtime Deployment & Dual-AI Collaboration Protocol
+## 8. Zero-Downtime Deployment & Dual-AI Collaboration Protocol
 
-### 7.1 Safe Deploy Pipeline (`deploy/safe_deploy.sh`)
-Every deployment on the phone NAS follows a transactional four-stage pipeline:
+### 8.1 Safe Deploy Pipeline (`deploy/safe_deploy.sh` & root `safe_deploy.sh` shim)
+Root `safe_deploy.sh` is a thin executable forwarding shim delegating to canonical `deploy/safe_deploy.sh` so both invocation paths stay 100% unified. Every deployment on the phone NAS follows a transactional four-stage pipeline:
 1. **Preflight Validation**:
    - `python3 -m py_compile` across `server.py`, top-level `*.py`, and all `backend/**/*.py`.
    - Python import smoke test across `backend.app`, every `backend/**` submodule, `server`, and top-level domain modules.
-   - `node frontend/build.mjs --check` (on PC, including `.gz` freshness) and `node --check` on `static/app.js` and `static/tv.js`.
+   - `node frontend/build.mjs --check` (on PC, including lazy chunks, PWA, share template, and `.gz` freshness) and `node --check` on `static/app.js`, `static/tv.js`, and `static/chunks/*.js`.
 2. **Deploy Lock & Git Snapshot**:
    - Acquires atomic `.deploy_lock` (auto-clearing locks stale >120s).
    - Records `PREV_REV` and commits a recovery snapshot on the phone's local-only `nas-live` branch (`[pc-agy]` or `[nas-ai]`).
@@ -216,31 +266,33 @@ Every deployment on the phone NAS follows a transactional four-stage pipeline:
    - Polls `GET http://127.0.0.1:8888/` AND `GET http://127.0.0.1:8888/api/auth/status` for HTTP `200`.
    - On success, records `.last_good_rev`; on failure, logs `~/novanas.log`, runs `git reset --hard "$PREV_REV"`, and restarts the previous known-good version.
 
-### 7.2 PC-to-NAS Sync (`deploy/sync_to_nas.sh`)
-- Builds frontend assets locally (including `.gz` siblings), runs `deploy/safe_deploy.sh --check-only`, enforces the **Dual-AI Anti-Overwrite Guard** against remote `[nas-ai]` commits, syncs code artifacts excluding all secret/runtime files, and triggers remote `deploy/safe_deploy.sh`.
+### 8.2 PC-to-NAS Sync (`deploy/sync_to_nas.sh`)
+- Builds frontend assets locally (including `static/chunks/`, `static/share/`, PWA files, and `.gz` siblings), runs `deploy/safe_deploy.sh --check-only`, enforces the **Dual-AI Anti-Overwrite Guard** against remote `[nas-ai]` commits, syncs code artifacts excluding all secret/runtime files and `static/wallpapers/`, and triggers remote `deploy/safe_deploy.sh`.
 
-### 7.3 Secrets & GitHub Policy
+### 8.3 Secrets & GitHub Policy
 - Runtime configs (`config.json`, `pc_agent_config.json`, `mihomo_meta.json`, `ai_config.json`, `vault_data.json`, `novanas_core.db`, cookies, tokens) are gitignored and stored exclusively on the phone NAS with `chmod 600`.
 - `DEV_HANDOFF.md` and `nas-live` track local dual-AI collaboration and stay out of public git commits.
 
 ---
 
-## 8. Automated Verification (`tests/test_refactor_suite.py`)
+## 9. Automated Verification (`tests/test_refactor_suite.py`)
 
 Run locally with zero external dependencies:
 
 ```bash
 python3 -W default novanas/tests/test_refactor_suite.py
-bash novanas/deploy/safe_deploy.sh --check-only
+bash novanas/safe_deploy.sh --check-only
 ```
 
 Coverage includes:
-1. Full bytecode compilation (`py_compile`) and dynamic import of `server.py` and every module under `backend/` (including `event_bus`, `db`, and `routers.search`).
-2. Frontend integrity: `node frontend/build.mjs --check`, JS syntax (`node --check`), `.gz` pre-compressed artifacts achieving >60% size reduction, presence of upgrade DOM IDs (`#cmdk-modal`, `#diag-modal`, `#memo-rich-editor`, `#memo-history-modal`), and `deploy/safe_deploy.sh --check-only`.
-3. Router completeness audit verifying 280+ routes and all critical endpoints across every NovaNAS domain.
+1. Full bytecode compilation (`py_compile`) and dynamic import of `server.py` and every module under `backend/` (including the 5 split domain routers, `routers.ops`, `services.backup_service`, `event_bus`, `db`, and `routers.search`).
+2. Frontend integrity: `node frontend/build.mjs --check`, JS syntax (`node --check`) on `app.js`, `tv.js`, `sw.js`, `frontend/src/share/memo-share.js`, and every `static/chunks/*.js`, `.gz` pre-compressed artifacts achieving >60% size reduction, PWA manifest & extracted `static/share/memo-share.html`, presence of upgrade DOM IDs, and root `safe_deploy.sh --check-only` shim delegation.
+3. Router completeness audit verifying 295+ routes and all critical endpoints across every NovaNAS domain.
 4. Isolated ephemeral-port HTTP server boot (in a temporary `NOVANAS_DATA_DIR` + `NOVANAS_ROOT` sandbox so zero real user data is mutated) testing:
-   - Static Gzip pre-compression, weak `ETag`, `304 Not Modified`, `immutable` caching on `?v=` assets, `no-cache` on `/`, and dynamic JSON Gzip compression.
-   - Auth enforcement (`401` vs `200`), WAN guard (`CF-Connecting-IP` / `X-Real-IP`), and public read-only vs writable memo sharing.
+   - Static Gzip pre-compression, weak `ETag`, `304 Not Modified`, `immutable` caching on `?v=` assets, `no-cache` on `/`, dynamic JSON Gzip compression, PWA (`manifest.webmanifest`, `sw.js`), and lazy chunk gzip serving (`static/chunks/*.js`).
+   - Auth enforcement (`401` vs `200`), WAN guard (`CF-Connecting-IP` / `X-Real-IP`), public read-only vs writable memo sharing, and zero leftover `{{...}}` placeholders + valid inline JS on `/m/<token>`.
    - Real-time SSE (`GET /api/system/stream` and `GET /m/<token>/stream`), HTTP `Range 206` streaming, `GET /api/docs` (JSON & HTML), and `GET /api/diagnostics/health`.
    - Resumable chunked upload lifecycle (`init` -> `chunk` x2 -> `status` -> `complete` + SHA-256 verification + assembled disk bytes).
    - SQLite WAL status (`GET /api/db/status`), global FTS5/ranked search (`GET /api/search` across memos, files, and built-in apps), and memo version history + restore (`GET /api/memos/history`, `POST /api/memos/restore`).
+   - Automated backups & self-heal (`POST /api/ops/backups/run` verifying real `.tar.gz` with `manifest.json`, user JSON, secrets excluded, and valid SQLite `quick_check` DB snapshot; `GET /api/ops/backups`; `POST /api/ops/self-heal`).
+   - Pure-stdlib EXIF photo timeline (`GET /api/media/timeline` with synthetic `II` & `MM` EXIF JPEGs grouped under `2024-08-15` with `date_source == "exif"`) and background thumbnail pre-warmer (`POST /api/media/thumbs/warm`, `GET /api/media/thumbs/status`).
