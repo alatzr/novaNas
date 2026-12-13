@@ -7,18 +7,20 @@
                   <h3 class="games-heading">🕹️ 复古云游戏厅</h3>
                   <span id="games-stats-badge" class="games-stats-pill">加载中...</span>
                 </div>
-                <p class="muted-text games-sub">支持 NDS / GBA / NES / SFC / PS1 / N64 / MD / 街机，支持多槽位云存档与 NAS 本地核心缓存</p>
+                <p class="muted-text games-sub">点击续玩恢复最近进度，点「⋯」选择其他存档或调整模拟器。</p>
               </div>
               <div class="games-hero-actions">
                 <button id="btn-games-upload" class="btn btn-xs btn-primary">＋ 上传 ROM</button>
                 <button id="btn-games-batch" class="btn btn-xs btn-soft">☑ 批量删除</button>
-                <button id="btn-games-settings" class="btn btn-xs btn-soft">⚡ 加速与设置</button>
+                <button id="btn-games-settings" class="btn btn-xs btn-soft">设置</button>
+                <button id="games-view-toggle" class="btn btn-xs btn-soft">列表</button>
                 <button id="btn-games-refresh" class="btn btn-xs btn-soft">刷新</button>
                 <input id="games-upload-input" type="file" multiple class="hidden" />
                 <input id="games-cover-input" type="file" accept="image/*" class="hidden" />
               </div>
             </div>
 
+            <details class="game-insights"><summary>游玩统计与排行</summary><div id="game-ranking"></div></details>
             <!-- 批量删除操作条 -->
             <div id="games-batch-bar" class="games-batch-bar hidden">
               <div class="games-batch-left">
@@ -27,7 +29,7 @@
                 <button id="btn-games-sel-none" class="btn btn-xs btn-ghost">取消全选</button>
               </div>
               <div class="games-batch-right">
-                <label class="gm-check"><input id="games-batch-del-saves" type="checkbox" checked /><span>含云存档与缓存</span></label>
+                <label class="gm-check"><input id="games-batch-del-saves" type="checkbox" /><span>含存档及历史</span></label>
                 <button id="btn-games-batch-del" class="btn btn-xs btn-danger" disabled>🗑️ 删除所选</button>
                 <button id="btn-games-batch-exit" class="btn btn-xs btn-ghost">退出</button>
               </div>
@@ -35,6 +37,7 @@
 
             <!-- 上传目标与进度条 -->
             <div id="games-upload-panel" class="games-subpanel hidden">
+              <p class="muted-text" style="margin:0 0 8px;font-size:12px">ISO、CHD、ZIP 可用于多个平台，上传前请选好目录。PSP 和 DOS 需要支持多线程的 HTTPS 页面。</p>
               <div class="games-upload-row">
                 <span class="muted-text" style="font-size:12px;">上传归档目录：</span>
                 <select id="games-upload-folder" class="select-pill">
@@ -48,6 +51,10 @@
                   <option value="Arcade">街机 .zip (/Games/Arcade)</option>
                   <option value="MD">MD 世嘉 (/Games/MD)</option>
                   <option value="N64">N64 (/Games/N64)</option>
+                  <option value="PCE">PC Engine (/Games/PCE)</option>
+                  <option value="GG">Game Gear (/Games/GG)</option>
+                  <option value="SMS">Master System (/Games/SMS)</option>
+                  <option value=".bios">BIOS 系统文件</option>
                 </select>
                 <button id="btn-games-pick-files" class="btn btn-xs btn-primary">选择文件</button>
                 <span class="muted-text" style="font-size:11.5px;">也可直接将 ROM 拖放到本页面</span>
@@ -83,10 +90,10 @@
                   </select>
                 </label>
                 <div class="games-setting-item">
-                  <span>NAS 本地核心缓存</span>
+                  <span>模拟器资源</span>
                   <div class="games-cache-row">
                     <span id="games-cache-info" class="muted-text" style="font-size:12px;">0 个文件 · 0 B</span>
-                    <button id="btn-games-clear-cache" class="btn btn-xs btn-ghost">清空缓存</button>
+                    <button id="btn-games-clear-cache" class="btn btn-xs btn-ghost">清理临时缓存</button>
                   </div>
                 </div>
               </div>
@@ -95,7 +102,7 @@
             <!-- 搜索与排序 -->
             <div class="games-toolbar">
               <div class="games-search-wrap">
-                <input id="games-search-input" class="field-input games-search-input" type="search" placeholder="搜索游戏名称、文件名或平台..." autocomplete="off" />
+                <input id="games-search-input" class="field-input games-search-input" type="search" placeholder="搜索游戏、标签、收藏夹或平台…" autocomplete="off" />
               </div>
               <select id="games-sort-select" class="select-pill">
                 <option value="recent">最近游玩优先</option>
@@ -120,35 +127,47 @@
           </div>
 
           <!-- 游戏管理弹窗 -->
-          <div id="game-manage-modal" class="modal hidden" role="dialog" aria-modal="true">
-            <div class="modal-card game-manage-card">
-              <div class="modal-head">
+          <dialog id="game-manage-modal" aria-labelledby="gm-modal-title">
+            <div class="game-manage-card">
+              <div class="gm-head">
                 <h3 id="gm-modal-title" style="margin:0;font-size:15px;">管理游戏</h3>
-                <button id="btn-gm-close" class="btn btn-xs btn-ghost">✕</button>
+                <button id="btn-gm-close" aria-label="关闭管理" autofocus class="btn btn-xs btn-ghost">✕</button>
               </div>
+              <div id="gm-status" role="status"></div>
               <div class="gm-body">
                 <div class="gm-meta-line muted-text" id="gm-file-info"></div>
+                  <input id="gm-category" class="field-input" maxlength="100" placeholder="分类" aria-label="分类" />
+                  <input id="gm-collection" class="field-input" maxlength="100" placeholder="自定义收藏夹" aria-label="收藏夹" />
+                  <input id="gm-tags" class="field-input" maxlength="100" placeholder="标签（用空格或逗号分隔）" aria-label="标签" />
                 <label class="gm-field">
                   <span>显示名称</span>
                   <input id="gm-name-input" class="field-input" type="text" placeholder="留空则使用文件名" />
                 </label>
                 <label class="gm-field">
-                  <span>模拟器核心</span>
+                  <span>游戏平台</span>
                   <select id="gm-core-select" class="select-pill"></select>
+                </label>
+                <label class="gm-field" id="gm-engine-row">
+                  <span>运行方式</span><select id="gm-engine" class="select-pill"></select>
+                  <small>更换核心会切换到独立存档。选回原版即可找回原来的进度。</small>
+                </label>
+                <label class="gm-field" id="gm-bios-row">
+                  <span>BIOS 系统文件</span><select id="gm-bios" class="select-pill"></select>
+                  <small id="gm-bios-note"></small>
                 </label>
                 <div class="gm-actions-row">
                   <button id="btn-gm-cover" class="btn btn-xs btn-soft">🖼️ 上传/更换封面</button>
                   <button id="btn-gm-save-meta" class="btn btn-xs btn-primary">保存修改</button>
                 </div>
                 <div class="gm-section">
-                  <div class="gm-section-title">☁ 云存档槽位</div>
+                  <div class="gm-actions-row"><span class="gm-section-title">☁ 当前已保存设置的存档</span><a class="btn btn-xs btn-soft" id="gm-fresh">从头开始</a></div>
                   <div id="gm-saves-list" class="gm-saves-list"></div>
                 </div>
                 <div class="gm-danger-zone">
-                  <label class="gm-check"><input id="gm-del-saves" type="checkbox" checked /><span>同时删除云存档与本地缓存</span></label>
+                  <label class="gm-check"><input id="gm-del-saves" type="checkbox" /><span>同时删除存档及历史</span></label>
                   <button id="btn-gm-delete" class="btn btn-xs btn-danger">🗑️ 删除 ROM</button>
                 </div>
               </div>
             </div>
-          </div>
+          </dialog>
         </section>

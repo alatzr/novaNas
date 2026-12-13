@@ -1,9 +1,10 @@
-  <!-- AI 历史对话黑曜石毛玻璃浮窗（取代丑陋原生下拉框） -->
+  <!-- AI 项目工作区 & 历史对话黑曜石毛玻璃浮窗（移动端抽屉） -->
   <div id="ai-history-modal" class="dialog-backdrop glass-modal-backdrop hidden">
-    <div class="dialog-card glass-storage-card" style="max-width:440px;">
+    <div class="dialog-card glass-storage-card" style="max-width:460px;">
       <div class="dialog-head" style="margin-bottom:12px;">
-        <h3 style="margin:0;">历史对话</h3>
+        <h3 style="margin:0;">项目工作区</h3>
         <div class="btn-group">
+          <button id="btn-ai-hist-new-proj" class="btn btn-xs btn-soft">＋ 新建项目</button>
           <button id="btn-ai-hist-new" class="btn btn-xs btn-primary">＋ 新对话</button>
           <button id="btn-close-ai-history" class="icon-btn" title="关闭">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
@@ -11,6 +12,81 @@
         </div>
       </div>
       <div id="ai-history-list" class="ai-hist-list"></div>
+    </div>
+  </div>
+
+  <!-- 新建 / 编辑项目工作区弹窗（绑定 NAS 目录 + 目录浏览 + 项目级权限与规则） -->
+  <div id="ai-project-modal" class="dialog-backdrop glass-modal-backdrop hidden">
+    <div class="dialog-card glass-storage-card ai-proj-modal-card" style="max-width:520px;">
+      <div class="dialog-head" style="margin-bottom:12px;">
+        <h3 id="ai-proj-modal-title" style="margin:0;">新建项目工作区</h3>
+        <button id="btn-close-ai-project" type="button" class="icon-btn" title="关闭">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <form id="ai-project-form" class="ai-proj-form">
+        <input type="hidden" id="ai-proj-edit-id" value="" />
+        <div class="ai-proj-row-inline">
+          <div class="ai-proj-field" style="flex:0 0 100%;">
+            <label class="ai-proj-label">图标</label>
+            <div id="ai-proj-icon-picker" class="ai-proj-icon-picker">
+              <button type="button" class="ai-proj-ico-opt active" data-pico="📁">📁</button>
+              <button type="button" class="ai-proj-ico-opt" data-pico="⚡">⚡</button>
+              <button type="button" class="ai-proj-ico-opt" data-pico="🐍">🐍</button>
+              <button type="button" class="ai-proj-ico-opt" data-pico="🌐">🌐</button>
+              <button type="button" class="ai-proj-ico-opt" data-pico="🛠️">🛠️</button>
+              <button type="button" class="ai-proj-ico-opt" data-pico="📝">📝</button>
+              <button type="button" class="ai-proj-ico-opt" data-pico="📦">📦</button>
+              <button type="button" class="ai-proj-ico-opt" data-pico="🔬">🔬</button>
+            </div>
+          </div>
+        </div>
+        <div class="ai-proj-field">
+          <label class="ai-proj-label" for="ai-proj-name">项目名称</label>
+          <input id="ai-proj-name" type="text" class="field-input" maxlength="48" placeholder="例如：自动化脚本 / 个人网站 / 论文笔记" required />
+        </div>
+        <div class="ai-proj-field">
+          <div class="ai-proj-label-row">
+            <label class="ai-proj-label" for="ai-proj-path">绑定文件夹路径</label>
+            <button id="btn-ai-proj-browse" type="button" class="ai-qp-mini">📂 浏览目录</button>
+          </div>
+          <input id="ai-proj-path" type="text" class="field-input" placeholder="留空将自动创建于 /storage/emulated/0/NAS/Projects/<项目名>" />
+          <label class="ai-proj-check">
+            <input id="ai-proj-mkdir" type="checkbox" checked />
+            <span>若文件夹不存在则自动创建</span>
+          </label>
+          <div id="ai-proj-browser" class="ai-proj-browser hidden">
+            <div id="ai-proj-browser-roots" class="ai-proj-browser-roots"></div>
+            <div class="ai-proj-browser-bar">
+              <button id="btn-ai-proj-up" type="button" class="ai-qp-mini">↑ 上级</button>
+              <span id="ai-proj-browser-cur" class="ai-proj-browser-cur"></span>
+              <button id="btn-ai-proj-pick-cur" type="button" class="ai-qp-mini is-accent">选定此目录</button>
+            </div>
+            <div id="ai-proj-browser-list" class="ai-proj-browser-list"></div>
+          </div>
+        </div>
+        <div class="ai-proj-field">
+          <label class="ai-proj-label" for="ai-proj-perm">项目默认权限策略</label>
+          <select id="ai-proj-perm" class="field-input">
+            <option value="">跟随全局默认设置</option>
+            <option value="readonly">🔒 只读模式 (Read-Only)</option>
+            <option value="ask">🛡️ 询问审批 (Ask)</option>
+            <option value="auto_edit">✏️ 自动编辑 (Auto Edit)</option>
+            <option value="full_access">⚡ 完全自主 (Full Access)</option>
+          </select>
+        </div>
+        <div class="ai-proj-field">
+          <label class="ai-proj-label" for="ai-proj-inst">项目专属规则（可选，类似 AGENTS.md）</label>
+          <textarea id="ai-proj-inst" class="field-input" rows="2" maxlength="2000" placeholder="例如：本项目使用 Python 3 + pytest，修改代码后务必运行测试…"></textarea>
+        </div>
+        <div class="ai-proj-foot">
+          <button id="btn-ai-proj-delete" type="button" class="btn btn-xs btn-ghost ai-proj-del-btn hidden">删除项目</button>
+          <div style="display:flex;gap:8px;margin-left:auto;">
+            <button id="btn-ai-proj-cancel" type="button" class="btn btn-xs btn-soft">取消</button>
+            <button id="btn-ai-proj-save" type="submit" class="btn btn-xs btn-primary">保存项目</button>
+          </div>
+        </div>
+      </form>
     </div>
   </div>
 

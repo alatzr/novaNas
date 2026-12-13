@@ -14,6 +14,7 @@ import zipfile
 
 from ..core.auth import make_media_token, verify_media_token
 from ..core.config import DATA_DIR, NAS_ROOT, VIDEO_EXTS
+from ..core.db import invalidate_file_cache
 from ..core.http import RequestContext
 from ..core.router import Router
 from ..core.storage import (
@@ -197,10 +198,15 @@ def files_text_save(ctx: RequestContext):
         if full == NAS_ROOT or os.path.isdir(full):
             ctx.send_json({"error": "非法文件目标"}, 400)
             return
-        tmp = full + f".tmp_{int(time.time() * 1000)}"
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write(content)
-        os.replace(tmp, full)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(full), prefix=".edit-")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(content)
+            os.replace(tmp, full)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        invalidate_file_cache()
         ctx.send_json({"ok": True})
     except Exception as e:
         ctx.send_json({"error": str(e)}, 400)
@@ -217,6 +223,7 @@ def files_mkdir(ctx: RequestContext):
         parent = safe_nas_path(str(body.get("path", "/")))
         target = os.path.join(parent, name)
         os.makedirs(target, exist_ok=False)
+        invalidate_file_cache()
         ctx.send_json({"ok": True})
     except FileExistsError:
         ctx.send_json({"error": "同名文件或文件夹已存在"}, 400)
@@ -241,6 +248,7 @@ def files_rename(ctx: RequestContext):
             ctx.send_json({"error": "目标名称已存在"}, 400)
             return
         os.rename(src, dst)
+        invalidate_file_cache()
         ctx.send_json({"ok": True})
     except Exception as e:
         ctx.send_json({"error": str(e)}, 400)
@@ -255,6 +263,7 @@ def files_delete(ctx: RequestContext):
             shutil.rmtree(target)
         elif os.path.exists(target):
             os.remove(target)
+        invalidate_file_cache()
         ctx.send_json({"ok": True})
     except Exception as e:
         ctx.send_json({"error": str(e)}, 400)
@@ -277,6 +286,7 @@ def files_batch_delete(ctx: RequestContext):
             elif os.path.exists(target):
                 os.remove(target)
                 deleted += 1
+            invalidate_file_cache()
         ctx.send_json({"ok": True, "deleted": deleted})
     except Exception as e:
         ctx.send_json({"error": str(e)}, 400)
@@ -309,6 +319,7 @@ def files_copy(ctx: RequestContext):
             else:
                 shutil.copy2(src, dst)
             copied += 1
+            invalidate_file_cache()
         ctx.send_json({"ok": True, "copied": copied})
     except Exception as e:
         ctx.send_json({"error": str(e)}, 500)
@@ -340,6 +351,7 @@ def files_move(ctx: RequestContext):
             dst = unique_dest_path(dest_dir, os.path.basename(src))
             shutil.move(src, dst)
             moved += 1
+            invalidate_file_cache()
         ctx.send_json({"ok": True, "moved": moved})
     except Exception as e:
         ctx.send_json({"error": str(e)}, 500)
@@ -415,6 +427,7 @@ def files_upload(ctx: RequestContext):
         dst = os.path.join(target_dir, fname)
         with staged_upload(h.rfile, length, target_dir) as tmp:
             os.replace(tmp, dst)
+        invalidate_file_cache()
         ctx.send_json({"ok": True, "path": to_rel_path(dst), "size": length})
     except EOFError as e:
         ctx.send_json({"error": str(e)}, 400)
@@ -523,6 +536,13 @@ def files_upload_init(ctx: RequestContext):
         return
 
     try:
+        if 'game_folder' in body:
+            from ..services import domain
+            folder = domain.fun_features().resolve_upload_folder(raw_name, body['game_folder'])
+            dir_rel = '/Games/' + folder
+            os.makedirs(safe_nas_path(dir_rel), exist_ok=True)
+            if os.path.lexists(os.path.join(safe_nas_path(dir_rel), raw_name)):
+                return ctx.send_json({'error': '同名游戏已存在，请改名后重试'}, 409)
         target_dir = safe_nas_path(dir_rel)
         if not os.path.isdir(target_dir):
             ctx.send_json({"error": "目标目录不存在"}, 404)
@@ -544,6 +564,8 @@ def files_upload_init(ctx: RequestContext):
         "upload_id": upload_id,
         "dir": to_rel_path(target_dir),
         "filename": raw_name,
+        "game": "game_folder" in body,
+        "game_folder": body.get("game_folder"),
         "size": size,
         "chunk_size": chunk_size,
         "sha256": sha256_expected,
@@ -644,6 +666,7 @@ def files_upload_status(ctx: RequestContext):
             "ok": True,
             "upload_id": meta["upload_id"],
             "uploaded_chunks": uploaded,
+            "game_folder": meta.get("game_folder"),
             "size": meta.get("size", 0),
             "chunk_size": meta.get("chunk_size", _DEFAULT_CHUNK_SIZE),
             "filename": meta.get("filename", ""),
@@ -733,14 +756,21 @@ def files_upload_complete(ctx: RequestContext):
                 400,
             )
             return
-        os.replace(tmp_dst, dst)
+        if meta.get('game'):
+            from ..services import domain
+            if total_written != meta['size']:
+                raise ValueError('游戏文件长度不符')
+            domain.fun_features().install_rom(tmp_dst, dst)
+        else:
+            os.replace(tmp_dst, dst)
+        invalidate_file_cache()
         assembled = True
     except Exception as e:
         try:
             os.unlink(tmp_dst)
         except OSError:
             pass
-        ctx.send_json({"error": f"分片合并失败: {e}"}, 500)
+        ctx.send_json({"error": f"分片合并失败: {e}"}, 409 if isinstance(e, FileExistsError) else 500)
         return
     finally:
         if assembled:

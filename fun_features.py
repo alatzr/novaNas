@@ -7,6 +7,9 @@ NovaNAS Fun & Utility Suite:
 4. yt-dlp Media Downloader (Video MP4 -> /Movies, Audio MP3 -> /Music)
 """
 import hashlib
+import io
+import zipfile
+import functools
 import json
 import mimetypes
 import os
@@ -19,6 +22,8 @@ import time
 import urllib.request
 import urllib.error
 from urllib.parse import quote
+
+from backend.atomic_io import save_json_file as _save_json
 
 GAME_EXT_CORE = {
     ".gba": "gba",
@@ -106,6 +111,68 @@ EXT_DEFAULT_FOLDER = {
     ".zip": "Arcade",
 }
 
+# Platform IDs and core names match the loader deployed on the NAS.
+# A blank engine keeps the old loader choice and the original five slots.
+GAME_ENGINES = {
+    'nes': ['fceumm', 'nestopia'], 'nds': ['melonds', 'desmume', 'desmume2015'],
+    'n64': ['mupen64plus_next', 'parallel_n64'], 'gba': ['mgba', 'nova_mgba'],
+    'psx': ['pcsx_rearmed', 'mednafen_psx_hw'],
+    'arcade': ['fbneo', 'fbalpha2012_cps1', 'fbalpha2012_cps2'],
+    'mame': ['mame2003_plus', 'mame2003'], 'segaMD': ['genesis_plus_gx', 'picodrive'],
+    'segaMS': ['smsplus', 'genesis_plus_gx', 'picodrive'],
+    'segaCD': ['genesis_plus_gx', 'picodrive'],
+}
+# Use unambiguous extensions for auto-classification. Disc images and
+# archives are interpreted in their platform folder before applying defaults.
+PLATFORM_FORMATS = {
+    'psp': ('PSP · 实验', 'PSP', 'cso'),
+    'mame': ('MAME 街机', 'MAME', ''),
+    'segaSaturn': ('世嘉土星', 'Saturn', ''),
+    'segaCD': ('世嘉 CD', 'SegaCD', ''),
+    'sega32x': ('世嘉 32X', '32X', '32x'),
+    'ws': ('WonderSwan / Color', 'WS', 'ws wsc'),
+    'ngp': ('Neo Geo Pocket / Color', 'NGP', 'ngp ngc ngpc'),
+    'vb': ('Virtual Boy', 'VB', 'vb'),
+    '3do': ('3DO', '3DO', '3do'),
+    'pcfx': ('PC-FX', 'PCFX', ''),
+    'atari5200': ('Atari 5200', 'A5200', 'a52'),
+    'atari7800': ('Atari 7800', 'A7800', 'a78'),
+    'lynx': ('Atari Lynx', 'Lynx', 'lnx'),
+    'jaguar': ('Atari Jaguar', 'Jaguar', 'j64 jag'),
+    'coleco': ('ColecoVision', 'Coleco', 'col'),
+    'amiga': ('Amiga', 'Amiga', 'adf adz'),
+    'c64': ('Commodore 64', 'C64', 'd64 crt t64'),
+    'dos': ('DOS · 实验', 'DOS', 'dosz'),
+}
+for _platform, (_label, _folder, _exts) in PLATFORM_FORMATS.items():
+    CORE_LABELS[_platform] = _label
+    FOLDER_CORE_HINTS[_folder.lower()] = _platform
+    FOLDER_CORE_HINTS[_platform.lower()] = _platform
+    for _ext in _exts.split():
+        GAME_EXT_CORE['.' + _ext] = _platform
+        EXT_DEFAULT_FOLDER['.' + _ext] = _folder
+FOLDER_CORE_HINTS.update(sms='segaMS', gg='segaGG', wsc='ws', ngpc='ngp',
+                         neogeo='arcade', cps1='arcade', cps2='arcade')
+EXT_DEFAULT_FOLDER.update({'.gg': 'GG', '.sms': 'SMS'})
+DISC_SYSTEMS = {'psx', 'psp', 'segaSaturn', 'segaCD', '3do', 'pcfx', 'pce'}
+BIOS_FILES = {
+    'psx': ('scph5501.bin', 'scph5500.bin', 'scph5502.bin'),
+    'segaSaturn': ('saturn_bios.bin',), 'segaCD': ('bios_CD_U.bin', 'bios_CD_J.bin', 'bios_CD_E.bin'),
+    '3do': ('panafz1.bin',), 'pcfx': ('pcfx.rom',), 'coleco': ('coleco.rom',),
+    'atari5200': ('5200.rom',), 'lynx': ('lynxboot.img',),
+}
+
+
+def game_bios(nas_root):
+    folder = os.path.join(_games_root(nas_root), '.bios')
+    return {core: [name for name in names if os.path.isfile(os.path.join(folder, name))]
+            for core, names in BIOS_FILES.items()}
+
+
+def save_profile(gid, engine):
+    return gid + '-' + engine if engine else gid
+
+
 GAME_SLOTS = ("auto", "1", "2", "3", "4")
 EJS_UPSTREAMS = [
     "https://cdn.emulatorjs.org/stable/data/",
@@ -116,7 +183,16 @@ EJS_UPSTREAMS = [
 MUSIC_EXTS = {".mp3", ".flac", ".m4a", ".wav", ".ogg", ".aac", ".opus"}
 COVER_NAMES = ("cover.jpg", "cover.png", "cover.webp", "folder.jpg", "folder.png", "front.jpg")
 
-_games_lock = threading.Lock()
+_games_lock = threading.RLock()
+
+
+def game_locked(fn):
+    @functools.wraps(fn)
+    def locked(*args, **kwargs):
+        with _games_lock:
+            return fn(*args, **kwargs)
+    return locked
+
 _games_scan_cache = {"root": "", "ts": 0.0, "items": None}
 _ejs_locks_guard = threading.Lock()
 _ejs_file_locks = {}
@@ -131,13 +207,6 @@ def _load_json(path: str, default):
             return json.load(f)
     except Exception:
         return default
-
-
-def _save_json(path: str, data):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
 
 
 # ================= 1. Retro Games & Cloud Saves =================
@@ -182,10 +251,10 @@ def load_games_meta(nas_root: str) -> dict:
 
 
 def _normalize_slot(slot: str) -> str:
-    s = str(slot or "1").strip().lower()
+    s = str(slot).strip().lower()
     if s in GAME_SLOTS:
         return s
-    return "1"
+    raise ValueError("无效存档槽")
 
 
 def get_game_save_path(nas_root: str, game_id: str, slot: str = "1", for_read: bool = False) -> str:
@@ -209,6 +278,88 @@ def get_game_save_thumb_path(nas_root: str, game_id: str, slot: str = "1") -> st
     return os.path.join(saves_root, f"{safe_id}__{s}.jpg")
 
 
+class SaveConflict(ValueError):
+    pass
+
+
+def save_version(path):
+    try:
+        st = os.stat(path)
+        return f'{st.st_mtime_ns}-{st.st_ino}-{st.st_size}' if st.st_size else '0'
+    except FileNotFoundError:
+        return '0'
+
+
+def save_history(path):
+    folder = os.path.join(os.path.dirname(path), '.history')
+    prefix = os.path.basename(path) + '.'
+    if not os.path.isdir(folder):
+        return []
+    return sorted((name[len(prefix):] for name in os.listdir(folder)
+                   if name.startswith(prefix) and name[len(prefix):].isdigit()), reverse=True)
+
+
+def check_version(root, gid, slot, expected):
+    if not re.fullmatch(r'[a-zA-Z0-9_-]{1,32}', gid):
+        raise ValueError('游戏 ID 无效')
+    old = get_game_save_path(root, gid, slot, True)
+    if expected and expected != save_version(old):
+        raise SaveConflict('该槽已在其他设备更新，请先核对云端存档')
+    return old
+
+
+@game_locked
+def publish_save(root, gid, slot, tmp, expected, revision=None):
+    old = check_version(root, gid, slot, expected)
+    path = get_game_save_path(root, gid, slot)
+    folder = os.path.join(os.path.dirname(path), '.history')
+    def history_path(key):
+        return os.path.join(folder, os.path.basename(path) + '.' + key)
+    if revision is not None:
+        if revision not in save_history(path):
+            raise ValueError('历史版本不存在')
+        shutil.copyfile(history_path(revision), tmp)
+    if save_version(old) != '0':
+        os.makedirs(folder, exist_ok=True)
+        dest = history_path(str(time.time_ns()))
+        try:
+            shutil.copyfile(old, dest + '.tmp')
+            os.replace(dest + '.tmp', dest)
+        finally:
+            if os.path.exists(dest + '.tmp'):
+                os.unlink(dest + '.tmp')
+    os.replace(tmp, path)
+    thumb = get_game_save_thumb_path(root, gid, slot)
+    for obsolete in [thumb] + ([old] if old != path else []) + [history_path(k) for k in save_history(path)[3:]]:
+        try:
+            os.unlink(obsolete)
+        except OSError:
+            pass
+    refresh_save_cache(root, gid)
+    return save_version(path)
+
+
+def patch_game(root, gid, changes):
+    if _games_scan_cache['root'] == root and _games_scan_cache['items'] is not None:
+        items = _games_scan_cache['items']
+        for i, item in enumerate(items):
+            if item['id'] == gid:
+                items[i] = {**item, **changes}
+                break
+
+
+def refresh_save_cache(root, gid):
+    if _games_scan_cache['root'] != root:
+        return
+    for item in _games_scan_cache['items'] or []:
+        if item['save_id'] == gid:
+            saves = [v for v in list_game_saves(root, gid) if v['exists']]
+            item.update(has_save=bool(saves), save_count=len(saves),
+                        save_mtime=max((v['mtime'] for v in saves), default=0))
+            break
+
+
+@game_locked
 def list_game_saves(nas_root: str, game_id: str) -> list:
     safe_id = re.sub(r"[^a-zA-Z0-9_-]+", "", game_id or "")[:32]
     saves_root = os.path.join(_games_root(nas_root), ".saves")
@@ -218,7 +369,7 @@ def list_game_saves(nas_root: str, game_id: str) -> list:
         sp = get_game_save_path(nas_root, safe_id, s, for_read=True)
         exists = os.path.isfile(sp) and os.path.getsize(sp) > 0
         sz = os.path.getsize(sp) if exists else 0
-        mtime = int(os.path.getmtime(sp)) if exists else 0
+        mtime = os.path.getmtime(sp) if exists else 0
         tp = get_game_save_thumb_path(nas_root, safe_id, s)
         has_thumb = exists and os.path.isfile(tp) and os.path.getsize(tp) > 0
         thumb_url = (
@@ -228,6 +379,8 @@ def list_game_saves(nas_root: str, game_id: str) -> list:
         )
         out.append({
             "slot": s,
+            "version": save_version(sp),
+            "history": save_history(get_game_save_path(nas_root, safe_id, s)),
             "label": "自动存档" if s == "auto" else f"存档槽 {s}",
             "exists": exists,
             "size": sz,
@@ -238,6 +391,7 @@ def list_game_saves(nas_root: str, game_id: str) -> list:
     return out
 
 
+@game_locked
 def delete_game_save(nas_root: str, game_id: str, slot: str = "1") -> bool:
     safe_id = re.sub(r"[^a-zA-Z0-9_-]+", "", game_id or "")[:32]
     s = _normalize_slot(slot)
@@ -249,13 +403,13 @@ def delete_game_save(nas_root: str, game_id: str, slot: str = "1") -> bool:
     ]
     if s == "1":
         candidates.append(os.path.join(saves_root, f"{safe_id}.state"))
+    for rev in save_history(candidates[0]):
+        candidates.append(os.path.join(saves_root, '.history', os.path.basename(candidates[0]) + '.' + rev))
     for p in candidates:
         if os.path.isfile(p):
-            try:
-                os.remove(p)
-                removed = True
-            except OSError:
-                pass
+            os.remove(p)
+            removed = True
+    refresh_save_cache(nas_root, safe_id)
     return removed
 
 
@@ -265,6 +419,7 @@ def invalidate_games_cache():
         _games_scan_cache["ts"] = 0.0
 
 
+@game_locked
 def scan_games(nas_root: str, force_refresh: bool = False) -> list:
     now = time.time()
     if not force_refresh:
@@ -284,6 +439,7 @@ def scan_games(nas_root: str, force_refresh: bool = False) -> list:
     # Pre-index saves once for O(1) lookup (fast even with 1000+ ROMs)
     save_stats = {}  # gid -> [count, max_mtime]
     try:
+        seen_slots = set()
         with os.scandir(saves_root) as it:
             for ent in it:
                 if not ent.is_file() or not ent.name.endswith(".state"):
@@ -296,7 +452,11 @@ def scan_games(nas_root: str, force_refresh: bool = False) -> list:
                 except OSError:
                     continue
                 stem = ent.name[:-6]
-                gid_key = stem.split("__", 1)[0] if "__" in stem else stem
+                gid_key, marker, slot = stem.partition('__')
+                slot = slot if marker else '1'
+                if slot not in GAME_SLOTS or (gid_key, slot) in seen_slots:
+                    continue
+                seen_slots.add((gid_key, slot))
                 cur = save_stats.get(gid_key)
                 if cur is None:
                     save_stats[gid_key] = [1, mt]
@@ -355,8 +515,8 @@ def scan_games(nas_root: str, force_refresh: bool = False) -> list:
             detected_core = GAME_EXT_CORE.get(ext)
             if ext == ".zip" and folder_hint:
                 detected_core = folder_hint
-            elif ext in (".iso", ".bin", ".chd") and folder_hint == "psx":
-                detected_core = "psx"
+            elif ext in ('.iso', '.bin', '.chd', '.pbp') and folder_hint in DISC_SYSTEMS:
+                detected_core = folder_hint
             if not detected_core:
                 continue
             full = os.path.join(root, fn)
@@ -365,13 +525,24 @@ def scan_games(nas_root: str, force_refresh: bool = False) -> list:
             gm = meta_games.get(gid) or {}
             core_override = str(gm.get("core_override") or "").strip()
             core = core_override if core_override in CORE_LABELS else detected_core
-            sc_info = save_stats.get(gid)
+            if detected_core == 'mame' and gid in save_stats:
+                detected_core = 'arcade'  # pre-upgrade MAME folders launched FBNeo
+                if not core_override:
+                    core = detected_core
+            engine = gm.get('engine', '')
+            if engine not in GAME_ENGINES.get(core, ()):
+                engine = ''
+            if core == 'mame' and not engine:
+                engine = 'mame2003_plus'
+            profile = save_profile(gid, engine)
+            sc_info = save_stats.get(profile)
             save_count = sc_info[0] if sc_info else 0
             save_mtime = sc_info[1] if sc_info else 0
             try:
-                sz = os.path.getsize(full)
+                stat = os.stat(full)
+                sz, rom_rev = stat.st_size, str(stat.st_mtime_ns)
             except OSError:
-                sz = 0
+                sz, rom_rev = 0, ""
             # Cover lookup: exact matching basename first, then folder image fallback (when in subfolder)
             raw_name = os.path.splitext(fn)[0]
             cover_fn = dir_images.get(raw_name.lower()) or (fallback_img if root != games_root else "")
@@ -392,12 +563,17 @@ def scan_games(nas_root: str, force_refresh: bool = False) -> list:
                 "filename": fn,
                 "path": rel,
                 "folder": folder_name,
-                "category": category,
+                "category": gm.get("category") or category,
+                "collection": gm.get("collection", ""),
+                "tags": gm.get("tags", ""),
                 "core": core,
                 "detected_core": detected_core,
+                'engine': engine, 'save_id': profile,
+                'bios': gm.get('bios', ''),
                 "platform": CORE_LABELS.get(core, core.upper()),
                 "ext": ext.lstrip(".").upper(),
                 "size": sz,
+                "rom_rev": rom_rev,
                 "cover": cover,
                 "has_save": save_count > 0,
                 "save_count": save_count,
@@ -468,13 +644,45 @@ def update_game_meta(nas_root: str, payload: dict) -> dict:
             if "core_override" in payload:
                 co = str(payload.get("core_override") or "").strip()
                 gm["core_override"] = co if (not co or co in CORE_LABELS) else ""
+            if 'engine' in payload or 'bios' in payload:
+                game = find_game_by_id(nas_root, gid)
+                if not game:
+                    raise ValueError('找不到游戏，请刷新列表')
+                platform = gm.get('core_override') or game['detected_core']
+                engine = str(payload.get('engine') or '')
+                bios = str(payload.get('bios') or '')
+                if engine == 'nova_mgba' and game['ext'] != 'GBA':
+                    raise ValueError('备用播放器仅支持解压后的 .gba 文件')
+                if engine and engine not in GAME_ENGINES.get(platform, ()):
+                    raise ValueError('当前平台不支持此核心')
+                if bios and bios not in game_bios(nas_root).get(platform, ()):
+                    raise ValueError('未找到对应 BIOS')
+                gm.update(engine=engine, bios=bios)
+            for field in ('collection', 'tags', 'category'):
+                if field in payload:
+                    gm[field] = str(payload[field]).strip()[:100]
         _save_json(_games_meta_path(nas_root), meta)
-        _games_scan_cache["items"] = None
+        if action in ('start', 'ping') or set(payload) <= {'id', 'action', 'favorite'}:
+            patch_game(nas_root, gid, {k: gm[k] for k in ('favorite', 'last_played', 'play_count', 'play_seconds') if k in gm})
+        else:
+            invalidate_games_cache()
         return {"ok": True, "game_meta": gm}
+
+
+@game_locked
+def install_rom(tmp, dst):
+    if os.path.lexists(dst):
+        raise FileExistsError('同名游戏已存在，请改名后重试')
+    os.replace(tmp, dst)
+    invalidate_games_cache()
 
 
 def resolve_upload_folder(filename: str, requested_folder: str = "auto") -> str:
     req = (requested_folder or "auto").strip()
+    if req == '.bios':
+        if not any(filename in names for names in BIOS_FILES.values()):
+            raise ValueError('BIOS 文件名不在支持列表中，请检查游戏设置中的提示')
+        return '.bios'
     if req and req.lower() != "auto":
         safe_folder = re.sub(r"[^a-zA-Z0-9_-]+", "", req)[:24]
         if safe_folder:
@@ -529,18 +737,13 @@ def _cleanup_empty_game_dir(nas_root: str, rom_dir: str):
     if len(rel_parts) < 3:
         return
     try:
-        entries = list(os.scandir(cur))
+        os.rmdir(cur)
     except OSError:
-        return
-    for ent in entries:
-        if ent.is_dir():
-            return
-        if _is_rom_filename(ent.name):
-            return
-    shutil.rmtree(cur, ignore_errors=True)
+        pass
 
 
-def delete_games_batch(nas_root: str, game_ids: list, delete_saves: bool = True) -> dict:
+@game_locked
+def delete_games_batch(nas_root: str, game_ids: list, delete_saves: bool = False) -> dict:
     ids = [str(x).strip() for x in (game_ids or []) if str(x).strip()]
     if not ids:
         raise ValueError("未指定要删除的游戏")
@@ -556,21 +759,27 @@ def delete_games_batch(nas_root: str, game_ids: list, delete_saves: bool = True)
         gid = g["id"]
         full = os.path.join(nas_root, g["path"].lstrip("/"))
         parent = os.path.dirname(full)
-        if os.path.isfile(full):
-            os.remove(full)
-            touched_dirs.add(parent)
-        base_no_ext = os.path.splitext(full)[0]
-        # Remove matching covers & sidecar save/cache files
-        for cext in (".jpg", ".jpeg", ".png", ".webp", ".sav", ".srm", ".sgm", ".state", ".cheats", ".cht"):
-            cp = base_no_ext + cext
-            if os.path.isfile(cp):
-                try:
-                    os.remove(cp)
-                except OSError:
-                    pass
+        if not os.path.isfile(full):
+            continue
+        os.remove(full)
+        invalidate_games_cache()
+        touched_dirs.add(parent)
         if delete_saves:
-            for s in GAME_SLOTS:
-                delete_game_save(nas_root, gid, s)
+            stem = os.path.splitext(full)[0]
+            shared = any(_is_rom_filename(f) and os.path.splitext(f)[0].casefold() == os.path.basename(stem).casefold()
+                         for f in os.listdir(parent))
+            if not shared:
+                for ext in ('.sav', '.srm', '.sgm', '.state'):
+                    if os.path.isfile(stem + ext):
+                        os.remove(stem + ext)
+            profiles = {gid, gid+'-battery'}
+            for engines in GAME_ENGINES.values():
+                profiles.update(save_profile(gid, e) for e in engines)
+            folder = os.path.join(nas_root, 'Games', '.saves')
+            existing = {name.split('__')[0] for name in os.listdir(folder) if name.startswith(gid+'-')}
+            for profile in {gid} | (profiles & existing):
+                for slot in GAME_SLOTS:
+                    delete_game_save(nas_root, profile, slot)
         deleted_names.append(g["name"])
 
     for d in touched_dirs:
@@ -580,7 +789,7 @@ def delete_games_batch(nas_root: str, game_ids: list, delete_saves: bool = True)
         meta = load_games_meta(nas_root)
         changed = False
         for g in targets:
-            if g["id"] in meta["games"]:
+            if delete_saves and g["id"] in meta["games"]:
                 meta["games"].pop(g["id"], None)
                 changed = True
         if changed:
@@ -594,7 +803,7 @@ def delete_games_batch(nas_root: str, game_ids: list, delete_saves: bool = True)
     }
 
 
-def delete_game(nas_root: str, game_id: str, delete_saves: bool = True) -> dict:
+def delete_game(nas_root: str, game_id: str, delete_saves: bool = False) -> dict:
     return delete_games_batch(nas_root, [game_id], delete_saves=delete_saves)
 
 
@@ -606,7 +815,7 @@ def _ejs_cache_root(nas_root: str) -> str:
 
 def get_ejs_cache_stats(nas_root: str) -> dict:
     root = _ejs_cache_root(nas_root)
-    files_cnt = 0
+    files_cnt = pinned = 0
     total_size = 0
     for r, _, files in os.walk(root):
         for fn in files:
@@ -616,16 +825,25 @@ def get_ejs_cache_stats(nas_root: str) -> dict:
             try:
                 total_size += os.path.getsize(p)
                 files_cnt += 1
+                pinned += os.path.relpath(p, root) in GAME_ASSETS
             except OSError:
                 pass
-    return {"files": files_cnt, "size": total_size}
+    return {"files": files_cnt, "size": total_size, "builtin": pinned}
 
 
 def clear_ejs_cache(nas_root: str) -> dict:
     root = _ejs_cache_root(nas_root)
-    if os.path.isdir(root):
-        shutil.rmtree(root, ignore_errors=True)
-    os.makedirs(root, exist_ok=True)
+    for directory, _, files in os.walk(root):
+        for name in files:
+            path = os.path.join(directory, name)
+            rel = os.path.relpath(path, root)
+            if rel in GAME_ASSETS or name.endswith('.tmp'):
+                continue
+            with _get_ejs_file_lock(rel):
+                try:
+                    os.unlink(path)
+                except FileNotFoundError:
+                    pass
     return get_ejs_cache_stats(nas_root)
 
 
@@ -636,6 +854,59 @@ def _get_ejs_file_lock(rel_path: str) -> threading.Lock:
             lk = threading.Lock()
             _ejs_file_locks[rel_path] = lk
         return lk
+
+
+# Pin both the player and the exact compiled mGBA core; unpack only the requested member.
+_MGBA_BUILD = 'arianrhodsandlot/retroarch-emscripten-build'
+_MGBA_REV = 'dd441319a61ba53560509c2d91c7903af719ca31'
+_PLAYER_FILES = {
+    'nostalgist.umd.js': '37ad8729399fa8164cf818932dc856c9cbcb243613866518d48020fe5025d9e1',
+    'mgba_libretro.js': '4d4d2dc2d55f9cb4a09389c6df1915a727256daeb26daf265e6fa7254ab1c353',
+    'mgba_libretro.wasm': 'e83885d857ce8cfb353a2139d8b00f467c9122c0cb3889813f736f140b6deb84',
+}
+
+
+# Stable runtime and common handheld/console cores; no binary blobs in git.
+with open(os.path.join(os.path.dirname(__file__), 'backend', 'game_assets.json'), encoding='utf-8') as _manifest:
+    GAME_ASSETS = json.load(_manifest)
+GAME_ASSETS.update({'nova-v1/' + name: digest for name, digest in _PLAYER_FILES.items()})
+
+
+@functools.lru_cache(maxsize=128)
+def _verified_asset(path, digest, mtime_ns, size, inode):
+    with open(path, 'rb') as stream:
+        return hashlib.sha256(stream.read()).hexdigest() == digest
+
+
+def _fetch_player(clean, target, proxy_url):
+    name = clean.split('/', 1)[1]
+    if name not in _PLAYER_FILES:
+        raise ValueError('未知的播放器文件')
+    if name.startswith('mgba'):
+        urls = [f'https://raw.githubusercontent.com/{_MGBA_BUILD}/{_MGBA_REV}/retroarch/mgba_libretro.zip',
+                f'https://cdn.jsdelivr.net/gh/{_MGBA_BUILD}@{_MGBA_REV}/retroarch/mgba_libretro.zip']
+    else:
+        urls = [f'https://{host}/nostalgist@0.23.0/dist/{name}' for host in ('cdn.jsdelivr.net/npm', 'unpkg.com')]
+    for px in dict.fromkeys([proxy_url, '']):
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({'https': px} if px else {}))
+        for url in urls:
+            try:
+                with opener.open(url, timeout=15) as resp:
+                    data = resp.read(2 * 1024 * 1024)
+                if name.startswith('mgba'):
+                    if hashlib.sha256(data).hexdigest() != 'e2fc20e2a01f3d1473a57bbb6f288a6a1f6a21708f6c083ff4afb59bc8c51898':
+                        continue
+                    with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+                        data = bundle.read(name)
+                if hashlib.sha256(data).hexdigest() != _PLAYER_FILES[name]:
+                    continue
+            except OSError:
+                continue
+            with open(target + '.tmp', 'wb') as stream:
+                stream.write(data)
+            os.replace(target + '.tmp', target)
+            return
+    raise RuntimeError('备用播放器下载或校验失败，请切回原版')
 
 
 def fetch_ejs_asset(nas_root: str, rel_path: str, proxy_url: str = "") -> tuple:
@@ -659,14 +930,22 @@ def fetch_ejs_asset(nas_root: str, rel_path: str, proxy_url: str = "") -> tuple:
     elif clean.endswith(".json"):
         ctype = "application/json; charset=utf-8"
 
-    if os.path.isfile(target) and os.path.getsize(target) > 0:
-        return target, ctype, True
-
+    digest = GAME_ASSETS.get(clean)
     lk = _get_ejs_file_lock(clean)
     with lk:
-        if os.path.isfile(target) and os.path.getsize(target) > 0:
+        try:
+            st = os.stat(target)
+        except FileNotFoundError:
+            st = None
+        if st and st.st_size and os.path.isfile(target) and (not digest or _verified_asset(
+                target, digest, st.st_mtime_ns, st.st_size, st.st_ino)):
             return target, ctype, True
         os.makedirs(os.path.dirname(target), exist_ok=True)
+        if callable(proxy_url):
+            proxy_url = proxy_url()
+        if clean.startswith('nova-v1/'):
+            _fetch_player(clean, target, proxy_url)
+            return target, ctype, False
         last_err = None
         # Try configured proxy first (if any), then direct
         proxy_modes = []
@@ -694,6 +973,15 @@ def fetch_ejs_asset(nas_root: str, rel_path: str, proxy_url: str = "") -> tuple:
                                 if not chunk:
                                     break
                                 out.write(chunk)
+                        expected = int(resp.headers.get('Content-Length') or 0)
+                        if resp.headers.get_content_type() == 'text/html' or (expected and expected != os.path.getsize(tmp)):
+                            os.unlink(tmp)
+                            raise ValueError('模拟器资源不完整')
+                        if digest:
+                            with open(tmp, 'rb') as downloaded:
+                                if hashlib.sha256(downloaded.read()).hexdigest() != digest:
+                                    os.unlink(tmp)
+                                    raise ValueError('内置模拟器资源版本不匹配')
                         if os.path.getsize(tmp) > 0:
                             os.replace(tmp, target)
                             return target, ctype, False

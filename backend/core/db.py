@@ -6,6 +6,7 @@ import re
 import sqlite3
 import threading
 import time
+from collections import deque
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import config as _config
@@ -21,6 +22,8 @@ _initialized_paths: Dict[str, Dict[str, Any]] = {}
 _last_sync_sig: Dict[str, Tuple[Any, ...]] = {}
 
 _file_cache_lock = threading.Lock()
+_file_scan_lock = threading.Lock()
+_file_generation = 0
 _file_cache: Dict[str, Tuple[float, int, List[Dict[str, Any]]]] = {}
 
 # Built-in NovaNAS apps & quick actions catalog for instant Command Palette search.
@@ -87,6 +90,13 @@ _BUILTIN_APPS: Tuple[Dict[str, Any], ...] = (
         "subtitle": "本地与在线漫画阅读器",
         "page": "comics",
         "keywords": "comics manga pica jm 漫站 漫画 阅读",
+    },
+    {
+        "id": "app_books",
+        "title": "私人书房",
+        "subtitle": "EPUB / PDF / MOBI / TXT 沉浸式电子书阅读器",
+        "page": "books",
+        "keywords": "books ebook reader epub pdf mobi txt 私人书房 电子书 阅读 书架",
     },
     {
         "id": "app_anime",
@@ -739,28 +749,48 @@ def invalidate_search_cache() -> None:
 # Fast Cached NAS File Walk (depth <= 4, entries <= 1500, TTL 30s)
 # ============================================================
 
+def file_generation():
+    with _file_cache_lock:
+        return _file_generation
+
+
+def invalidate_file_cache():
+    global _file_generation
+    with _file_cache_lock:
+        _file_generation += 1
+        _file_cache.clear()
+
+
 def _walk_nas_files_cached(nas_root: str) -> List[Dict[str, Any]]:
     if not nas_root or not os.path.isdir(nas_root):
         return []
-    now = time.monotonic()
-    try:
-        root_mtime = os.stat(nas_root).st_mtime_ns
-    except OSError:
-        root_mtime = 0
+    # Serialize cold scans without blocking file operations during directory I/O.
+    with _file_scan_lock:
+        try:
+            root_mtime = os.stat(nas_root).st_mtime_ns
+        except OSError:
+            return []
+        with _file_cache_lock:
+            generation = _file_generation
+            cached = _file_cache.get(nas_root)
+            if cached is not None:
+                ts, cached_mtime, items = cached
+                if time.monotonic() - ts < _FILE_CACHE_TTL and cached_mtime == root_mtime:
+                    return items
+        entries = _scan_nas_files(nas_root)
+        with _file_cache_lock:
+            if generation == _file_generation:
+                _file_cache[nas_root] = (time.monotonic(), root_mtime, entries)
+        return entries
 
-    with _file_cache_lock:
-        cached = _file_cache.get(nas_root)
-        if cached is not None:
-            ts, cached_mtime, items = cached
-            if (now - ts) < _FILE_CACHE_TTL and cached_mtime == root_mtime:
-                return items
 
+def _scan_nas_files(nas_root: str) -> List[Dict[str, Any]]:
     entries: List[Dict[str, Any]] = []
-    queue: List[Tuple[str, str, int]] = [(nas_root, "", 0)]
+    queue = deque([(nas_root, "", 0)])
     real_root = os.path.realpath(nas_root)
 
     while queue and len(entries) < _FILE_WALK_MAX_ENTRIES:
-        cur_abs, cur_rel, depth = queue.pop(0)
+        cur_abs, cur_rel, depth = queue.popleft()
         if depth >= _FILE_WALK_MAX_DEPTH:
             continue
         try:
@@ -796,8 +826,6 @@ def _walk_nas_files_cached(nas_root: str) -> List[Dict[str, Any]]:
         except OSError:
             continue
 
-    with _file_cache_lock:
-        _file_cache[nas_root] = (now, root_mtime, entries)
     return entries
 
 

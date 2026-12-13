@@ -33,6 +33,8 @@ import urllib.error
 import urllib.request
 from urllib.parse import quote, urlencode, urlparse
 
+from backend.atomic_io import save_json_file
+
 AGENT_LOCK = threading.Lock()
 RUNS_LOCK = threading.Lock()
 
@@ -323,14 +325,82 @@ def _extract_skill_desc(content: str, fallback: str = "") -> str:
     return "自定义技能手册"
 
 
+PERMISSION_MODES = ("readonly", "ask", "auto_edit", "full_access")
+
+TOOL_RISK_CATEGORY = {
+    # Read-only / safe introspection tools (always allowed)
+    "load_skill": "read",
+    "load_toolset": "read",
+    "spawn_subagent": "read",
+    "plan_tasks": "read",
+    "code_read": "read",
+    "code_grep": "read",
+    "get_nas_status": "read",
+    "list_or_search_files": "read",
+    "read_text_file": "read",
+    "memory_search": "read",
+    "get_clipboard_notes": "read",
+    "qbittorrent_status": "read",
+    "list_local_comics": "read",
+    "web_search": "read",
+    "fetch_webpage": "read",
+    "query_bills_summary": "read",
+    "fitness_summary": "read",
+    # File / data edit tools
+    "code_edit": "write",
+    "code_write": "write",
+    "write_text_file": "write",
+    "memory_save": "write",
+    "manage_skill": "write",
+    "add_clipboard_note": "write",
+    "add_bill_records": "write",
+    "fitness_log": "write",
+    # High-impact shell / deploy / system / remote control tools
+    "run_shell": "shell",
+    "code_deploy": "system",
+    "service_control": "system",
+    "proxy_control": "system",
+    "cron_manage": "system",
+    "notify_user": "system",
+    "qbittorrent_add_magnet": "system",
+    "wake_on_lan": "system",
+    "ytdlp_download": "system",
+    "pc_remote_control": "system",
+}
+
+RISK_CATEGORY_LABELS = {
+    "write": "文件写入 / 修改",
+    "shell": "终端 Shell 命令",
+    "system": "系统 / 服务 / 部署操作",
+    "mcp": "外部 MCP 插件调用",
+}
+
+
 class AgentRun:
     """Detached background execution state for a single Agent turn."""
-    def __init__(self, run_id: str, session_id: str, user_msg: str, model: str, mode: str):
+    def __init__(
+        self,
+        run_id: str,
+        session_id: str,
+        user_msg: str,
+        model: str,
+        mode: str,
+        reasoning_effort: str = "auto",
+        project_id: str = "",
+        project_name: str = "",
+        workspace_dir: str = "",
+        permission_mode: str = "ask",
+    ):
         self.run_id = run_id
         self.session_id = session_id
         self.user_msg = user_msg
         self.model = model
         self.mode = mode
+        self.reasoning_effort = reasoning_effort
+        self.project_id = project_id
+        self.project_name = project_name
+        self.workspace_dir = workspace_dir
+        self.permission_mode = permission_mode if permission_mode in PERMISSION_MODES else "ask"
         self.status = "running"  # running | done | error | aborted
         self.started_at = time.time()
         self.finished_at = 0.0
@@ -342,9 +412,14 @@ class AgentRun:
         self.skills_loaded = []
         self.toolsets_loaded = set()
         self.reply_parts = []
+        self.reasoning_parts = []
         self.error = ""
         self.session_snapshot = None
         self.pre_saved_msg_id = ""
+        # Interactive tool approval gate
+        self.pending_approval = None
+        self._approval_event = threading.Event()
+        self._approval_decision = ""
 
     def emit(self, ev: dict):
         with self.cond:
@@ -353,11 +428,55 @@ class AgentRun:
             self.events.append(ev_copy)
             self.cond.notify_all()
 
+    def request_approval(self, tool_name: str, category: str, args: dict, detail: str, timeout: float = 180.0) -> str:
+        """Pause run execution until user approves/denies or run is cancelled."""
+        aid = f"apr_{int(time.time() * 1000)}_{len(self.events)}"
+        req = {
+            "approval_id": aid,
+            "run_id": self.run_id,
+            "tool": tool_name,
+            "category": category,
+            "category_label": RISK_CATEGORY_LABELS.get(category, category),
+            "detail": detail[:600],
+            "args": args,
+        }
+        with self.cond:
+            self.pending_approval = req
+            self._approval_decision = ""
+            self._approval_event.clear()
+        self.emit({"type": "approval_required", **req})
+
+        deadline = time.time() + timeout
+        while not self.cancel_event.is_set():
+            if self._approval_event.wait(timeout=0.35):
+                break
+            if time.time() >= deadline:
+                break
+
+        with self.cond:
+            decision = "deny" if self.cancel_event.is_set() else (self._approval_decision or "deny")
+            self.pending_approval = None
+        self.emit({"type": "approval_resolved", "approval_id": aid, "tool": tool_name, "decision": decision})
+        return decision
+
+    def resolve_approval(self, approval_id: str, decision: str) -> bool:
+        with self.cond:
+            cur = self.pending_approval
+            if not cur:
+                return False
+            if approval_id and cur.get("approval_id") != approval_id:
+                return False
+            self._approval_decision = decision if decision in ("allow", "allow_session", "deny") else "deny"
+            self._approval_event.set()
+            return True
+
     def finish(self, status: str, error: str = ""):
         with self.cond:
             self.status = status
             self.error = error
             self.finished_at = time.time()
+            self.pending_approval = None
+            self._approval_event.set()
             self.cond.notify_all()
 
     def summary(self) -> dict:
@@ -368,6 +487,10 @@ class AgentRun:
                 "status": self.status,
                 "mode": self.mode,
                 "model": self.model,
+                "project_id": self.project_id,
+                "project_name": self.project_name,
+                "permission_mode": self.permission_mode,
+                "pending_approval": dict(self.pending_approval) if self.pending_approval else None,
                 "started_at": int(self.started_at),
                 "finished_at": int(self.finished_at),
                 "elapsed_sec": round((self.finished_at or time.time()) - self.started_at, 1),
@@ -377,6 +500,7 @@ class AgentRun:
                 "skills_loaded": list(self.skills_loaded),
                 "toolsets_loaded": sorted(self.toolsets_loaded),
                 "partial_reply": "".join(self.reply_parts),
+                "partial_reasoning": "".join(self.reasoning_parts),
                 "error": self.error,
             }
 
@@ -397,10 +521,12 @@ class NanoAgentRuntime:
         self.mcp_path = os.path.join(self.workspace_dir, "mcp_servers.json")
         self.config_path = os.path.join(self.base_dir, "ai_config.json")
         self.sessions_path = os.path.join(self.base_dir, "ai_history.json")
+        self.projects_path = os.path.join(self.base_dir, "ai_projects.json")
 
-        self._runs = {}          # run_id -> AgentRun
-        self._session_runs = {}  # session_id -> latest AgentRun
-        self._hb_cooldown = {}   # alert_key -> last_ts
+        self._runs = {}                  # run_id -> AgentRun
+        self._session_runs = {}          # session_id -> latest AgentRun
+        self._session_allowed_cats = {}  # session_id -> set(category)
+        self._hb_cooldown = {}           # alert_key -> last_ts
         self._hb_last_check = 0
         self._hb_last_status = "尚未巡检"
 
@@ -442,10 +568,7 @@ class NanoAgentRuntime:
             return default
 
     def _save_json(self, path: str, data):
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, path)
+        save_json_file(path, data)
 
     # ---------------- Config ----------------
     def normalize_base(self, url: str) -> str:
@@ -501,6 +624,8 @@ class NanoAgentRuntime:
             "enable_shell": bool(saved.get("enable_shell", True)),
             "max_rounds": max(4, min(30, int(saved.get("max_rounds") or 20))),
             "default_mode": str(saved.get("default_mode") or "auto"),
+            "reasoning_effort": str(saved.get("reasoning_effort") or "auto") if str(saved.get("reasoning_effort") or "auto") in ("auto", "off", "low", "medium", "high", "xhigh", "max") else "auto",
+            "permission_mode": str(saved.get("permission_mode") or "ask") if str(saved.get("permission_mode") or "ask") in PERMISSION_MODES else "ask",
             "heartbeat_enabled": bool(saved.get("heartbeat_enabled", True)),
             "heartbeat_interval_min": max(5, min(360, int(saved.get("heartbeat_interval_min") or 30))),
             "notify_url": str(saved.get("notify_url") or "").strip(),
@@ -516,6 +641,8 @@ class NanoAgentRuntime:
             "enable_shell": bool(cfg.get("enable_shell", True)),
             "max_rounds": max(4, min(30, int(cfg.get("max_rounds") or 20))),
             "default_mode": str(cfg.get("default_mode") or "auto"),
+            "reasoning_effort": str(cfg.get("reasoning_effort") or "auto"),
+            "permission_mode": str(cfg.get("permission_mode") or "ask") if str(cfg.get("permission_mode") or "ask") in PERMISSION_MODES else "ask",
             "heartbeat_enabled": bool(cfg.get("heartbeat_enabled", True)),
             "heartbeat_interval_min": max(5, min(360, int(cfg.get("heartbeat_interval_min") or 30))),
             "notify_url": str(cfg.get("notify_url") or "").strip()[:500],
@@ -557,6 +684,8 @@ class NanoAgentRuntime:
             "enable_shell": cfg["enable_shell"],
             "max_rounds": cfg["max_rounds"],
             "default_mode": cfg["default_mode"],
+            "reasoning_effort": cfg.get("reasoning_effort", "auto"),
+            "permission_mode": cfg.get("permission_mode", "ask"),
             "heartbeat_enabled": cfg["heartbeat_enabled"],
             "heartbeat_interval_min": cfg["heartbeat_interval_min"],
             "has_notify_url": bool(nu),
@@ -592,8 +721,8 @@ class NanoAgentRuntime:
                     cfg["profiles"] = profiles
                     if cfg["active_profile"] == pid:
                         cfg["active_profile"] = profiles[0]["id"]
-            elif act == "save_agent_core":
-                # Update autonomy / heartbeat / notify settings without touching API profiles
+            elif act in ("save_agent_core", "set_reasoning", "set_permission"):
+                # Update autonomy / heartbeat / notify / reasoning_effort / permission_mode without touching API profiles
                 pass
             else:
                 pid = str(updates.get("profile_id") or "").strip()
@@ -632,6 +761,10 @@ class NanoAgentRuntime:
                 cfg["heartbeat_interval_min"] = max(5, min(360, int(updates.get("heartbeat_interval_min") or 30)))
             if "default_mode" in updates and str(updates["default_mode"]) in ("auto", "chat", "dev", "ops"):
                 cfg["default_mode"] = str(updates["default_mode"])
+            if "reasoning_effort" in updates and str(updates["reasoning_effort"]) in ("auto", "off", "low", "medium", "high", "xhigh", "max"):
+                cfg["reasoning_effort"] = str(updates["reasoning_effort"])
+            if "permission_mode" in updates and str(updates["permission_mode"]) in PERMISSION_MODES:
+                cfg["permission_mode"] = str(updates["permission_mode"])
             if updates.get("clear_notify"):
                 cfg["notify_url"] = ""
             elif "notify_url" in updates:
@@ -643,6 +776,183 @@ class NanoAgentRuntime:
 
             self._persist_config(cfg)
             return self.get_public_config()
+
+    # ---------------- Project Workspaces (Codex / Antigravity Style) ----------------
+    def _default_projects(self) -> list:
+        now = int(time.time())
+        return [
+            {
+                "id": "proj_novanas",
+                "name": "NovaNAS 源码",
+                "path": self.base_dir,
+                "icon": "⚡",
+                "permission_mode": "",
+                "instructions": "",
+                "created": now,
+                "updated": now,
+            },
+            {
+                "id": "proj_nas_files",
+                "name": "NAS 文件库",
+                "path": self.nas_root,
+                "icon": "📁",
+                "permission_mode": "",
+                "instructions": "",
+                "created": now,
+                "updated": now,
+            },
+        ]
+
+    def list_projects(self) -> list:
+        with AGENT_LOCK:
+            raw = self._load_json(self.projects_path, [])
+            if not isinstance(raw, list) or not raw:
+                raw = self._default_projects()
+                self._save_json(self.projects_path, raw)
+            out = []
+            for p in raw:
+                if not isinstance(p, dict) or not p.get("id"):
+                    continue
+                path = os.path.abspath(os.path.expanduser(str(p.get("path") or self.base_dir)))
+                pm = str(p.get("permission_mode") or "")
+                if pm not in ("", *PERMISSION_MODES):
+                    pm = ""
+                out.append({
+                    "id": str(p["id"]),
+                    "name": str(p.get("name") or os.path.basename(path) or "未命名项目")[:48],
+                    "path": path,
+                    "exists": os.path.isdir(path),
+                    "icon": str(p.get("icon") or "📁")[:8],
+                    "permission_mode": pm,
+                    "instructions": str(p.get("instructions") or "")[:2000],
+                    "created": int(p.get("created") or 0),
+                    "updated": int(p.get("updated") or 0),
+                })
+            return out
+
+    def get_project(self, project_id: str) -> dict:
+        projs = self.list_projects()
+        if project_id:
+            hit = next((p for p in projs if p["id"] == project_id), None)
+            if hit:
+                return hit
+        return projs[0]
+
+    def create_project(
+        self,
+        name: str,
+        path: str,
+        icon: str = "📁",
+        permission_mode: str = "",
+        instructions: str = "",
+        mkdir: bool = True,
+    ) -> dict:
+        clean_path = str(path or "").strip()
+        if not clean_path:
+            # Default under <nas_root>/Projects/<name>
+            safe_slug = re.sub(r"[^\w\u4e00-\u9fff.-]+", "_", (name or "project").strip()).strip("_") or f"proj_{int(time.time())}"
+            clean_path = os.path.join(self.nas_root, "Projects", safe_slug)
+        abs_path = self._resolve_agent_path(clean_path)
+        if mkdir:
+            os.makedirs(abs_path, exist_ok=True)
+        elif not os.path.isdir(abs_path):
+            raise RuntimeError(f"文件夹不存在：{abs_path}")
+        clean_name = (str(name or "").strip() or os.path.basename(abs_path) or "新项目")[:48]
+        pm = str(permission_mode or "").strip()
+        if pm not in ("", *PERMISSION_MODES):
+            pm = ""
+        now = int(time.time())
+        proj = {
+            "id": f"proj_{int(time.time() * 1000)}",
+            "name": clean_name,
+            "path": abs_path,
+            "icon": (str(icon or "📁").strip() or "📁")[:8],
+            "permission_mode": pm,
+            "instructions": str(instructions or "").strip()[:2000],
+            "created": now,
+            "updated": now,
+        }
+        with AGENT_LOCK:
+            projs = self._load_json(self.projects_path, [])
+            if not isinstance(projs, list) or not projs:
+                projs = self._default_projects()
+            projs.append(proj)
+            self._save_json(self.projects_path, projs)
+        return {"ok": True, "project": {**proj, "exists": os.path.isdir(abs_path)}, "projects": self.list_projects()}
+
+    def update_project(self, project_id: str, updates: dict) -> dict:
+        pid = str(project_id or "").strip()
+        if not pid:
+            raise RuntimeError("project_id 不能为空")
+        with AGENT_LOCK:
+            projs = self._load_json(self.projects_path, [])
+            if not isinstance(projs, list) or not projs:
+                projs = self._default_projects()
+            target = next((p for p in projs if p.get("id") == pid), None)
+            if not target:
+                raise RuntimeError("项目不存在")
+            if str(updates.get("name") or "").strip():
+                target["name"] = str(updates["name"]).strip()[:48]
+            if str(updates.get("path") or "").strip():
+                abs_p = self._resolve_agent_path(str(updates["path"]).strip())
+                if updates.get("mkdir"):
+                    os.makedirs(abs_p, exist_ok=True)
+                target["path"] = abs_p
+            if "icon" in updates and str(updates.get("icon") or "").strip():
+                target["icon"] = str(updates["icon"]).strip()[:8]
+            if "permission_mode" in updates:
+                pm = str(updates.get("permission_mode") or "").strip()
+                target["permission_mode"] = pm if pm in ("", *PERMISSION_MODES) else ""
+            if "instructions" in updates:
+                target["instructions"] = str(updates.get("instructions") or "")[:2000]
+            target["updated"] = int(time.time())
+            self._save_json(self.projects_path, projs)
+        return {"ok": True, "project": self.get_project(pid), "projects": self.list_projects()}
+
+    def delete_project(self, project_id: str) -> dict:
+        pid = str(project_id or "").strip()
+        with AGENT_LOCK:
+            projs = self._load_json(self.projects_path, [])
+            if not isinstance(projs, list) or len(projs) <= 1:
+                raise RuntimeError("至少保留一个项目工作区")
+            new_projs = [p for p in projs if p.get("id") != pid]
+            if len(new_projs) == len(projs):
+                raise RuntimeError("项目不存在")
+            self._save_json(self.projects_path, new_projs)
+            fallback_id = new_projs[0]["id"]
+            sessions = self._load_json(self.sessions_path, [])
+            changed = False
+            for s in sessions:
+                if s.get("project_id") == pid:
+                    s["project_id"] = fallback_id
+                    changed = True
+            if changed:
+                self._save_json(self.sessions_path, sessions)
+        return {"ok": True, "projects": self.list_projects()}
+
+    def browse_directories(self, raw_path: str = "") -> dict:
+        cur = self._resolve_agent_path(raw_path) if raw_path else self.nas_root
+        if not os.path.isdir(cur):
+            cur = self.nas_root if os.path.isdir(self.nas_root) else self.base_dir
+        parent = os.path.dirname(cur) if cur != "/" else ""
+        dirs = []
+        try:
+            for name in sorted(os.listdir(cur)):
+                if name.startswith(".") and name not in (".config",):
+                    continue
+                fp = os.path.join(cur, name)
+                if os.path.isdir(fp):
+                    dirs.append({"name": name, "path": fp})
+                if len(dirs) >= 80:
+                    break
+        except OSError:
+            pass
+        roots = [
+            {"name": "NAS 根目录", "path": self.nas_root},
+            {"name": "NovaNAS 源码", "path": self.base_dir},
+            {"name": "Termux Home", "path": os.path.expanduser("~")},
+        ]
+        return {"ok": True, "path": cur, "parent": parent, "dirs": dirs, "roots": roots}
 
     # ---------------- Memory (MEMORY.md + HISTORY.md) ----------------
     def read_memory(self) -> dict:
@@ -1060,39 +1370,25 @@ class NanoAgentRuntime:
         payload = {
             "model": model,
             "messages": [{"role": "user", "content": "Reply with OK"}],
-            "max_tokens": 8,
-            "stream": False,
+            "max_output_tokens": 16,
         }
-        try:
-            res = self.http_request("POST", "/chat/completions", payload, cfg=cfg, timeout=22)
-        except RuntimeError as e:
-            err_s = str(e)
-            if "400" in err_s and ("max_tokens" in err_s or "max_completion_tokens" in err_s):
-                payload.pop("max_tokens", None)
-                payload["max_completion_tokens"] = 16
-                res = self.http_request("POST", "/chat/completions", payload, cfg=cfg, timeout=22)
-            else:
-                raise
+        res = self._call_responses(payload, cfg=cfg, timeout=22)
         latency_ms = int((time.time() - t0) * 1000)
-        reply = ""
-        try:
-            msg = (res.get("choices") or [{}])[0].get("message") or {}
-            reply = str(msg.get("content") or msg.get("reasoning_content") or "").strip()[:80]
-        except Exception:
-            pass
+        reply = str(res.get("content") or res.get("reasoning") or "").strip()[:80]
         return {
             "ok": True,
-            "mode": "chat",
+            "mode": "responses",
             "model": res.get("model") or model,
             "latency_ms": latency_ms,
             "reply": reply,
         }
 
     # ---------------- Path Resolver (Max Privilege for NAS Core) ----------------
-    def _resolve_agent_path(self, raw_path: str) -> str:
+    def _resolve_agent_path(self, raw_path: str, root_dir: str = "") -> str:
+        base = os.path.abspath(root_dir) if root_dir and os.path.isdir(root_dir) else self.base_dir
         p = str(raw_path or "").strip()
         if not p:
-            return self.base_dir
+            return base
         if p.startswith("~"):
             return os.path.abspath(os.path.expanduser(p))
         if os.path.isabs(p):
@@ -1103,8 +1399,80 @@ class NanoAgentRuntime:
                 except Exception:
                     pass
             return os.path.abspath(p)
-        # Default relative paths resolve inside ~/novanas/
-        return os.path.abspath(os.path.join(self.base_dir, p))
+        # Resolve relative paths inside the active project's workspace directory!
+        return os.path.abspath(os.path.join(base, p))
+
+    def _is_path_inside(self, target_path: str, root_dir: str) -> bool:
+        try:
+            tp = os.path.realpath(target_path)
+            rd = os.path.realpath(root_dir)
+            return tp == rd or tp.startswith(rd + os.sep)
+        except Exception:
+            return False
+
+    def _check_tool_permission(self, name: str, args: dict, run: AgentRun = None):
+        """Enforce Codex/Antigravity permission modes (readonly / ask / auto_edit / full_access).
+
+        Returns None if allowed, or a JSON error string if blocked/denied.
+        """
+        if run is None:
+            return None
+        pm = run.permission_mode or "ask"
+        if pm == "full_access":
+            return None
+
+        cat = "mcp" if name.startswith("mcp__") else TOOL_RISK_CATEGORY.get(name, "system")
+        if cat == "read":
+            return None
+
+        # Read-only mode strictly blocks all write / shell / system / mcp operations
+        if pm == "readonly":
+            return json.dumps({
+                "error": f"当前处于「只读模式 (readonly)」，已拦截 {RISK_CATEGORY_LABELS.get(cat, cat)} 工具 `{name}`。请告知用户如需执行修改/命令，可在输入框切换为「询问审批」「自动编辑」或「完全自主」权限。",
+                "permission_denied": True,
+                "permission_mode": pm,
+            }, ensure_ascii=False)
+
+        # Build concise human-readable approval detail
+        ws = run.workspace_dir or self.base_dir
+        detail = ""
+        outside_ws = False
+        if name == "run_shell":
+            cmd = str(args.get("command") or "").strip()
+            cwd = self._resolve_agent_path(str(args.get("cwd") or ws), ws)
+            detail = f"$ {cmd}\n工作目录: {cwd}"
+        elif name in ("code_edit", "code_write", "write_text_file"):
+            fp = self._resolve_agent_path(str(args.get("path") or ""), ws)
+            outside_ws = not self._is_path_inside(fp, ws)
+            detail = f"目标文件: {fp}" + ("（⚠️ 超出当前项目目录）" if outside_ws else "")
+        elif name == "code_deploy":
+            detail = f"部署动作: {args.get('action', 'check')} | 说明: {args.get('msg', '')}"
+        elif name in ("service_control", "proxy_control", "pc_remote_control", "cron_manage"):
+            detail = f"{name}: {json.dumps(args, ensure_ascii=False)[:260]}"
+        else:
+            detail = f"{name}: {json.dumps(args, ensure_ascii=False)[:260]}"
+
+        # auto_edit automatically allows in-workspace write operations (still asks for outside-ws, shell, system, mcp)
+        if pm == "auto_edit" and cat == "write" and not outside_ws:
+            return None
+
+        # Check session-level whitelist ("allow_session" granted earlier in this chat)
+        allowed_cats = self._session_allowed_cats.get(run.session_id)
+        if allowed_cats and cat in allowed_cats and not outside_ws:
+            return None
+
+        # Ask user interactively via SSE approval card and wait for decision!
+        decision = run.request_approval(name, cat, args, detail)
+        if decision == "allow":
+            return None
+        if decision == "allow_session":
+            self._session_allowed_cats.setdefault(run.session_id, set()).add(cat)
+            return None
+        return json.dumps({
+            "error": f"用户拒绝执行 `{name}`（{detail[:160]}）。请停止该敏感操作，尊重用户决定并询问下一步指示。",
+            "permission_denied": True,
+            "user_denied": True,
+        }, ensure_ascii=False)
 
     # ---------------- Zero-Dependency MCP Client (HTTP & Stdio JSON-RPC 2.0) ----------------
     def _load_mcp_servers_raw(self) -> list:
@@ -1957,14 +2325,14 @@ class NanoAgentRuntime:
             if tools_spec:
                 payload["tools"] = tools_spec
                 payload["tool_choice"] = "auto"
-            resp = self.http_request("POST", "/chat/completions", payload, cfg=cfg, timeout=90)
-            choices = resp.get("choices") or []
-            if not choices:
-                break
-            msg = choices[0].get("message") or {}
-            tcalls = msg.get("tool_calls") or []
+            resp = self._call_responses(payload, cfg=cfg, timeout=90)
+            tcalls = resp.get("tool_calls") or []
             if tcalls:
-                api_msgs.append(msg)
+                api_msgs.append({
+                    "role": "assistant",
+                    "content": resp.get("content") or None,
+                    "tool_calls": tcalls,
+                })
                 for tc in tcalls:
                     if cancel_ev and cancel_ev.is_set():
                         break
@@ -1983,15 +2351,13 @@ class NanoAgentRuntime:
                         "content": res_str[:5000],
                     })
                 continue
-            final_text = str(msg.get("content") or msg.get("reasoning_content") or "").strip()
+            final_text = str(resp.get("content") or resp.get("reasoning") or "").strip()
             break
 
         if not final_text and steps:
             api_msgs.append({"role": "user", "content": "请停止调用工具，直接基于上述结果给出简洁精准的中文结论摘要。"})
-            resp = self.http_request("POST", "/chat/completions", {"model": model, "messages": api_msgs}, cfg=cfg, timeout=60)
-            choices = resp.get("choices") or []
-            if choices:
-                final_text = str((choices[0].get("message") or {}).get("content") or "").strip()
+            resp = self._call_responses({"model": model, "messages": api_msgs}, cfg=cfg, timeout=60)
+            final_text = str(resp.get("content") or "").strip()
 
         if parent_run:
             parent_run.emit({"type": "subagent_end", "sub_id": sub_id, "role": role, "steps": len(steps), "preview": final_text[:260]})
@@ -1999,6 +2365,11 @@ class NanoAgentRuntime:
 
     def execute_tool(self, name: str, args: dict, enable_shell: bool = True, run: AgentRun = None) -> str:
         try:
+            perm_err = self._check_tool_permission(name, args, run=run)
+            if perm_err:
+                return perm_err
+            ws = (run.workspace_dir if (run and run.workspace_dir) else self.base_dir)
+
             if name == "load_skill":
                 sid = str(args.get("skill_id") or "").strip()
                 sk = self.get_skill(sid)
@@ -2065,7 +2436,7 @@ class NanoAgentRuntime:
                 return json.dumps({"ok": True, "count": len(clean)}, ensure_ascii=False)
 
             if name == "code_read":
-                fp = self._resolve_agent_path(str(args.get("path") or ""))
+                fp = self._resolve_agent_path(str(args.get("path") or ""), ws)
                 if not os.path.isfile(fp):
                     return json.dumps({"error": f"文件不存在：{fp}"}, ensure_ascii=False)
                 start_l = max(1, int(args.get("start_line") or 1))
@@ -2088,7 +2459,7 @@ class NanoAgentRuntime:
                 pat = str(args.get("pattern") or "").strip()
                 if not pat:
                     return json.dumps({"error": "pattern 不能为空"}, ensure_ascii=False)
-                root = self._resolve_agent_path(str(args.get("path") or self.base_dir))
+                root = self._resolve_agent_path(str(args.get("path") or ws), ws)
                 glob_pat = str(args.get("file_glob") or "").strip()
                 try:
                     rx = re.compile(pat, re.I)
@@ -2128,7 +2499,7 @@ class NanoAgentRuntime:
                 return json.dumps({"pattern": pat, "root": root, "count": len(hits), "matches": hits}, ensure_ascii=False)
 
             if name == "code_edit":
-                fp = self._resolve_agent_path(str(args.get("path") or ""))
+                fp = self._resolve_agent_path(str(args.get("path") or ""), ws)
                 old_t = str(args.get("old_text") or "")
                 new_t = str(args.get("new_text") or "")
                 rep_all = bool(args.get("replace_all", False))
@@ -2159,7 +2530,7 @@ class NanoAgentRuntime:
                 return json.dumps({"ok": True, "path": fp, "replacements": cnt if rep_all else 1, "diff": diff_str}, ensure_ascii=False)
 
             if name == "code_write":
-                fp = self._resolve_agent_path(str(args.get("path") or ""))
+                fp = self._resolve_agent_path(str(args.get("path") or ""), ws)
                 content = str(args.get("content") or "")
                 append = bool(args.get("append", False))
                 os.makedirs(os.path.dirname(fp), exist_ok=True)
@@ -2551,9 +2922,9 @@ class NanoAgentRuntime:
                     return json.dumps({"error": "拦截灾难性破坏命令"}, ensure_ascii=False)
                 if re.search(r"pkill\s+-f.*server\.py", low_cmd):
                     return json.dumps({"error": "禁止裸用 pkill -f 重启 server.py，请直接调用 code_deploy(action='deploy', msg='...')"}, ensure_ascii=False)
-                cwd = self._resolve_agent_path(str(args.get("cwd") or self.base_dir))
+                cwd = self._resolve_agent_path(str(args.get("cwd") or ws), ws)
                 if not os.path.isdir(cwd):
-                    cwd = self.base_dir
+                    cwd = ws if os.path.isdir(ws) else self.base_dir
                 tout = max(5, min(60, int(args.get("timeout") or 25)))
                 proc = subprocess.run(cmd, shell=True, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=tout)
                 out = proc.stdout.decode("utf-8", "replace")[:6000]
@@ -2564,18 +2935,51 @@ class NanoAgentRuntime:
             return json.dumps({"error": str(e)}, ensure_ascii=False)
 
     # ---------------- Progressive Disclosure Context Assembly ----------------
-    def _assemble_system_prompt(self, cfg: dict, mode: str = "auto", forced_skills: list = None) -> str:
+    def _assemble_system_prompt(self, cfg: dict, mode: str = "auto", forced_skills: list = None, project: dict = None, permission_mode: str = "ask") -> str:
+        proj_block = ""
+        if isinstance(project, dict) and project.get("path"):
+            p_lines = [
+                f"\n\n=== 当前绑定项目工作区 ===",
+                f"- 项目名称：{project.get('name', '')}",
+                f"- 工作目录：`{project.get('path', '')}`（所有相对路径与默认 Shell 工作目录均以此项目文件夹为根）",
+            ]
+            pm_desc = {
+                "readonly": "🔒 只读模式（仅允许读取/搜索/查询，严禁写入或执行命令）",
+                "ask": "🛡️ 询问审批（读操作直接执行，写入/命令/系统操作会暂停等待用户确认）",
+                "auto_edit": "✏️ 自动编辑（项目目录内文件编辑自动放行，Shell/部署/越界操作需审批）",
+                "full_access": "⚡ 完全自主（所有工具直接执行）",
+            }.get(permission_mode or "ask", permission_mode)
+            p_lines.append(f"- 当前权限策略：{pm_desc}")
+            if project.get("instructions"):
+                p_lines.append(f"- 项目专属规则：\n{project['instructions'][:1500]}")
+            # Auto-detect AGENTS.md / CLAUDE.md inside project root (up to 1600 chars)
+            for doc_name in ("AGENTS.md", "CLAUDE.md"):
+                doc_fp = os.path.join(project["path"], doc_name)
+                if os.path.isfile(doc_fp) and os.path.abspath(project["path"]) != self.base_dir:
+                    try:
+                        txt = open(doc_fp, "r", encoding="utf-8", errors="ignore").read()[:1600].strip()
+                        if txt:
+                            p_lines.append(f"- 项目文档 ({doc_name})：\n{txt}")
+                        break
+                    except OSError:
+                        pass
+            proj_block = "\n".join(p_lines)
+
         if mode == "chat":
             mem = self.read_memory()["memory"].strip()
             parts = [
                 "你是 NovaNAS 智能助手，当前处于「纯净对话模式」（不调用系统工具、不加载冗余技能）。请直接、自然、简洁地用中文 Markdown 回复用户。"
             ]
+            if proj_block:
+                parts.append(proj_block)
             if mem:
                 parts.append(f"\n\n=== 背景记忆 ===\n{mem[:1500]}")
             parts.append(f"\n当前本地时间：{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}")
             return "\n".join(parts)
 
         parts = [cfg.get("system_prompt") or ""]
+        if proj_block:
+            parts.append(proj_block)
         mem = self.read_memory()["memory"].strip()
         if mem:
             parts.append(f"\n\n=== 长期记忆 (MEMORY.md) ===\n{mem[:4000]}")
@@ -2643,6 +3047,7 @@ class NanoAgentRuntime:
             new_sess = {
                 "id": f"s_{int(time.time() * 1000)}",
                 "title": title,
+                "project_id": src.get("project_id") or "proj_novanas",
                 "parent_id": session_id,
                 "forked_at": idx,
                 "created": now,
@@ -2690,16 +3095,14 @@ class NanoAgentRuntime:
         summary_text = ""
         try:
             cfg = self.load_config()
-            resp = self.http_request("POST", "/chat/completions", {
+            resp = self._call_responses({
                 "model": cfg.get("model") or "gpt-6.2-sol",
                 "messages": [
                     {"role": "system", "content": "请把下面历史对话压缩成一份极简高密度的中文上下文摘要（300字以内），保留关键决定、已改动文件、未完成事项与核心结论。"},
                     {"role": "user", "content": transcript},
                 ],
             }, cfg=cfg, timeout=45)
-            choices = resp.get("choices") or []
-            if choices:
-                summary_text = str((choices[0].get("message") or {}).get("content") or "").strip()
+            summary_text = str(resp.get("content") or "").strip()
         except Exception:
             pass
 
@@ -2724,27 +3127,246 @@ class NanoAgentRuntime:
                 self._save_json(self.sessions_path, sessions)
         return {"ok": True, "compacted": True, "removed": len(older), "summary": summary_text, "session": sess}
 
-    # ---------------- Streaming LLM Helper ----------------
-    def _stream_completion(self, payload: dict, cfg: dict, timeout: int = 90, cancel_event: threading.Event = None):
+    # ---------------- OpenAI Responses API (/v1/responses) Engine ----------------
+    def _build_responses_payload(self, payload: dict, stream: bool = True) -> dict:
+        """Convert internal messages/tools/reasoning_effort payload to native OpenAI Responses API format."""
+        instructions_parts = []
+        input_items = []
+        for m in (payload.get("messages") or []):
+            if not isinstance(m, dict):
+                continue
+            # Pass through raw Responses API items (e.g. reasoning / function_call / function_call_output)
+            if m.get("type") in ("reasoning", "function_call", "function_call_output", "message"):
+                input_items.append(m)
+                continue
+            role = m.get("role")
+            if role == "system":
+                txt = str(m.get("content") or "").strip()
+                if txt:
+                    instructions_parts.append(txt)
+            elif role == "user":
+                input_items.append({"role": "user", "content": str(m.get("content") or "")})
+            elif role == "assistant":
+                # If raw reasoning items were captured in this round, replay them first for continuity
+                for ri in (m.get("_reasoning_items") or []):
+                    input_items.append(ri)
+                txt = str(m.get("content") or "").strip()
+                if txt:
+                    input_items.append({"role": "assistant", "content": txt})
+                for tc in (m.get("tool_calls") or []):
+                    fn = tc.get("function") or {}
+                    call_id = str(tc.get("id") or f"call_{len(input_items)}")
+                    input_items.append({
+                        "type": "function_call",
+                        "call_id": call_id,
+                        "name": str(fn.get("name") or ""),
+                        "arguments": str(fn.get("arguments") or "{}"),
+                    })
+            elif role == "tool":
+                input_items.append({
+                    "type": "function_call_output",
+                    "call_id": str(m.get("tool_call_id") or ""),
+                    "output": str(m.get("content") or ""),
+                })
+
+        req_body = {
+            "model": payload.get("model"),
+            "input": input_items or [{"role": "user", "content": "Hello"}],
+            "stream": bool(stream),
+        }
+        if instructions_parts:
+            req_body["instructions"] = "\n\n".join(instructions_parts)
+
+        # Native Responses API tools format (flat {type, name, description, parameters})
+        raw_tools = payload.get("tools") or []
+        if raw_tools:
+            resp_tools = []
+            for t in raw_tools:
+                if not isinstance(t, dict):
+                    continue
+                if t.get("type") == "function" and isinstance(t.get("function"), dict):
+                    fn = t["function"]
+                    resp_tools.append({
+                        "type": "function",
+                        "name": fn.get("name") or "",
+                        "description": fn.get("description") or "",
+                        "parameters": fn.get("parameters") or {"type": "object", "properties": {}},
+                    })
+                else:
+                    resp_tools.append(t)
+            if resp_tools:
+                req_body["tools"] = resp_tools
+                if payload.get("tool_choice"):
+                    req_body["tool_choice"] = payload["tool_choice"]
+
+        # Native Responses API reasoning object: {effort: low|medium|high|xhigh|max|none, summary: auto}
+        effort = str(payload.get("reasoning_effort") or "").strip().lower()
+        if effort in ("low", "medium", "high", "xhigh", "max"):
+            req_body["reasoning"] = {"effort": effort, "summary": "auto"}
+        elif effort == "none":
+            req_body["reasoning"] = {"effort": "none"}
+
+        if payload.get("temperature") is not None and not effort:
+            req_body["temperature"] = payload["temperature"]
+        if payload.get("max_output_tokens") is not None:
+            req_body["max_output_tokens"] = int(payload["max_output_tokens"])
+        return req_body
+
+    def _parse_responses_output(self, resp_obj: dict) -> dict:
+        """Extract text content, reasoning text/summary, and normalized tool_calls from a Responses API object."""
+        text_parts = []
+        reasoning_parts = []
+        tool_calls = []
+        reasoning_items = []
+        for item in (resp_obj.get("output") or []):
+            if not isinstance(item, dict):
+                continue
+            itype = item.get("type")
+            if itype == "message":
+                for part in (item.get("content") or []):
+                    if isinstance(part, dict) and part.get("type") in ("output_text", "text"):
+                        t = part.get("text")
+                        if t:
+                            text_parts.append(str(t))
+            elif itype == "reasoning":
+                reasoning_items.append(item)
+                for s in (item.get("summary") or []):
+                    if isinstance(s, dict) and s.get("text"):
+                        reasoning_parts.append(str(s["text"]))
+                for c in (item.get("content") or []):
+                    if isinstance(c, dict) and c.get("text"):
+                        reasoning_parts.append(str(c["text"]))
+            elif itype == "function_call":
+                call_id = str(item.get("call_id") or item.get("id") or f"call_{len(tool_calls)}")
+                tool_calls.append({
+                    "id": call_id,
+                    "type": "function",
+                    "function": {
+                        "name": str(item.get("name") or ""),
+                        "arguments": str(item.get("arguments") or "{}"),
+                    },
+                })
+        if not text_parts and isinstance(resp_obj.get("output_text"), str):
+            text_parts.append(resp_obj["output_text"])
+        return {
+            "content": "".join(text_parts),
+            "reasoning": "\n".join(reasoning_parts).strip(),
+            "tool_calls": tool_calls,
+            "reasoning_items": reasoning_items,
+            "response_id": str(resp_obj.get("id") or ""),
+            "model": str(resp_obj.get("model") or ""),
+        }
+
+    def _call_responses(self, payload: dict, cfg: dict, timeout: int = 90) -> dict:
+        """Non-streaming POST /v1/responses call with graceful fallback to /chat/completions only on 404/405."""
+        req_body = self._build_responses_payload(payload, stream=False)
+        try:
+            resp = self.http_request("POST", "/responses", req_body, cfg=cfg, timeout=timeout)
+            return self._parse_responses_output(resp)
+        except RuntimeError as e:
+            err_s = str(e)
+            if ("HTTP 400" in err_s or "HTTP 422" in err_s) and "reasoning" in req_body:
+                req_body.pop("reasoning", None)
+                resp = self.http_request("POST", "/responses", req_body, cfg=cfg, timeout=timeout)
+                return self._parse_responses_output(resp)
+            if any(code in err_s for code in ("HTTP 404", "HTTP 405", "HTTP 501")):
+                # Legacy endpoint fallback for third-party gateways that do not expose /responses yet
+                legacy = {k: v for k, v in payload.items() if k != "max_output_tokens"}
+                resp = self.http_request("POST", "/chat/completions", legacy, cfg=cfg, timeout=timeout)
+                msg = (resp.get("choices") or [{}])[0].get("message") or {}
+                return {
+                    "content": str(msg.get("content") or ""),
+                    "reasoning": str(msg.get("reasoning_content") or ""),
+                    "tool_calls": msg.get("tool_calls") or [],
+                    "reasoning_items": [],
+                    "response_id": str(resp.get("id") or ""),
+                    "model": str(resp.get("model") or ""),
+                }
+            raise
+
+    def _stream_legacy_chat_completions(self, payload: dict, cfg: dict, timeout: int = 90, cancel_event: threading.Event = None):
+        """Legacy /chat/completions streaming fallback (only used if a custom gateway returns 404/405 on /responses)."""
         api_key = (cfg.get("api_key") or "").strip()
-        if not api_key:
-            raise RuntimeError("尚未配置 API Key，请点击右上角「AI 设置」填写")
         url = self.normalize_base(cfg.get("base_url", "")) + "/chat/completions"
         headers = {
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
             "Accept": "text/event-stream",
-            "User-Agent": "NovaNAS-AgentCore/4.0",
+            "User-Agent": "NovaNAS-AgentCore/5.0",
         }
         proxy_url = self.host["get_proxy"]() if cfg.get("use_proxy") else ""
         opener = self.host["build_opener"](proxy_url)
-        p = dict(payload)
+        p = {k: v for k, v in payload.items() if k != "max_output_tokens"}
         p["stream"] = True
-        data = json.dumps(p, ensure_ascii=False).encode("utf-8")
-        req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+        req = urllib.request.Request(url, data=json.dumps(p, ensure_ascii=False).encode("utf-8"), headers=headers, method="POST")
+        content_parts, reasoning_parts, tc_map = [], [], {}
+        with opener.open(req, timeout=timeout) as resp:
+            for raw_line in resp:
+                if cancel_event is not None and cancel_event.is_set():
+                    break
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line or not line.startswith("data:"):
+                    continue
+                data_str = line[5:].strip()
+                if data_str == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data_str)
+                except Exception:
+                    continue
+                choices = chunk.get("choices") or []
+                if not choices:
+                    continue
+                delta = choices[0].get("delta") or {}
+                rtxt = delta.get("reasoning_content")
+                if rtxt:
+                    reasoning_parts.append(rtxt)
+                    yield ("reasoning", rtxt)
+                txt = delta.get("content")
+                if txt:
+                    content_parts.append(txt)
+                    yield ("delta", txt)
+                for tc in (delta.get("tool_calls") or []):
+                    idx = int(tc.get("index", 0))
+                    entry = tc_map.setdefault(idx, {
+                        "id": tc.get("id") or f"call_{idx}",
+                        "type": "function",
+                        "function": {"name": "", "arguments": ""},
+                    })
+                    if tc.get("id"):
+                        entry["id"] = tc["id"]
+                    fn = tc.get("function") or {}
+                    if fn.get("name"):
+                        entry["function"]["name"] += fn["name"]
+                    if fn.get("arguments"):
+                        entry["function"]["arguments"] += fn["arguments"]
+        tcalls = [tc_map[k] for k in sorted(tc_map.keys())]
+        yield ("end", {"content": "".join(content_parts), "reasoning": "".join(reasoning_parts), "tool_calls": tcalls, "reasoning_items": []})
+
+    # ---------------- Primary Streaming Helper (Native /v1/responses) ----------------
+    def _stream_completion(self, payload: dict, cfg: dict, timeout: int = 90, cancel_event: threading.Event = None):
+        api_key = (cfg.get("api_key") or "").strip()
+        if not api_key:
+            raise RuntimeError("尚未配置 API Key，请点击右上角「AI 设置」填写")
+        url = self.normalize_base(cfg.get("base_url", "")) + "/responses"
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream",
+            "User-Agent": "NovaNAS-AgentCore/5.0",
+        }
+        proxy_url = self.host["get_proxy"]() if cfg.get("use_proxy") else ""
+        opener = self.host["build_opener"](proxy_url)
+        req_body = self._build_responses_payload(payload, stream=True)
+        req = urllib.request.Request(url, data=json.dumps(req_body, ensure_ascii=False).encode("utf-8"), headers=headers, method="POST")
 
         content_parts = []
-        tc_map = {}
+        reasoning_parts = []
+        reasoning_items = []
+        fc_by_key = {}   # item_id or output_index -> {id, type, function:{name, arguments}}
+        fc_order = []
+        completed_obj = None
+
         try:
             with opener.open(req, timeout=timeout) as resp:
                 for raw_line in resp:
@@ -2757,41 +3379,109 @@ class NanoAgentRuntime:
                     if data_str == "[DONE]":
                         break
                     try:
-                        chunk = json.loads(data_str)
+                        ev = json.loads(data_str)
                     except Exception:
                         continue
-                    choices = chunk.get("choices") or []
-                    if not choices:
-                        continue
-                    delta = choices[0].get("delta") or {}
-                    txt = delta.get("content")
-                    if txt:
-                        content_parts.append(txt)
-                        yield ("delta", txt)
-                    for tc in (delta.get("tool_calls") or []):
-                        idx = int(tc.get("index", 0))
-                        entry = tc_map.setdefault(idx, {
-                            "id": tc.get("id") or f"call_{idx}",
-                            "type": "function",
-                            "function": {"name": "", "arguments": ""},
-                        })
-                        if tc.get("id"):
-                            entry["id"] = tc["id"]
-                        fn = tc.get("function") or {}
-                        if fn.get("name"):
-                            entry["function"]["name"] += fn["name"]
-                        if fn.get("arguments"):
-                            entry["function"]["arguments"] += fn["arguments"]
+                    etype = str(ev.get("type") or "")
+
+                    if etype == "response.output_text.delta":
+                        delta = ev.get("delta")
+                        if isinstance(delta, str) and delta:
+                            content_parts.append(delta)
+                            yield ("delta", delta)
+                    elif etype in ("response.reasoning_summary_text.delta", "response.reasoning_text.delta"):
+                        delta = ev.get("delta")
+                        if isinstance(delta, str) and delta:
+                            reasoning_parts.append(delta)
+                            yield ("reasoning", delta)
+                    elif etype == "response.output_item.added":
+                        item = ev.get("item") or {}
+                        if item.get("type") == "function_call":
+                            key = str(item.get("id") or ev.get("output_index", len(fc_order)))
+                            if key not in fc_by_key:
+                                fc_order.append(key)
+                            fc_by_key[key] = {
+                                "id": str(item.get("call_id") or item.get("id") or f"call_{len(fc_order)}"),
+                                "type": "function",
+                                "function": {
+                                    "name": str(item.get("name") or ""),
+                                    "arguments": str(item.get("arguments") or ""),
+                                },
+                            }
+                    elif etype == "response.function_call_arguments.delta":
+                        key = str(ev.get("item_id") or ev.get("output_index", ""))
+                        delta = ev.get("delta")
+                        if isinstance(delta, str) and delta:
+                            entry = fc_by_key.get(key)
+                            if entry is None:
+                                if key not in fc_order:
+                                    fc_order.append(key)
+                                entry = {
+                                    "id": key or f"call_{len(fc_order)}",
+                                    "type": "function",
+                                    "function": {"name": "", "arguments": ""},
+                                }
+                                fc_by_key[key] = entry
+                            entry["function"]["arguments"] += delta
+                    elif etype == "response.function_call_arguments.done":
+                        key = str(ev.get("item_id") or ev.get("output_index", ""))
+                        if key in fc_by_key and isinstance(ev.get("arguments"), str):
+                            fc_by_key[key]["function"]["arguments"] = ev["arguments"]
+                    elif etype == "response.output_item.done":
+                        item = ev.get("item") or {}
+                        itype = item.get("type")
+                        if itype == "function_call":
+                            key = str(item.get("id") or ev.get("output_index", len(fc_order)))
+                            if key not in fc_by_key:
+                                fc_order.append(key)
+                            fc_by_key[key] = {
+                                "id": str(item.get("call_id") or item.get("id") or f"call_{len(fc_order)}"),
+                                "type": "function",
+                                "function": {
+                                    "name": str(item.get("name") or ""),
+                                    "arguments": str(item.get("arguments") or "{}"),
+                                },
+                            }
+                        elif itype == "reasoning":
+                            reasoning_items.append(item)
+                    elif etype == "response.completed":
+                        completed_obj = ev.get("response") or {}
+                    elif etype in ("response.failed", "error"):
+                        err_info = ev.get("error") or (ev.get("response") or {}).get("error") or {}
+                        msg = err_info.get("message") if isinstance(err_info, dict) else str(err_info)
+                        raise RuntimeError(msg or "Responses API 返回失败")
         except urllib.error.HTTPError as e:
             err_body = ""
             try:
                 err_body = e.read().decode("utf-8", errors="replace")[:400]
             except Exception:
                 pass
+            if e.code in (400, 422) and "reasoning" in req_body and not content_parts and not reasoning_parts:
+                fallback_payload = {k: v for k, v in payload.items() if k != "reasoning_effort"}
+                yield from self._stream_completion(fallback_payload, cfg, timeout=timeout, cancel_event=cancel_event)
+                return
+            if e.code in (404, 405, 501) and not content_parts and not reasoning_parts:
+                yield from self._stream_legacy_chat_completions(payload, cfg, timeout=timeout, cancel_event=cancel_event)
+                return
             raise RuntimeError(f"API HTTP {e.code}: {err_body or e.reason}")
 
-        tcalls = [tc_map[k] for k in sorted(tc_map.keys())]
-        yield ("end", {"content": "".join(content_parts), "tool_calls": tcalls})
+        tcalls = [fc_by_key[k] for k in fc_order if k in fc_by_key]
+        final_content = "".join(content_parts)
+        final_reasoning = "".join(reasoning_parts)
+        if completed_obj and (not final_content and not tcalls):
+            parsed = self._parse_responses_output(completed_obj)
+            final_content = parsed["content"]
+            if not final_reasoning:
+                final_reasoning = parsed["reasoning"]
+            tcalls = parsed["tool_calls"]
+            if not reasoning_items:
+                reasoning_items = parsed["reasoning_items"]
+        yield ("end", {
+            "content": final_content,
+            "reasoning": final_reasoning,
+            "tool_calls": tcalls,
+            "reasoning_items": reasoning_items,
+        })
 
     # ---------------- Background Detached Run Engine ----------------
     def _save_turn_to_session(
@@ -2806,6 +3496,8 @@ class NanoAgentRuntime:
         skills_loaded: list,
         toolsets_loaded: list = None,
         update_assistant_msg_id: str = "",
+        project_id: str = "",
+        reasoning: str = "",
     ):
         now = int(time.time())
         ms = int(time.time() * 1000)
@@ -2816,11 +3508,14 @@ class NanoAgentRuntime:
                 sess = {
                     "id": session_id or f"s_{now}",
                     "title": user_msg[:24] or "新对话",
+                    "project_id": project_id or "proj_novanas",
                     "created": now,
                     "updated": now,
                     "messages": [],
                 }
                 sessions.insert(0, sess)
+            elif project_id and not sess.get("project_id"):
+                sess["project_id"] = project_id
             if not sess.get("messages"):
                 sess["title"] = user_msg[:24] or "新对话"
 
@@ -2835,13 +3530,15 @@ class NanoAgentRuntime:
                         m["toolsets_loaded"] = sorted(toolsets_loaded or [])
                         m["mode"] = mode
                         m["model"] = model
+                        if reasoning:
+                            m["reasoning"] = reasoning[:8000]
                         m["ts"] = now
                         updated_existing = True
                         break
 
             if not updated_existing:
                 sess["messages"].append({"id": f"m_{ms}_u", "role": "user", "content": user_msg, "mode": mode, "ts": now})
-                sess["messages"].append({
+                asst_msg = {
                     "id": f"m_{ms + 1}_a",
                     "role": "assistant",
                     "content": reply,
@@ -2852,7 +3549,10 @@ class NanoAgentRuntime:
                     "mode": mode,
                     "model": model,
                     "ts": now,
-                })
+                }
+                if reasoning:
+                    asst_msg["reasoning"] = reasoning[:8000]
+                sess["messages"].append(asst_msg)
 
             # Trim oldest persisted messages ONLY by byte size (512KB cap), NOT by message count
             while len(sess["messages"]) > 2:
@@ -2923,12 +3623,38 @@ class NanoAgentRuntime:
 
         return None
 
-    def start_run(self, session_id: str, user_msg: str, model_override: str = "", mode: str = "", forced_skills: list = None) -> AgentRun:
+    def start_run(
+        self,
+        session_id: str,
+        user_msg: str,
+        model_override: str = "",
+        mode: str = "",
+        forced_skills: list = None,
+        reasoning_effort: str = "",
+        project_id: str = "",
+        permission_mode: str = "",
+    ) -> AgentRun:
         cfg = self.load_config()
         model = (model_override or cfg.get("model") or "gpt-6.2-sol").strip()
         eff_mode = (mode or cfg.get("default_mode") or "auto").strip().lower()
         if eff_mode not in ("auto", "chat", "dev", "ops"):
             eff_mode = "auto"
+        eff_reasoning = (reasoning_effort or cfg.get("reasoning_effort") or "auto").strip().lower()
+        if eff_reasoning not in ("auto", "off", "low", "medium", "high", "xhigh", "max"):
+            eff_reasoning = "auto"
+
+        # Resolve project workspace (from explicit project_id, existing session binding, or default)
+        eff_pid = str(project_id or "").strip()
+        if not eff_pid and session_id:
+            with AGENT_LOCK:
+                sessions = self._load_json(self.sessions_path, [])
+                existing_s = next((s for s in sessions if s.get("id") == session_id), None)
+                if existing_s and existing_s.get("project_id"):
+                    eff_pid = str(existing_s["project_id"])
+        proj = self.get_project(eff_pid)
+        eff_perm = str(permission_mode or proj.get("permission_mode") or cfg.get("permission_mode") or "ask").strip().lower()
+        if eff_perm not in PERMISSION_MODES:
+            eff_perm = "ask"
 
         # Support inline slash prefixes: /dev ..., /ops ..., /chat ..., /skill <id> ...
         actual_msg = user_msg.strip()
@@ -2944,7 +3670,18 @@ class NanoAgentRuntime:
                 actual_msg = m_sk.group(2).strip()
 
         run_id = f"run_{int(time.time() * 1000)}"
-        run = AgentRun(run_id, session_id, actual_msg, model, eff_mode)
+        run = AgentRun(
+            run_id,
+            session_id,
+            actual_msg,
+            model,
+            eff_mode,
+            reasoning_effort=eff_reasoning,
+            project_id=proj["id"],
+            project_name=proj["name"],
+            workspace_dir=proj["path"],
+            permission_mode=eff_perm,
+        )
         with RUNS_LOCK:
             # Prune old finished runs (> 30 kept)
             if len(self._runs) > 30:
@@ -2957,7 +3694,7 @@ class NanoAgentRuntime:
 
         t = threading.Thread(
             target=self._execute_run,
-            args=(run, cfg, extra_skills),
+            args=(run, cfg, extra_skills, proj),
             daemon=True,
         )
         t.start()
@@ -2982,17 +3719,28 @@ class NanoAgentRuntime:
             r = self._runs.get(run_id) if run_id else self._session_runs.get(session_id)
         if r and r.status == "running":
             r.cancel_event.set()
+            r.resolve_approval("", "deny")
             r.emit({"type": "status", "text": "正在中断当前任务..."})
             return True
         return False
 
-    def _execute_run(self, run: AgentRun, cfg: dict, forced_skills: list):
+    def resolve_run_approval(self, run_id: str, approval_id: str, decision: str) -> bool:
+        with RUNS_LOCK:
+            r = self._runs.get(run_id)
+        if not r or r.status != "running":
+            return False
+        return r.resolve_approval(approval_id, decision)
+
+    def _execute_run(self, run: AgentRun, cfg: dict, forced_skills: list, project: dict = None):
         run.emit({
             "type": "run_start",
             "run_id": run.run_id,
             "session_id": run.session_id,
             "mode": run.mode,
             "model": run.model,
+            "project_id": run.project_id,
+            "project_name": run.project_name,
+            "permission_mode": run.permission_mode,
         })
         try:
             # 1. Instant local slash commands (/compact, /status, /skills, /rollback, /heartbeat)
@@ -3029,7 +3777,13 @@ class NanoAgentRuntime:
                 run.toolsets_loaded.add(ts_id)
                 run.emit({"type": "toolset_loaded", "id": ts_id, "name": TOOLSET_META[ts_id]["name"]})
 
-            sys_prompt = self._assemble_system_prompt(cfg, mode=run.mode, forced_skills=forced_skills)
+            sys_prompt = self._assemble_system_prompt(
+                cfg,
+                mode=run.mode,
+                forced_skills=forced_skills,
+                project=project,
+                permission_mode=run.permission_mode,
+            )
             api_msgs = [{"role": "system", "content": sys_prompt}]
             # 256KB context budget by size (not message count), including factual tool history
             fixed_overhead = _utf8_bytes(sys_prompt) + _utf8_bytes(run.user_msg) + 4096
@@ -3051,30 +3805,49 @@ class NanoAgentRuntime:
                     active_toolsets=run.toolsets_loaded,
                 ) if enable_tools else []
                 payload = {"model": run.model, "messages": api_msgs}
+                if run.reasoning_effort in ("low", "medium", "high", "xhigh", "max"):
+                    payload["reasoning_effort"] = run.reasoning_effort
+                elif run.reasoning_effort == "off":
+                    payload["reasoning_effort"] = "none"
                 if tools_spec:
                     payload["tools"] = tools_spec
                     payload["tool_choice"] = "auto"
 
                 round_content = ""
                 round_tcalls = []
+                round_reasoning_items = []
+                round_started_delta = False
                 for kind, val in self._stream_completion(payload, cfg=cfg, timeout=120, cancel_event=run.cancel_event):
-                    if kind == "delta":
+                    if kind == "reasoning":
+                        run.reasoning_parts.append(val)
+                        run.emit({"type": "reasoning", "text": val})
+                    elif kind == "delta":
+                        if not round_started_delta:
+                            round_started_delta = True
+                            if _round > 0 and run.reply_parts and not "".join(run.reply_parts[-2:]).endswith("\n\n"):
+                                sep = "\n\n" if not "".join(run.reply_parts[-1:]).endswith("\n") else "\n"
+                                run.reply_parts.append(sep)
+                                run.emit({"type": "delta", "text": sep})
                         run.reply_parts.append(val)
                         run.emit({"type": "delta", "text": val})
                     elif kind == "end":
                         round_content = val.get("content") or ""
                         round_tcalls = val.get("tool_calls") or []
+                        round_reasoning_items = val.get("reasoning_items") or []
 
                 if run.cancel_event.is_set():
                     aborted = True
                     break
 
                 if round_tcalls and enable_tools:
-                    api_msgs.append({
+                    asst_round = {
                         "role": "assistant",
                         "content": round_content or None,
                         "tool_calls": round_tcalls,
-                    })
+                    }
+                    if round_reasoning_items:
+                        asst_round["_reasoning_items"] = round_reasoning_items
+                    api_msgs.append(asst_round)
                     for tc in round_tcalls:
                         if run.cancel_event.is_set():
                             aborted = True
@@ -3093,6 +3866,14 @@ class NanoAgentRuntime:
                         result_str = self.execute_tool(fname, parsed_args, enable_shell=enable_shell, run=run)
                         dur_ms = int((time.time() - t0) * 1000)
                         ok_flag = '"error"' not in result_str[:120]
+                        resolved_fp = ""
+                        if ok_flag and fname in ("code_write", "code_edit", "write_text_file"):
+                            try:
+                                rj = json.loads(result_str)
+                                if isinstance(rj, dict) and rj.get("path"):
+                                    resolved_fp = str(rj["path"])
+                            except Exception:
+                                pass
                         trace_item = {
                             "call_id": call_id,
                             "name": fname,
@@ -3101,6 +3882,8 @@ class NanoAgentRuntime:
                             "duration_ms": dur_ms,
                             "preview": result_str[:450],
                         }
+                        if resolved_fp:
+                            trace_item["resolved_path"] = resolved_fp
                         with run.cond:
                             run.tools.append(trace_item)
                         run.emit({"type": "tool_end", **trace_item})
@@ -3148,6 +3931,8 @@ class NanoAgentRuntime:
                 run.skills_loaded,
                 sorted(run.toolsets_loaded),
                 update_assistant_msg_id=run.pre_saved_msg_id,
+                project_id=run.project_id,
+                reasoning="".join(run.reasoning_parts).strip(),
             )
             run.session_snapshot = sess
             elapsed = time.time() - run.started_at
@@ -3182,24 +3967,25 @@ class NanoAgentRuntime:
         idx = max(0, int(from_index))
         while True:
             with run.cond:
-                while idx >= len(run.events) and run.status == "running":
+                if idx >= len(run.events) and run.status == "running":
                     run.cond.wait(timeout=12.0)
-                    if idx >= len(run.events) and run.status == "running":
-                        yield {"type": "ping"}
                 batch = run.events[idx:]
                 idx = len(run.events)
                 done = (run.status != "running")
+            # Network writes must not hold the producer's condition lock.
+            if not batch and not done:
+                yield {"type": "ping"}
             for ev in batch:
                 yield ev
             if done and idx >= len(run.events):
                 break
 
-    def chat_stream(self, session_id: str, user_msg: str, model_override: str = "", mode: str = "", forced_skills: list = None):
-        run = self.start_run(session_id, user_msg, model_override=model_override, mode=mode, forced_skills=forced_skills)
+    def chat_stream(self, session_id: str, user_msg: str, model_override: str = "", mode: str = "", forced_skills: list = None, reasoning_effort: str = "", project_id: str = "", permission_mode: str = ""):
+        run = self.start_run(session_id, user_msg, model_override=model_override, mode=mode, forced_skills=forced_skills, reasoning_effort=reasoning_effort, project_id=project_id, permission_mode=permission_mode)
         yield from self.stream_run(run, 0)
 
-    def chat(self, session_id: str, user_msg: str, model_override: str = "", mode: str = "", forced_skills: list = None) -> dict:
-        run = self.start_run(session_id, user_msg, model_override=model_override, mode=mode, forced_skills=forced_skills)
+    def chat(self, session_id: str, user_msg: str, model_override: str = "", mode: str = "", forced_skills: list = None, reasoning_effort: str = "", project_id: str = "", permission_mode: str = "") -> dict:
+        run = self.start_run(session_id, user_msg, model_override=model_override, mode=mode, forced_skills=forced_skills, reasoning_effort=reasoning_effort, project_id=project_id, permission_mode=permission_mode)
         for _ in self.stream_run(run, 0):
             pass
         if run.status == "error":

@@ -13,6 +13,8 @@ from .services import ai_service, backup_service, clipboard_service
 
 def create_router() -> Router:
     """Build and return the root NovaNAS Router with WAN guard middleware and all domain routers."""
+    from .routers.books import register_routes as register_books_routes
+    from .routers.camera import register_routes as register_camera_routes
     from .routers.ops import register_routes as register_ops_routes
 
     root = Router()
@@ -21,6 +23,8 @@ def create_router() -> Router:
         root.include_router(sub)
     register_search_routes(root)
     register_ops_routes(root)
+    register_books_routes(root)
+    register_camera_routes(root)
     return root
 
 

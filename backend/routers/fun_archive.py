@@ -1,6 +1,7 @@
 """Domain routes for Retro Games / Fun Features (/api/games/*)."""
 
 import os
+import tempfile
 from urllib.parse import unquote
 
 from ..core.config import NAS_ROOT
@@ -22,6 +23,10 @@ def games_list(ctx: RequestContext):
         "settings": meta.get("settings", {}),
         "ejs_cache": fun_features.get_ejs_cache_stats(NAS_ROOT),
         "cores": fun_features.CORE_LABELS,
+        'engines': fun_features.GAME_ENGINES,
+        'folders': {v[1]: v[0] for v in fun_features.PLATFORM_FORMATS.values()},
+        'bios': fun_features.game_bios(NAS_ROOT),
+        'bios_names': fun_features.BIOS_FILES,
     })
 
 
@@ -35,11 +40,16 @@ def games_saves(ctx: RequestContext):
 def games_save_get(ctx: RequestContext):
     gid = ctx.q("id", "")
     slot = ctx.q("slot", "1")
-    sp = domain.fun_features().get_game_save_path(NAS_ROOT, gid, slot, for_read=True)
-    if not os.path.isfile(sp):
-        ctx.handler.send_error(404)
-        return
-    with open(sp, "rb") as f:
+    fun = domain.fun_features()
+    try:
+        with fun._games_lock:
+            sp = fun.check_version(NAS_ROOT, gid, slot, ctx.q('version', ''))
+            raw = open(sp, 'rb')
+    except ValueError as e:
+        return ctx.send_json({'error': str(e)}, 409)
+    except FileNotFoundError:
+        return ctx.handler.send_error(404)
+    with raw as f:
         raw = f.read()
     ctx.send_bytes(raw, "application/octet-stream", 200, extra_headers=[("Cache-Control", "no-store")])
 
@@ -60,8 +70,10 @@ def games_save_post(ctx: RequestContext):
     try:
         sp = fun_features.get_game_save_path(NAS_ROOT, gid, slot, for_read=False)
         with staged_upload(h.rfile, length, os.path.dirname(sp)) as tmp:
-            os.replace(tmp, sp)
-        ctx.send_json({"ok": True, "size": length, "slot": slot, "mtime": int(os.path.getmtime(sp))})
+            version = fun_features.publish_save(NAS_ROOT, gid, slot, tmp, ctx.q('version', ''))
+        ctx.send_json({'ok': True, 'size': length, 'slot': slot, 'version': version})
+    except fun_features.SaveConflict as e:
+        ctx.send_json({'error': str(e)}, 409)
     except (EOFError, ValueError) as e:
         ctx.send_json({"error": str(e)}, 400)
     except OSError as e:
@@ -72,7 +84,10 @@ def games_save_post(ctx: RequestContext):
 def games_save_thumb_get(ctx: RequestContext):
     gid = ctx.q("id", "")
     slot = ctx.q("slot", "1")
-    tp = domain.fun_features().get_game_save_thumb_path(NAS_ROOT, gid, slot)
+    try:
+        tp = domain.fun_features().get_game_save_thumb_path(NAS_ROOT, gid, slot)
+    except ValueError as e:
+        return ctx.send_json({'error': str(e)}, 400)
     if not os.path.isfile(tp):
         ctx.handler.send_error(404)
         return
@@ -100,7 +115,10 @@ def games_save_thumb_post(ctx: RequestContext):
     try:
         tp = domain.fun_features().get_game_save_thumb_path(NAS_ROOT, gid, slot)
         with staged_upload(h.rfile, length, os.path.dirname(tp)) as tmp:
-            os.replace(tmp, tp)
+            fun = domain.fun_features()
+            with fun._games_lock:
+                fun.check_version(NAS_ROOT, gid, slot, ctx.q('version', ''))
+                os.replace(tmp, tp)
         ctx.send_json({"ok": True, "size": length})
     except (EOFError, ValueError) as e:
         ctx.send_json({"error": str(e)}, 400)
@@ -113,9 +131,33 @@ def games_save_delete(ctx: RequestContext):
     fun_features = domain.fun_features()
     body = ctx.read_json()
     gid = str(body.get("id") or "")
-    slot = str(body.get("slot") or "1")
-    removed = fun_features.delete_game_save(NAS_ROOT, gid, slot)
-    ctx.send_json({"ok": True, "removed": removed, "saves": fun_features.list_game_saves(NAS_ROOT, gid)})
+    slot = str(body.get("slot", "1"))
+    try:
+        with fun_features._games_lock:
+            fun_features.check_version(NAS_ROOT, gid, slot, body.get('version'))
+            removed = fun_features.delete_game_save(NAS_ROOT, gid, slot)
+            saves = fun_features.list_game_saves(NAS_ROOT, gid)
+        ctx.send_json({'ok': True, 'removed': removed, 'saves': saves})
+    except ValueError as e:
+        ctx.send_json({'error': str(e)}, 409)
+
+
+@router.post('/api/games/restore')
+def games_restore(ctx: RequestContext):
+    body = ctx.read_json()
+    fun = domain.fun_features()
+    try:
+        gid, slot = body['id'], body['slot']
+        path = fun.get_game_save_path(NAS_ROOT, gid, slot)
+        with tempfile.NamedTemporaryFile(dir=os.path.dirname(path), delete=False) as tmp:
+            try:
+                version = fun.publish_save(NAS_ROOT, gid, slot, tmp.name, body['version'], str(body['revision']))
+            finally:
+                if os.path.exists(tmp.name):
+                    os.unlink(tmp.name)
+        ctx.send_json({'ok': True, 'version': version})
+    except (ValueError, KeyError) as e:
+        ctx.send_json({'error': str(e)}, 409)
 
 
 @router.post("/api/games/meta")
@@ -156,7 +198,7 @@ def games_delete(ctx: RequestContext):
     body = ctx.read_json()
     try:
         ids = body.get("ids")
-        del_saves = bool(body.get("delete_saves", True))
+        del_saves = body.get("delete_saves") is True
         if isinstance(ids, list) and ids:
             res = fun_features.delete_games_batch(NAS_ROOT, ids, delete_saves=del_saves)
         else:
@@ -193,14 +235,33 @@ def games_upload(ctx: RequestContext):
         os.makedirs(target_dir, exist_ok=True)
         dst = os.path.join(target_dir, fname)
         with staged_upload(h.rfile, length, target_dir) as tmp:
-            os.replace(tmp, dst)
-        fun_features.invalidate_games_cache()
+            fun_features.install_rom(tmp, dst)
         rel = "/" + os.path.relpath(dst, NAS_ROOT).replace("\\", "/")
         ctx.send_json({"ok": True, "path": rel, "folder": sub or "Games", "size": length})
+    except ValueError as e:
+        ctx.send_json({"error": str(e)}, 400)
+    except FileExistsError as e:
+        ctx.send_json({"error": str(e)}, 409)
     except EOFError as e:
         ctx.send_json({"error": str(e)}, 400)
     except Exception as e:
         ctx.send_json({"error": str(e)}, 500)
+
+
+@router.get_prefix('/api/games/bios/')
+def game_bios_file(ctx: RequestContext):
+    name = ctx.path.rsplit('/', 1)[-1]
+    if not any(name in names for names in domain.fun_features().BIOS_FILES.values()):
+        return ctx.handler.send_error(404)
+    ctx.handler._serve_raw_file('/Games/.bios/' + name, False, '')
+
+
+@router.get_prefix('/api/games/rom/')
+def game_rom(ctx: RequestContext):
+    game = domain.fun_features().find_game_by_id(NAS_ROOT, ctx.q('id', ''))
+    if not game:
+        return ctx.handler.send_error(404)
+    ctx.handler._serve_raw_file(game['path'], False, '')
 
 
 @router.get_prefix("/api/games/ejs/")
@@ -208,7 +269,8 @@ def games_ejs_asset(ctx: RequestContext):
     h = ctx.handler
     rel_asset = unquote(ctx.path[len("/api/games/ejs/"):])
     try:
-        proxy_url = (comics_service.load_pica_config().get("proxy") or "").strip()
+        def proxy_url():
+            return (comics_service.load_pica_config().get("proxy") or "").strip()
         fp, ctype, hit = domain.fun_features().fetch_ejs_asset(NAS_ROOT, rel_asset, proxy_url=proxy_url)
         fsize = os.path.getsize(fp)
         h.send_response(200)

@@ -1,36 +1,40 @@
   // ================= Media & Photos =================
   let mediaTimelineCache = null;
-  let mediaTimelineLoading = false;
+  let mediaTimelineRequest = 0;
+  let mediaSearchTimer = null;
   let mediaWarmPollTimer = null;
 
   async function loadMedia() {
+    if (state.mediaTab === "timeline") return loadMediaTimeline();
     try {
       state.mediaData = await api("/api/media");
-      if (state.mediaTab === "timeline") {
-        await loadMediaTimeline();
-      } else {
-        renderMedia();
-      }
+      if (state.mediaTab !== "timeline") renderMedia();
     } catch (e) { toast(`扫描失败：${e.message}`); }
   }
 
-  async function loadMediaTimeline() {
-    if (mediaTimelineLoading) return;
-    mediaTimelineLoading = true;
+  async function loadMediaTimeline(offset = 0, refresh = false, scroll = false) {
+    clearTimeout(mediaSearchTimer);
+    const req = ++mediaTimelineRequest;
+    const current = () => req === mediaTimelineRequest && state.mediaTab === "timeline";
     const grid = $("#media-grid");
-    if (grid && !mediaTimelineCache) {
+    if (grid && (!mediaTimelineCache || !grid.classList.contains("timeline-wall"))) {
       grid.classList.remove("photo-wall");
       grid.classList.add("timeline-wall");
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在按拍摄日期整理照片时间线…</div>`;
     }
     try {
-      mediaTimelineCache = await api("/api/media/timeline?limit=300&offset=0");
+      const params = new URLSearchParams({ limit: 120, offset, q: state.mediaSearch.trim() });
+      if (refresh) params.set("refresh", "1");
+      const page = await api(`/api/media/timeline?${params}`);
+      if (!current()) return;
+      if (offset && offset >= page.total) return loadMediaTimeline();
+      mediaTimelineCache = page;
       renderMediaTimeline();
+      if (scroll) grid?.scrollIntoView({ block: "start" });
     } catch (e) {
+      if (!current()) return;
       toast(`时间线加载失败：${e.message}`);
       if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">时间线加载失败：${escapeHtml(e.message || "未知错误")}</div>`;
-    } finally {
-      mediaTimelineLoading = false;
     }
   }
 
@@ -51,7 +55,7 @@
     const flatPreview = [];
 
     for (const grp of groups) {
-      const items = (grp.items || []).filter((it) => !q || String(it.name || "").toLowerCase().includes(q));
+      const items = grp.items || [];
       if (!items.length) continue;
       filteredGroups.push({ ...grp, items });
       for (const it of items) {
@@ -66,7 +70,7 @@
     }
 
     if (!filteredGroups.length) {
-      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">暂无照片记录，可通过文件管理上传照片体验 EXIF 时间线</div>`;
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">${q ? "没有匹配的照片" : "暂无照片记录"}</div>`;
       return;
     }
 
@@ -100,6 +104,20 @@
         rowGrid.appendChild(tile);
       }
       grid.appendChild(sec);
+    }
+    const { offset, limit, total, has_more } = mediaTimelineCache;
+    if (offset || has_more) {
+      const nav = document.createElement("nav");
+      nav.className = "timeline-pager";
+      nav.innerHTML = `<button class="btn btn-soft" type="button">上一页</button>
+        <span>${offset + 1}–${offset + flatPreview.length} / ${total}</span>
+        <button class="btn btn-soft" type="button">下一页</button>`;
+      const [prev, next] = nav.querySelectorAll("button");
+      prev.disabled = !offset;
+      next.disabled = !has_more;
+      prev.onclick = () => loadMediaTimeline(Math.max(0, offset - limit), false, true);
+      next.onclick = () => loadMediaTimeline(offset + limit, false, true);
+      grid.appendChild(nav);
     }
   }
 
@@ -274,7 +292,10 @@
       if (!lines.length || !lines[0].startsWith("WEBVTT")) {
         out.push("WEBVTT", "");
       }
+      let skipCue = false;
       for (const ln of lines) {
+        if (skipCue && ln.trim()) continue;
+        skipCue = false;
         if (ln.includes("-->")) {
           const [lpart, rpart] = ln.split("-->");
           const sSec = _parseSubTsSec(lpart);
@@ -282,6 +303,11 @@
           const eSec = rtoks.length ? _parseSubTsSec(rtoks[0]) : null;
           const rest = rtoks.length > 1 ? " " + rtoks.slice(1).join(" ") : "";
           if (sSec !== null && eSec !== null) {
+            if (eSec + offsetSec <= 0) {
+              if (out.at(-1)?.trim() && !out.at(-1).startsWith("WEBVTT")) out.pop();
+              skipCue = true;
+              continue;
+            }
             const ns = Math.max(0, sSec + offsetSec);
             const ne = Math.max(ns + 0.05, eSec + offsetSec);
             out.push(`${_fmtVttTs(ns)} --> ${_fmtVttTs(ne)}${rest}`);
@@ -478,8 +504,9 @@
     const tr = previewSub.activeIdx >= 0 ? previewSub.tracks[previewSub.activeIdx] : null;
     if (tr) {
       let srcUrl = "";
+      const offset = (previewSub.offset || 0) - Number(videoEl.dataset.startSec || 0);
       if (tr.local) {
-        const vttText = convertLocalSubtitleToVtt(tr.rawText, tr.ext, previewSub.offset || 0);
+        const vttText = convertLocalSubtitleToVtt(tr.rawText, tr.ext, offset);
         const blob = new Blob([vttText], { type: "text/vtt;charset=utf-8" });
         srcUrl = URL.createObjectURL(blob);
         previewSub.blobUrls.push(srcUrl);
@@ -487,7 +514,7 @@
         const params = new URLSearchParams();
         params.set("path", tr.path);
         if (tr.token) params.set("token", tr.token);
-        if (previewSub.offset) params.set("offset", String(previewSub.offset));
+        if (offset) params.set("offset", String(offset));
         params.set("_t", String(Date.now()));
         srcUrl = `/api/files/subtitle?${params.toString()}`;
       }
@@ -522,7 +549,7 @@
   }
 
   async function loadPreviewSubtitles(item, videoEl, preserve = false) {
-    if (preserve && previewSub.videoPath === item.path) {
+    if (preserve && previewSub.videoPath === item.path && previewSub.tracks.length) {
       applyPreviewSubtitleTrack(videoEl);
       return;
     }
@@ -552,6 +579,15 @@
     }
   }
 
+  function releasePreviewVideo() {
+    const vid = $("#modal-body video");
+    if (!vid) return;
+    vid.onerror = null;
+    vid.pause();
+    vid.removeAttribute("src");
+    vid.load();
+  }
+
   function renderCurrentPreview(forcedVideoMode = "", opts = {}) {
     const item = state.previewList[state.previewIndex];
     if (!item) return;
@@ -569,12 +605,14 @@
     const modeBtn = $("#modal-video-mode");
     const subBtn = $("#modal-sub-btn");
     const body = $("#modal-body");
+    releasePreviewVideo();
     closePreviewSubPanel();
     if (item.category === "video") {
       const mode = forcedVideoMode || (REMUX_DEFAULT_EXTS.test(item.path || item.name || "") ? "remux" : "raw");
-      const ssParam = (mode !== "raw" && opts.resumeTime && opts.resumeTime > 1)
-        ? `&ss=${encodeURIComponent(opts.resumeTime.toFixed(1))}`
-        : "";
+      const startSec = mode !== "raw" && opts.resumeTime > 1 ? Number(opts.resumeTime.toFixed(2)) : 0;
+      const ssParam = startSec ? `&ss=${startSec}` : "";
+      const position = (video) => video?.readyState && Number.isFinite(video.currentTime)
+        ? startSec + video.currentTime : opts.resumeTime || 0;
       const playUrl = mode === "raw"
         ? rawUrl
         : `/api/files/remux?path=${encodeURIComponent(item.path)}&mode=${mode}${ssParam}`;
@@ -585,14 +623,15 @@
         modeBtn.onclick = () => {
           const nxt = VIDEO_MODE_META[mode].next;
           const curVid = body.querySelector("video");
-          const curTime = curVid && Number.isFinite(curVid.currentTime) ? curVid.currentTime : 0;
+          const curTime = position(curVid);
           toast(`切换为：${VIDEO_MODE_META[nxt].label}`);
-          renderCurrentPreview(nxt, { preserveSub: true, resumeTime: mode === "raw" ? curTime : 0 });
+          renderCurrentPreview(nxt, { preserveSub: true, resumeTime: curTime });
         };
       }
       body.innerHTML = `<video src="${playUrl}" controls autoplay playsinline></video>`;
       const vid = body.querySelector("video");
       if (vid) {
+        vid.dataset.startSec = String(startSec);
         if (mode !== "raw" && modeBtn) {
           watchMediaQueue(modeBtn, () => vid.isConnected && !vid.error && vid.readyState < 1);
         }
@@ -616,7 +655,7 @@
             if (vid.videoWidth > 0) return;
             if (!vid.paused && vid.readyState >= 2 && vid.currentTime >= 0.35) {
               noVideoSwitched = true;
-              const t = Number.isFinite(vid.currentTime) ? vid.currentTime : 0;
+              const t = position(vid);
               toast("检测到浏览器不支持该视频编码（无画面），已自动切换「🔄 兼容转码」");
               renderCurrentPreview("transcode", { preserveSub: true, resumeTime: t });
             }
@@ -708,6 +747,7 @@
   }
 
   function closePreview() {
+    releasePreviewVideo();
     resetLbZoom(false);
     hidePreviewVideoOsd();
     previewSub.reqId++;

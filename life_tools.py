@@ -29,6 +29,8 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
+from backend.atomic_io import save_json_file
+
 # ============================================================
 # 1. 账单统计系统 (Bills)
 # ============================================================
@@ -102,15 +104,7 @@ def _load_bills(base_dir: str) -> dict:
 
 
 def _save_bills(base_dir: str, data: dict) -> None:
-    p = _bills_path(base_dir)
-    tmp = p + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, p)
-    try:
-        os.chmod(p, 0o600)
-    except OSError:
-        pass
+    save_json_file(_bills_path(base_dir), data)
 
 
 def _norm_date(s: str) -> str:
@@ -456,9 +450,254 @@ HOT_SOURCES = [
     {"id": "douyin", "name": "抖音热榜", "icon": "🎵"},
     {"id": "baidu", "name": "百度热搜", "icon": "🔍"},
     {"id": "toutiao", "name": "今日头条", "icon": "📰"},
+    {"id": "x", "name": "X 热点", "icon": "𝕏"},
     {"id": "github", "name": "GitHub 热门", "icon": "💻"},
     {"id": "hn", "name": "Hacker News", "icon": "🟠"},
 ]
+
+_X_TREND_REGIONS = {
+    "zh": ("中文圈", "", ""),
+    "world": ("全球", "", ""),
+    "us": ("美国", "united-states/", "united-states/"),
+    "jp": ("日本", "japan/", "japan/"),
+    "sg": ("新加坡", "singapore/", "singapore/"),
+    "kr": ("韩国", "korea/", "korea/"),
+    "uk": ("英国", "united-kingdom/", "united-kingdom/"),
+}
+
+
+def _resolve_hot_proxy() -> str:
+    """Resolve local proxy URL (pica_config.json or local Mihomo 127.0.0.1:7890) for global trend sources."""
+    try:
+        cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pica_config.json")
+        if os.path.isfile(cfg_path):
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                px = str((json.load(f) or {}).get("proxy") or "").strip()
+            if px:
+                return px
+    except Exception:
+        pass
+    try:
+        with socket.create_connection(("127.0.0.1", 7890), timeout=0.4):
+            return "http://127.0.0.1:7890"
+    except Exception:
+        return ""
+
+
+def _parse_x_count(raw_str: str) -> str:
+    txt = (raw_str or "").strip()
+    if not txt or "view details" in txt.lower() or "under" in txt.lower():
+        return ""
+    m = re.search(r"([\d,.]+)\s*([kKmM])?", txt)
+    if not m:
+        return ""
+    try:
+        val = float(m.group(1).replace(",", ""))
+        unit = (m.group(2) or "").lower()
+        if unit == "m":
+            val *= 1_000_000
+        elif unit == "k":
+            val *= 1_000
+        return f"{_fmt_hot_num(int(val))} 推文"
+    except Exception:
+        return ""
+
+
+def _fmt_rel_time_cn(ts: int) -> str:
+    if not ts:
+        return "X 热议"
+    diff = max(0, int(time.time()) - int(ts))
+    if diff < 600:
+        return "刚刚"
+    if diff < 3600:
+        return f"{diff // 60}分钟前"
+    if diff < 86400:
+        return f"{diff // 3600}小时前"
+    return f"{diff // 86400}天前"
+
+
+def _fetch_x_chinese_trends(opener, hdrs: dict) -> list:
+    """Fetch fresh viral Chinese-language X (Twitter) posts + fallback HK/TW X topic trends."""
+    import html as _html
+    import xml.etree.ElementTree as ET
+    from email.utils import parsedate_to_datetime
+
+    items = []
+    seen = set()
+    # Primary: Google News RSS indexed fresh viral x.com posts in Simplified & Traditional Chinese (ranked by relevance/heat)
+    queries = [
+        ("site:x.com when:3d", "zh-CN", "HK", "HK:zh-Hans"),
+        ("site:x.com when:3d", "zh-TW", "TW", "TW:zh-Hant"),
+    ]
+    for q, hl, gl, ceid in queries:
+        try:
+            u = f"https://news.google.com/rss/search?q={urllib.parse.quote(q)}&hl={hl}&gl={gl}&ceid={ceid}"
+            raw = opener.open(urllib.request.Request(u, headers=hdrs), timeout=10).read().decode("utf-8", "ignore")
+            root = ET.fromstring(raw)
+            for el in root.findall(".//item"):
+                title = _html.unescape((el.findtext("title") or "")).strip()
+                title = re.sub(r"\s*[-/]\s*(?:X|Twitter)\s*$", "", title, flags=re.I).strip()
+                title_clean = re.sub(r"https?://t\.co/\S+", "", title).strip()
+                link = (el.findtext("link") or "").strip()
+                pub = (el.findtext("pubDate") or "").strip()
+                if len(title_clean) < 8:
+                    continue
+                if not re.search(r"[\u4e00-\u9fff]{3,}", title_clean):
+                    continue
+                # Skip bare profile pages like "某某 (@handle)"
+                if re.match(r"^[^\s]{1,30}\s*\(@[A-Za-z0-9_]+\)$", title_clean):
+                    continue
+                dedup_k = re.sub(r"\s+", "", title_clean)[:20].lower()
+                if dedup_k in seen:
+                    continue
+                seen.add(dedup_k)
+                ts = 0
+                try:
+                    ts = int(parsedate_to_datetime(pub).timestamp())
+                except Exception:
+                    pass
+                m_tag = re.search(r"#([^\s#]{2,18})", title_clean)
+                tag = f"#{m_tag.group(1)}" if m_tag else "𝕏 中文"
+                short_title = title_clean if len(title_clean) <= 92 else (title_clean[:90].rstrip() + "…")
+                desc = title_clean[90:190].strip() if len(title_clean) > 92 else ""
+                items.append({
+                    "rank": len(items) + 1,
+                    "title": short_title,
+                    "url": link or f"https://x.com/search?q={urllib.parse.quote(title_clean[:40])}",
+                    "hot": _fmt_rel_time_cn(ts),
+                    "tag": tag,
+                    "desc": desc,
+                })
+                if len(items) >= 30:
+                    break
+        except Exception:
+            continue
+        if len(items) >= 30:
+            break
+
+    # Fallback: Google Trends TW + HK real-time Chinese topics linking straight into X search
+    if not items:
+        ns = {"ht": "https://trends.google.com/trending/rss"}
+        for geo, lbl in (("TW", "𝕏 台湾热搜"), ("HK", "𝕏 香港热搜")):
+            try:
+                raw = opener.open(
+                    urllib.request.Request(f"https://trends.google.com/trending/rss?geo={geo}", headers=hdrs),
+                    timeout=8,
+                ).read().decode("utf-8", "ignore")
+                root = ET.fromstring(raw)
+                for el in root.findall(".//item"):
+                    t = (el.findtext("title") or "").strip()
+                    if not t or t.lower() in seen:
+                        continue
+                    seen.add(t.lower())
+                    tr = (el.findtext("ht:approx_traffic", default="", namespaces=ns) or "").strip()
+                    ni = el.find("ht:news_item", namespaces=ns)
+                    nt = (ni.findtext("ht:news_item_title", default="", namespaces=ns) if ni is not None else "").strip()
+                    items.append({
+                        "rank": len(items) + 1,
+                        "title": t,
+                        "url": f"https://x.com/search?q={urllib.parse.quote(t)}",
+                        "hot": tr or "热搜",
+                        "tag": lbl,
+                        "desc": nt[:80],
+                    })
+                    if len(items) >= 30:
+                        break
+            except Exception:
+                continue
+
+    return items
+
+
+def _fetch_x_trends(region: str = "zh") -> list:
+    import html as _html
+    reg = region if region in _X_TREND_REGIONS else "zh"
+    reg_label, gdt_slug, t24_slug = _X_TREND_REGIONS[reg]
+    proxy = _resolve_hot_proxy()
+    opener = (
+        urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+        if proxy
+        else urllib.request.build_opener()
+    )
+    hdrs = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9,zh-CN;q=0.8",
+    }
+
+    if reg == "zh":
+        items = _fetch_x_chinese_trends(opener, hdrs)
+        if not items:
+            raise RuntimeError("暂无法获取 X 中文热点（请确认内置 Mihomo 代理已启动）")
+        return items
+
+    items = []
+    seen = set()
+
+    # Primary: getdaytrends.com (lightweight HTML, accurate tweet volumes)
+    try:
+        url = f"https://getdaytrends.com/{gdt_slug}"
+        page = opener.open(urllib.request.Request(url, headers=hdrs), timeout=10).read().decode("utf-8", "ignore")
+        rows = re.findall(
+            r'<td class="main"[^>]*>.*?<a[^>]*>(.*?)</a>.*?<span[^>]*>(.*?)</span>',
+            page,
+            re.S,
+        )
+        for raw_title, raw_vol in rows:
+            title = _html.unescape(re.sub(r"<[^>]+>", "", raw_title)).strip()
+            if not title or title.lower() in seen:
+                continue
+            seen.add(title.lower())
+            vol_txt = _parse_x_count(_html.unescape(re.sub(r"<[^>]+>", "", raw_vol)))
+            items.append({
+                "rank": len(items) + 1,
+                "title": title,
+                "url": f"https://x.com/search?q={urllib.parse.quote(title)}",
+                "hot": vol_txt or "X 热议",
+                "tag": f"𝕏 {reg_label}",
+                "desc": "",
+            })
+            if len(items) >= 30:
+                break
+    except Exception:
+        items = []
+        seen.clear()
+
+    # Fallback: trends24.in (first hourly trend card)
+    if not items:
+        url = f"https://trends24.in/{t24_slug}"
+        page = opener.open(urllib.request.Request(url, headers=hdrs), timeout=10).read().decode("utf-8", "ignore")
+        m_ol = re.search(r'<ol[^>]*class=[^>]*trend[^>]*>(.*?)</ol>', page, re.S)
+        if m_ol:
+            for li in re.findall(r"<li[^>]*>(.*?)</li>", m_ol.group(1), re.S):
+                m_a = re.search(r"<a[^>]*>(.*?)</a>", li, re.S)
+                if not m_a:
+                    continue
+                title = _html.unescape(re.sub(r"<[^>]+>", "", m_a.group(1))).strip()
+                if not title or title.lower() in seen:
+                    continue
+                seen.add(title.lower())
+                m_cnt = re.search(r'data-count=["\']?(\d+)["\']?', li)
+                m_txt = re.search(r'class=["\']?tweet-count["\']?[^>]*>(.*?)<', li, re.S)
+                hot_str = ""
+                if m_cnt and m_cnt.group(1):
+                    hot_str = f"{_fmt_hot_num(int(m_cnt.group(1)))} 推文"
+                elif m_txt:
+                    hot_str = _parse_x_count(m_txt.group(1))
+                items.append({
+                    "rank": len(items) + 1,
+                    "title": title,
+                    "url": f"https://x.com/search?q={urllib.parse.quote(title)}",
+                    "hot": hot_str or "X 热议",
+                    "tag": f"𝕏 {reg_label}",
+                    "desc": "",
+                })
+                if len(items) >= 30:
+                    break
+
+    if not items:
+        raise RuntimeError("暂无法获取 X 热点（请确认内置 Mihomo 代理已启动）")
+    return items
 
 _hot_cache = {}
 _hot_lock = threading.Lock()
@@ -489,8 +728,10 @@ def _fmt_hot_num(n) -> str:
     return str(v)
 
 
-def _fetch_hot_source(src: str) -> list:
+def _fetch_hot_source(src: str, region: str = "world") -> list:
     items = []
+    if src == "x":
+        return _fetch_x_trends(region=region)
     if src == "game":
         # 聚合：游研社 + 机核 GCORES
         try:
@@ -724,24 +965,30 @@ def _fetch_hot_source(src: str) -> list:
     return items
 
 
-def get_hot_trends(source: str = "bilibili", force: bool = False) -> dict:
+def get_hot_trends(source: str = "bilibili", force: bool = False, region: str = "world") -> dict:
     src = (source or "bilibili").strip().lower()
+    reg = (region or "world").strip().lower()
+    if reg not in _X_TREND_REGIONS:
+        reg = "world"
+    cache_key = f"{src}:{reg}" if src == "x" else src
     now = time.time()
     with _hot_lock:
-        cached = _hot_cache.get(src)
+        cached = _hot_cache.get(cache_key)
         if cached and not force and (now - cached["ts"] < HOT_TTL):
             return {
                 "source": src,
+                "region": reg if src == "x" else "",
                 "sources": HOT_SOURCES,
                 "updated": int(cached["ts"]),
                 "cached": True,
                 "items": cached["items"],
             }
-    items = _fetch_hot_source(src)
+    items = _fetch_hot_source(src, region=reg)
     with _hot_lock:
-        _hot_cache[src] = {"ts": now, "items": items}
+        _hot_cache[cache_key] = {"ts": now, "items": items}
     return {
         "source": src,
+        "region": reg if src == "x" else "",
         "sources": HOT_SOURCES,
         "updated": int(now),
         "cached": False,
@@ -1033,14 +1280,7 @@ def _read_vault_entries(base_dir: str, master: str) -> tuple[bytes, bytes, list]
 def _write_vault_entries(base_dir: str, salt: bytes, key: bytes, entries: list) -> None:
     blob = _aes_encrypt(key, json.dumps(entries, ensure_ascii=False).encode("utf-8"))
     p = _vault_path(base_dir)
-    tmp = p + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"v": 1, "salt": base64.b64encode(salt).decode("ascii"), "blob": blob}, f, indent=2)
-    os.replace(tmp, p)
-    try:
-        os.chmod(p, 0o600)
-    except OSError:
-        pass
+    save_json_file(p, {"v": 1, "salt": base64.b64encode(salt).decode("ascii"), "blob": blob})
 
 
 def _attach_totp(entries: list) -> list:
@@ -1722,6 +1962,156 @@ def save_memo(base_dir: str, payload: dict) -> dict:
         "share_writable": bool(saved.get("share_writable", False)),
     })
     return res
+
+
+def append_book_memo_excerpt(base_dir: str, payload: dict) -> dict:
+    """Append a selected book excerpt to '<book_title>-读书摘要' under folder '读书' (auto-creating if absent)."""
+    from urllib.parse import urlencode
+
+    quote = str(payload.get("quote") or "").strip()
+    if not quote:
+        raise ValueError("缺少选中的摘录内容")
+    book_id = str(payload.get("id") or payload.get("book_id") or "").strip()
+    book_title = str(payload.get("book_title") or payload.get("title") or "").strip() or "未命名书籍"
+    author = str(payload.get("author") or "").strip()
+    chapter_title = str(payload.get("chapter_title") or "").strip()
+    page_label = str(payload.get("page_label") or "").strip()
+    note = str(payload.get("note") or "").strip()
+    folder = str(payload.get("folder") or "读书").strip() or "读书"
+
+    fmt = str(payload.get("format") or "").strip().lower()
+    chapter = payload.get("chapter")
+    page = payload.get("page")
+    scroll_pct = payload.get("scroll_pct")
+
+    params = {}
+    if book_id:
+        params["id"] = book_id
+    if fmt == "pdf":
+        if page is not None:
+            try:
+                params["page"] = str(max(1, int(page)))
+            except (TypeError, ValueError):
+                pass
+    else:
+        if chapter is not None:
+            try:
+                params["ch"] = str(max(0, int(chapter)))
+            except (TypeError, ValueError):
+                pass
+        if scroll_pct is not None:
+            try:
+                params["sp"] = f"{max(0.0, min(100.0, float(scroll_pct))):.2f}"
+            except (TypeError, ValueError):
+                pass
+        snippet = re.sub(r"\s+", " ", quote).strip()[:24]
+        if snippet:
+            params["q"] = snippet
+
+    loc_parts = []
+    if chapter_title:
+        loc_parts.append(chapter_title)
+    elif fmt != "pdf" and chapter is not None:
+        try:
+            loc_parts.append(f"第 {int(chapter) + 1} 章")
+        except (TypeError, ValueError):
+            pass
+    if page_label:
+        loc_parts.append(page_label)
+    elif fmt == "pdf" and page is not None:
+        try:
+            loc_parts.append(f"第 {int(page)} 页")
+        except (TypeError, ValueError):
+            pass
+    loc_label = " · ".join(loc_parts) or "原文位置"
+    link_url = f"#novanas-book?{urlencode(params)}" if params else ""
+
+    now = int(time.time())
+    ts_str = time.strftime("%Y-%m-%d %H:%M", time.localtime(now))
+    quoted_lines = "\n".join(f"> {ln}" for ln in quote.splitlines() if ln.strip()) or f"> {quote}"
+    heading = f"### [{loc_label} ↗]({link_url}) · {ts_str}" if link_url else f"### {loc_label} · {ts_str}"
+    entry_lines = [heading, quoted_lines]
+    if note:
+        entry_lines.append("")
+        entry_lines.append(f"**批注**：{note}")
+    entry_block = "\n".join(entry_lines)
+
+    canonical_title = f"{book_title}-读书摘要"[:120]
+    alt_title = f"【{book_title}-读书摘要】"[:120]
+
+    with _MEMOS_LOCK:
+        data = _load_memos_raw(base_dir)
+        memos = data.get("memos") or []
+        folders = data.get("folders") or list(_DEFAULT_MEMO_FOLDERS)
+        if folder not in folders:
+            folders.append(folder)
+            data["folders"] = folders
+
+        target = None
+        for m in memos:
+            if not isinstance(m, dict) or m.get("trashed"):
+                continue
+            mt = str(m.get("title") or "").strip()
+            if mt in (canonical_title, alt_title):
+                target = m
+                break
+
+        created = False
+        if target is not None:
+            existing = str(target.get("content") or "").rstrip()
+            target["content"] = f"{existing}\n\n{entry_block}\n" if existing else f"{entry_block}\n"
+            tags = list(target.get("tags") or [])
+            if "读书摘要" not in tags:
+                tags.append("读书摘要")
+            target["tags"] = tags[:12]
+            target["updated_at"] = now
+            target["rev"] = int(target.get("rev") or 0) + 1
+            saved = dict(target)
+        else:
+            created = True
+            header_lines = [f"# {book_title} · 读书摘要"]
+            if author:
+                header_lines.append(f"> 作者：{author}")
+            header_lines.extend(["", "---", "", entry_block, ""])
+            new_id = f"m_{now}_{secrets.token_hex(3)}"
+            saved = {
+                "id": new_id,
+                "kind": "doc",
+                "title": canonical_title,
+                "content": "\n".join(header_lines),
+                "folder": folder,
+                "tags": ["读书摘要"],
+                "color": "default",
+                "pinned": False,
+                "trashed": False,
+                "created_at": now,
+                "updated_at": now,
+                "rev": 1,
+            }
+            memos.insert(0, saved)
+            data["memos"] = memos
+
+        _save_memos_raw(base_dir, data)
+
+    publish_memo_event(saved["id"], {
+        "type": "update",
+        "client_id": "book-reader",
+        "rev": int(saved.get("rev") or 1),
+        "title": saved.get("title") or "",
+        "content": saved.get("content") or "",
+        "kind": saved.get("kind") or "doc",
+        "canvas": None,
+        "updated_at": saved.get("updated_at") or now,
+        "share_writable": bool(saved.get("share_writable", False)),
+    })
+    return {
+        "ok": True,
+        "created": created,
+        "memo": saved,
+        "memo_id": saved["id"],
+        "memo_title": saved["title"],
+        "folder": saved["folder"],
+    }
 
 
 def memo_action(base_dir: str, payload: dict) -> dict:

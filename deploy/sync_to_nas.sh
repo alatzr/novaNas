@@ -100,6 +100,7 @@ fi
 # 4. Sync code directories & files (strictly excluding runtime secrets, user data, caches, and .git)
 SYNC_ITEMS=(
   "server.py"
+  "safe_deploy.sh"
   "backend"
   "static"
   "deploy"

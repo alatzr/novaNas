@@ -117,6 +117,24 @@ CRITICAL_ROUTES = [
     "/api/ai/cron",
     # Rootctl
     "/api/rootctl/status",
+    # E-Book Studio (私人书房 + 内置 Z-Library)
+    "/api/books/list",
+    "/api/books/detail",
+    "/api/books/chapter",
+    "/api/books/chapters",
+    "/api/books/search",
+    "/api/books/upload",
+    "/api/books/progress",
+    "/api/books/prefs",
+    "/api/books/zlib/status",
+    "/api/books/zlib/login",
+    "/api/books/zlib/search",
+    "/api/books/zlib/popular",
+    "/api/books/zlib/cover",
+    "/api/books/zlib/download",
+    "/api/books/zlib/jobs",
+    "/api/books/tts/voices",
+    "/api/books/tts/speak",
     # Music & NetEase Cloud Music
     "/api/music/list",
     "/api/music/lrc",
@@ -626,6 +644,205 @@ class TestRouteInventoryCompleteness(unittest.TestCase):
         )
 
 
+class TestPersistenceAndSampling(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if str(NOVANAS_DIR) not in sys.path:
+            sys.path.insert(0, str(NOVANAS_DIR))
+
+    def test_json_parallel_and_failed_save(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from backend.atomic_io import save_json_file
+        with tempfile.TemporaryDirectory() as d:
+            target = Path(d) / 'state.json'
+            records = [{'i': i, 'text': str(i) * 4096} for i in range(32)]
+            with ThreadPoolExecutor(8) as pool:
+                list(pool.map(lambda row: save_json_file(target, row), records))
+            with self.assertRaises(TypeError):
+                save_json_file(target, {'broken': object()})
+            self.assertIn(json.loads(target.read_bytes()), records)
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(list(Path(d).iterdir()), [target])
+
+    def test_timeline_paging_search_and_invalidation(self):
+        from unittest.mock import patch
+        from backend.services import media_service as media
+        from backend.core.db import invalidate_file_cache
+        with tempfile.TemporaryDirectory() as d, patch.object(media, '_scan_timeline', wraps=media._scan_timeline) as scan:
+            album = Path(d) / 'album'
+            album.mkdir()
+            for i in range(315):
+                path = album / f'photo{i:03}.png'
+                path.touch()
+                os.utime(path, (1700000000, 1700000000))
+            first = media.get_photo_timeline(d, limit=120)
+            last = media.get_photo_timeline(d, limit=120, offset=240)
+            self.assertTrue(first['has_more'])
+            self.assertFalse(last['has_more'])
+            self.assertEqual(last['groups'][0]['count'], 75)
+            hit = media.get_photo_timeline(d, query='PHOTO314')
+            self.assertEqual(hit['groups'][0]['items'][0]['path'], '/album/photo314.png')
+            self.assertEqual(scan.call_count, 1)
+            (album / 'photo314.png').unlink()
+            invalidate_file_cache()
+            self.assertEqual(media.get_photo_timeline(d, query='photo314')['total'], 0)
+            self.assertEqual(scan.call_count, 2)
+
+    def test_subtitles_after_long_seek(self):
+        from backend.services.media_service import subtitle_to_vtt
+        raw = b'WEBVTT\n\n1\n00:00:01.000 --> 00:00:05.000\nold\n\n2\n00:59:59.000 --> 01:00:03.000\nactive\n'
+        result = subtitle_to_vtt(raw, '.vtt', -3600)
+        self.assertNotIn('old', result)
+        self.assertIn('00:00:00.000 --> 00:00:03.000\nactive', result)
+
+    def test_shared_telemetry(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from backend.core.event_bus import EventBus
+        calls = []
+        def sample():
+            calls.append(1)
+            time.sleep(0.03)
+            return {'value': len(calls)}
+        bus = EventBus(stats_provider=sample)
+        with ThreadPoolExecutor(8) as pool:
+            results = list(pool.map(lambda _: bus.get_system_snapshot(), range(16)))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(results, [{'value': 1}] * 16)
+
+    def test_restore_validates_before_writing_and_handles_retention(self):
+        from unittest.mock import patch
+        from backend.services import backup_service as bk
+        with tempfile.TemporaryDirectory() as d, patch.object(bk, 'get_data_dir', return_value=d), \
+                patch.object(bk, 'get_nas_root', return_value=d), patch('backend.core.db.sync_search_index'):
+            memo, notes = Path(d) / 'memos_data.json', Path(d) / 'notes.json'
+            memo.write_text('{"old": true}')
+            notes.write_text('[')
+            broken = bk.run_backup()['filename']
+            notes.write_text('[]')
+            memo.write_text('{}')
+            with self.assertRaises(ValueError):
+                bk.restore_backup(broken)
+            self.assertEqual(memo.read_text(), '{}')
+            self.assertEqual(len(list((Path(d) / 'Backups').iterdir())), 1)
+            first = bk.run_backup()['filename']
+            memo.write_text('{"latest": true}')
+            for _ in range(bk.DEFAULT_KEEP_COUNT - 1):
+                bk.run_backup()
+            result = bk.restore_backup(first)
+            self.assertEqual(memo.read_text(), '{}')
+            self.assertTrue((Path(d) / 'Backups' / result['safety_backup']).is_file())
+
+
+class TestGames(unittest.TestCase):
+    def test_clean_cache_preserves_verified_offline_runtime(self):
+        import fun_features as fun
+        from unittest.mock import patch
+        digest = hashlib.sha256(b'known').hexdigest()
+        with tempfile.TemporaryDirectory() as root, patch.dict(fun.GAME_ASSETS, {'loader.js': digest}), patch.object(fun, 'EJS_UPSTREAMS', []):
+            cache = Path(root, 'Games/.ejs_cache')
+            cache.mkdir(parents=True)
+            loader = cache / 'loader.js'
+            loader.write_bytes(b'known')
+            (cache / 'extra.data').write_bytes(b'extra')
+            self.assertEqual(fun.clear_ejs_cache(root), {'files': 1, 'builtin': 1, 'size': 5})
+            self.assertTrue(fun.fetch_ejs_asset(root, 'loader.js')[2])
+            loader.write_bytes(b'corrupt')
+            with self.assertRaises(RuntimeError):
+                fun.fetch_ejs_asset(root, 'loader.js')
+
+    def test_delete_preserves_sidecars_and_rejects_overwrite(self):
+        import fun_features as fun
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root, 'Games/GBA/Category/Demo')
+            folder.mkdir(parents=True)
+            for name in ('demo.gba', 'demo.sav', 'notes.txt', 'demo.png'):
+                (folder / name).write_bytes(b'original')
+            game, = fun.scan_games(root)
+            with self.assertRaises(FileExistsError):
+                fun.install_rom(str(folder/'notes.txt'), str(folder/'demo.gba'))
+            fun.delete_game(root, game['id'])
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), ['demo.png','demo.sav','notes.txt'])
+
+    def test_slot_history_conflict_and_cache(self):
+        import fun_features as fun
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root, 'Games')
+            folder.mkdir()
+            (folder / 'test.gba').write_bytes(b'rom')
+            game, = fun.scan_games(root)
+            gid = game['id']
+            slot = Path(fun.get_game_save_path(root, gid))
+            legacy = slot.with_name(gid+'.state')
+            legacy.write_bytes(b'old')
+            tmp = folder / 'incoming'
+            tmp.write_bytes(b'new')
+            v = fun.publish_save(root,gid,'1',tmp,fun.save_version(legacy))
+            self.assertTrue(fun.scan_games(root)[0]['has_save'])
+            with self.assertRaises(fun.SaveConflict):
+                fun.publish_save(root,gid,'1',tmp,'0')
+            fun.publish_save(root,gid,'1',tmp,v,fun.save_history(slot)[0])
+            self.assertEqual(slot.read_bytes(),b'old')
+            with self.assertRaises(ValueError):
+                fun.delete_game_save(root,gid,'unknown')
+            fun.delete_game_save(root,gid,'1')
+            self.assertFalse(fun.scan_games(root)[0]['has_save'])
+            self.assertFalse(fun.save_history(slot))
+
+    def test_platform_detection_and_engine_separation(self):
+        import fun_features as fun
+        with tempfile.TemporaryDirectory() as root:
+            games = Path(root,'Games')
+            examples = {'PSP/a.iso':'psp','Saturn/b.chd':'segaSaturn','PS1/c.chd':'psx',
+                        'MAME/d.zip':'mame','Arcade/e.zip':'arcade','WSC/f.wsc':'ws',
+                        'NDS/g.nds':'nds','GBA/h.gba':'gba','SegaCD/i.bin':'segaCD'}
+            for name in examples:
+                rom = games / name
+                rom.parent.mkdir(parents=True, exist_ok=True)
+                rom.write_bytes(b'sample')
+            catalog = fun.scan_games(root)
+            self.assertEqual({g['path'][7:]:g['core'] for g in catalog}, examples)
+            for game in catalog:
+                if game['core'] not in ('nds','gba','mame'):
+                    continue
+                gid = game['id']
+                tmp = games/'incoming'
+                tmp.write_bytes(b'first')
+                fun.publish_save(root, game['save_id'], 'auto', tmp, '0')
+                engine = fun.GAME_ENGINES[game['core']][-1]
+                fun.update_game_meta(root, dict(id=gid,engine=engine))
+                second = fun.find_game_by_id(root,gid)
+                self.assertFalse(second['has_save'])
+                self.assertEqual(second['core'],game['core'])
+                tmp.write_bytes(b'second')
+                fun.publish_save(root, second['save_id'], 'auto', tmp, '0')
+                self.assertTrue(fun.find_game_by_id(root,gid)['has_save'])
+                with self.assertRaises(ValueError):
+                    fun.update_game_meta(root,dict(id=gid,engine='invalid'))
+                fun.update_game_meta(root,dict(id=gid,engine=''))
+                first = fun.find_game_by_id(root,gid)
+                self.assertEqual(first['save_id'],game['save_id'])
+                self.assertEqual(Path(fun.get_game_save_path(root,first['save_id'],'auto')).read_bytes(),b'first')
+                fun.delete_game(root,gid,delete_saves=True)
+                self.assertFalse(Path(fun.get_game_save_path(root,second['save_id'],'auto')).exists())
+
+    def test_game_backup(self):
+        from unittest.mock import patch
+        from backend.services import backup_service as bk
+        with tempfile.TemporaryDirectory() as root, patch.object(bk, 'get_data_dir', return_value=root),                 patch.object(bk, 'get_nas_root', return_value=root), patch('backend.core.db.sync_search_index'):
+            slot = Path(root,'Games/.saves/demo__auto.state')
+            slot.parent.mkdir(parents=True)
+            slot.write_bytes(b'test')
+            Path(root,'Games/demo.gba').write_bytes(b'rom')
+            Path(root,'Games/.games_meta.json').write_text('{}')
+            archive = bk.run_backup()['filename']
+            with tarfile.open(Path(root,'Backups',archive)) as tf:
+                self.assertNotIn('Games/demo.gba',tf.getnames())
+                self.assertIn('Games/.games_meta.json',tf.getnames())
+            slot.write_bytes(b'new')
+            bk.restore_backup(archive)
+            self.assertEqual(slot.read_bytes(),b'test')
+
+
 class TestLiveIsolatedServerIntegration(unittest.TestCase):
     """Boot the upgraded server in an isolated temp sandbox and verify live HTTP behavior."""
 
@@ -1096,6 +1313,22 @@ class TestLiveIsolatedServerIntegration(unittest.TestCase):
         self.assertTrue(assembled_path.is_file(), f"Assembled file missing on disk: {assembled_path}")
         self.assertEqual(assembled_path.read_bytes(), expected_bytes, "Assembled file bytes mismatch!")
 
+    def test_search_after_nested_rename(self):
+        def hits():
+            status, _, raw = _http_request(self.auth_opener, f'{self.base_url}/api/search?scope=files&q=rename_probe')
+            self.assertEqual(status, 200)
+            return [r['path'] for r in json.loads(raw)['results']]
+        old = '/Photos/rename_probe_a.txt'
+        (self.nas_root / old[1:]).write_text('probe')
+        status, _, _ = _http_request(self.auth_opener, f'{self.base_url}/api/files/text', method='POST',
+                                     json_body={'path': old, 'content': 'sample'})
+        self.assertEqual(status, 200)
+        self.assertEqual(hits(), [old])
+        status, _, _ = _http_request(self.auth_opener, f'{self.base_url}/api/files/rename', method='POST',
+                                     json_body={'path': old, 'new_name': 'rename_probe_b.txt'})
+        self.assertEqual(status, 200)
+        self.assertEqual(hits(), ['/Photos/rename_probe_b.txt'])
+
     def test_sqlite_wal_and_global_search(self):
         # 1. Verify SQLite WAL mode via /api/db/status
         st_db, _, raw_db = _http_request(self.auth_opener, f"{self.base_url}/api/db/status")
@@ -1392,6 +1625,49 @@ class TestLiveIsolatedServerIntegration(unittest.TestCase):
                         f"Inline script #{idx} in /m/{token} failed node --check:\n{proc.stderr}",
                     )
 
+    def test_game_upload_and_versioned_save_roundtrip(self):
+        def request(path, body=None, expected=200):
+            kwargs = {'raw_body':body} if isinstance(body, bytes) else {'json_body':body}
+            code, _, data = _http_request(self.auth_opener, self.base_url + '/api/' + path,
+                                          method='GET' if body is None else 'POST', **kwargs)
+            self.assertEqual(code, expected, data[:150])
+            return json.loads(data) if data.startswith(b'{') else data
+        init = dict(filename='sample.gba',size=6,chunk_size=3,game_folder='auto')
+        uid = request('files/upload/init', init)['upload_id']
+        request(f'files/upload/chunk?upload_id={uid}&index=0', b'abc')
+        self.assertEqual(request('files/upload/status?upload_id='+uid)['uploaded_chunks'], [0])
+        request(f'files/upload/chunk?upload_id={uid}&index=1', b'def')
+        request('files/upload/complete',dict(upload_id=uid,total_chunks=2))
+        request('games/upload?name=sample.gba', b'other', 409)
+        request('files/upload/init',init,409)
+        game = next(g for g in request('games/list')['games'] if g['filename']=='sample.gba')
+        gid = game['id']
+        endpoint = 'games/save?id='+gid+'&slot=auto'
+        v1 = request(endpoint+'&version=0', b'one')['version']
+        v2 = request(endpoint+'&version='+v1, b'two')['version']
+        request(endpoint+'&version='+v1, b'stale',409)
+        slot = request('games/saves?id='+gid)['saves'][0]
+        request('games/restore',dict(id=gid,slot='auto',version=v2,revision=slot['history'][0]))
+        self.assertEqual(request(endpoint), b'one')
+        request('games/delete',dict(id=gid))
+        self.assertEqual(request(endpoint), b'one')
+
+    def test_game_named_resources(self):
+        def call(path, data=None, status=200):
+            code, _, raw = _http_request(self.auth_opener, self.base_url + '/api/games/' + path,
+                                          method='GET' if data is None else 'POST', raw_body=data)
+            self.assertEqual(code,status)
+            return raw
+        call('upload?folder=.bios&name=unknown.bin',b'system',400)
+        call('upload?folder=.bios&name=scph5501.bin',b'system')
+        call('upload?folder=PSP&name=demo.iso',b'disc')
+        data = json.loads(call('list'))
+        self.assertIn('scph5501.bin', data['bios']['psx'])
+        self.assertEqual(call('bios/scph5501.bin'),b'system')
+        game = next(g for g in data['games'] if g['filename']=='demo.iso')
+        self.assertEqual(game['core'],'psp')
+        self.assertEqual(call('rom/demo.iso?id='+game['id']),b'disc')
+
     def test_ops_automated_backups_and_self_heal(self):
         # Ensure SQLite DB exists in isolated sandbox before backup
         st_db, _, _ = _http_request(self.auth_opener, f"{self.base_url}/api/db/status")
@@ -1508,6 +1784,470 @@ class TestLiveIsolatedServerIntegration(unittest.TestCase):
         self.assertTrue(stat_res.get("ok"), f"thumbs/status not ok: {stat_res}")
         for key in ("running", "queued", "processed", "skipped", "errors"):
             self.assertIn(key, stat_res, f"thumbs/status missing key '{key}': {stat_res}")
+
+    def test_backup_restore_and_polish_guards(self):
+        # 1. Verify PWA SW has stamped build hash (no raw placeholder) & #diag-backups-wrap exists
+        sw_path = os.path.join(NOVANAS_DIR, "static", "sw.js")
+        with open(sw_path, encoding="utf-8") as f:
+            sw_txt = f.read()
+        self.assertNotIn("__BUILD_HASH__", sw_txt)
+        with open(os.path.join(NOVANAS_DIR, "static", "index.html"), encoding="utf-8") as f:
+            html_txt = f.read()
+        self.assertIn('id="diag-backups-wrap"', html_txt)
+
+        # 2. Save memo v1 -> run backup -> mutate memo to v2 -> restore v1 -> verify rollback + pre-restore safety backup
+        st_m1, _, raw_m1 = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/memos/save",
+            method="POST",
+            json_body={"title": "BackupRestoreTest", "content": "STATE_V1_ORIGINAL", "folder": "默认"},
+        )
+        self.assertEqual(st_m1, 200)
+        memo_id = json.loads(raw_m1.decode("utf-8"))["memo"]["id"]
+
+        st_bk, _, raw_bk = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/ops/backups/run",
+            method="POST",
+            json_body={"reason": "restore-test"},
+        )
+        self.assertEqual(st_bk, 200)
+        bk_file = json.loads(raw_bk.decode("utf-8"))["filename"]
+
+        st_m2, _, _ = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/memos/save",
+            method="POST",
+            json_body={"id": memo_id, "title": "BackupRestoreTest", "content": "STATE_V2_MUTATED", "folder": "默认"},
+        )
+        self.assertEqual(st_m2, 200)
+
+        # Path traversal must be rejected with 400
+        st_bad, _, _ = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/ops/backups/restore",
+            method="POST",
+            json_body={"filename": "../../config.json"},
+        )
+        self.assertEqual(st_bad, 400)
+
+        # Valid restore rolls back memo to V1 and produces a safety backup
+        st_rs, _, raw_rs = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/ops/backups/restore",
+            method="POST",
+            json_body={"filename": bk_file},
+        )
+        self.assertEqual(st_rs, 200, f"Backup restore failed: HTTP {st_rs} {raw_rs!r}")
+        rs_data = json.loads(raw_rs.decode("utf-8"))
+        self.assertTrue(rs_data.get("ok"))
+        self.assertTrue(rs_data.get("safety_backup"))
+        self.assertGreaterEqual(rs_data.get("restored_count", 0), 1)
+
+        st_list, _, raw_list = _http_request(self.auth_opener, f"{self.base_url}/api/memos")
+        self.assertEqual(st_list, 200)
+        memos = json.loads(raw_list.decode("utf-8")).get("memos", [])
+        target = next((m for m in memos if m.get("id") == memo_id), None)
+        self.assertIsNotNone(target)
+        self.assertEqual(target.get("content"), "STATE_V1_ORIGINAL")
+
+    def test_ebook_reader_all_formats_end_to_end(self):
+        import io
+        import zipfile
+        from urllib.parse import quote
+
+        # 0. Unauthenticated guard + frontend assets present
+        st_unauth, _, _ = _http_request(self.anon_opener, f"{self.base_url}/api/books/list")
+        self.assertEqual(st_unauth, 401)
+        st_chunk, _, raw_chunk = _http_request(self.anon_opener, f"{self.base_url}/static/chunks/books.js")
+        self.assertEqual(st_chunk, 200)
+        self.assertIn(b"openBookByPath", raw_chunk)
+        st_pdfjs, _, _ = _http_request(self.anon_opener, f"{self.base_url}/static/vendor/pdf.min.js")
+        self.assertEqual(st_pdfjs, 200)
+        st_pdfw, _, _ = _http_request(self.anon_opener, f"{self.base_url}/static/vendor/pdf.worker.min.js")
+        self.assertEqual(st_pdfw, 200)
+
+        # Helper: 1x1 PNG
+        tiny_png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
+        )
+
+        # 1. Build a real synthetic EPUB (2 chapters + cover + inline image + script tag to verify sanitization)
+        epub_buf = io.BytesIO()
+        with zipfile.ZipFile(epub_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+            zf.writestr(
+                "META-INF/container.xml",
+                '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                '<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+            )
+            zf.writestr(
+                "OEBPS/content.opf",
+                '<?xml version="1.0" encoding="utf-8"?>'
+                '<package xmlns="http://www.idpf.org/2007/opf" version="2.0">'
+                '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                '<dc:title>三体测试版</dc:title><dc:creator>刘慈欣</dc:creator>'
+                '<meta name="cover" content="cover-img"/></metadata>'
+                '<manifest>'
+                '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>'
+                '<item id="cover-img" href="images/cover.png" media-type="image/png"/>'
+                '<item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>'
+                '<item id="ch2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/>'
+                '</manifest>'
+                '<spine toc="ncx"><itemref idref="ch1"/><itemref idref="ch2"/></spine></package>',
+            )
+            zf.writestr(
+                "OEBPS/toc.ncx",
+                '<?xml version="1.0" encoding="utf-8"?>'
+                '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><navMap>'
+                '<navPoint id="n1" playOrder="1"><navLabel><text>第一章 科学边界</text></navLabel><content src="text/ch1.xhtml"/></navPoint>'
+                '<navPoint id="n2" playOrder="2"><navLabel><text>第二章 射手与农场主</text></navLabel><content src="text/ch2.xhtml"/></navPoint>'
+                '</navMap></ncx>',
+            )
+            zf.writestr("OEBPS/images/cover.png", tiny_png)
+            zf.writestr(
+                "OEBPS/text/ch1.xhtml",
+                '<html><body><h1>第一章 科学边界</h1><script>alert(1)</script>'
+                '<p>不要回答！不要回答！星际电波穿越黑暗森林。<a href="ch2.xhtml#sec2">跳转到第二章</a></p>'
+                '<img src="../images/cover.png" alt="cover"/></body></html>',
+            )
+            zf.writestr(
+                "OEBPS/text/ch2.xhtml",
+                '<html><body><h1 id="sec2">第二章 射手与农场主</h1><p>物理学从来就没有存在过，宇宙为你闪烁。</p></body></html>',
+            )
+        epub_bytes = epub_buf.getvalue()
+
+        # 2. Build a real synthetic MOBI (PalmDB + PalmDOC + MOBI + EXTH author/title + uncompressed text record)
+        mobi_html = (
+            "<html><body><h1>第一章 银河漫游</h1>"
+            "<p>不要惊慌，带上毛巾踏上星际旅程。生命宇宙以及任何事情的终极答案是42。</p>"
+            "<h1>第二章 宇宙尽头的餐馆</h1><p>在星云边缘享用一杯泛银河系含漱爆破液。</p></body></html>"
+        ).encode("utf-8")
+        full_title = "银河系漫游测试".encode("utf-8")
+        author_b = "道格拉斯·亚当斯".encode("utf-8")
+        exth_rec = struct.pack(">II", 100, 8 + len(author_b)) + author_b
+        exth_pad = (4 - ((12 + len(exth_rec)) % 4)) % 4
+        exth_block = b"EXTH" + struct.pack(">II", 12 + len(exth_rec) + exth_pad, 1) + exth_rec + (b"\x00" * exth_pad)
+        mobi_hdr_len = 232
+        full_title_off = 16 + mobi_hdr_len + len(exth_block)
+        palmdoc_hdr = struct.pack(">HHIHHHH", 1, 0, len(mobi_html), 1, 4096, 0, 0)
+        mobi_hdr = bytearray(mobi_hdr_len)
+        mobi_hdr[0:4] = b"MOBI"
+        struct.pack_into(">I", mobi_hdr, 4, mobi_hdr_len)
+        struct.pack_into(">I", mobi_hdr, 8, 2)  # Mobipocket book
+        struct.pack_into(">I", mobi_hdr, 12, 65001)  # UTF-8
+        struct.pack_into(">I", mobi_hdr, 68, full_title_off)
+        struct.pack_into(">I", mobi_hdr, 72, len(full_title))
+        struct.pack_into(">I", mobi_hdr, 92, 0xFFFFFFFF)  # first_image_index none
+        struct.pack_into(">I", mobi_hdr, 112, 0x40)  # EXTH flag
+        rec0 = palmdoc_hdr + bytes(mobi_hdr) + exth_block + full_title + b"\x00\x00"
+        num_recs = 2
+        pdb_hdr = bytearray(78)
+        pdb_hdr[0:10] = b"TestMobiDB"
+        pdb_hdr[60:68] = b"BOOKMOBI"
+        struct.pack_into(">H", pdb_hdr, 76, num_recs)
+        off0 = 78 + num_recs * 8 + 2
+        off1 = off0 + len(rec0)
+        rec_tbl = struct.pack(">II", off0, 0) + struct.pack(">II", off1, 1) + b"\x00\x00"
+        mobi_bytes = bytes(pdb_hdr) + rec_tbl + rec0 + mobi_html
+
+        # 3. Build a multi-chapter TXT
+        txt_bytes = (
+            "序章 引子\n这是书房阅读器测试小说的开篇。\n\n"
+            "第一章 初入书房\n窗外微风拂过，案头一盏暖光台灯照亮纸页。\n\n"
+            "第二章 墨香雅韵\n沉浸阅读时可以随时划线做笔记并导出到备忘录。\n"
+        ).encode("utf-8")
+
+        # 4. Build a minimal valid PDF with 2 /Type /Page markers & Title
+        pdf_bytes = (
+            b"%PDF-1.4\n"
+            b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
+            b"2 0 obj << /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >> endobj\n"
+            b"3 0 obj << /Type /Page /Parent 2 0 R >> endobj\n"
+            b"4 0 obj << /Type /Page /Parent 2 0 R >> endobj\n"
+            b"5 0 obj << /Title (NovaNAS PDF Guide) /Author (Tester) >> endobj\n"
+            b"%%EOF\n"
+        )
+
+        # Upload all 4 formats
+        uploaded_ids = {}
+        for fname, payload in (
+            ("three_body_test.epub", epub_bytes),
+            ("hitchhiker_test.mobi", mobi_bytes),
+            ("shufang_novel_test.txt", txt_bytes),
+            ("novanas_guide_test.pdf", pdf_bytes),
+        ):
+            st_u, _, raw_u = _http_request(
+                self.auth_opener,
+                f"{self.base_url}/api/books/upload?name={quote(fname)}",
+                method="POST",
+                raw_body=payload,
+                headers={"Content-Type": "application/octet-stream"},
+            )
+            self.assertEqual(st_u, 200, f"Upload {fname} failed: HTTP {st_u} {raw_u!r}")
+            u_data = json.loads(raw_u.decode("utf-8"))
+            self.assertTrue(u_data.get("ok"), u_data)
+            self.assertTrue(u_data.get("id"), u_data)
+            uploaded_ids[fname] = u_data["id"]
+
+        # Verify library listing returns all 4 books
+        st_l, _, raw_l = _http_request(self.auth_opener, f"{self.base_url}/api/books/list?force=1")
+        self.assertEqual(st_l, 200)
+        l_data = json.loads(raw_l.decode("utf-8"))
+        by_id = {b["id"]: b for b in l_data.get("books", [])}
+        uploaded = {}
+        for fname, bid in uploaded_ids.items():
+            self.assertIn(bid, by_id, f"Missing {fname} ({bid}) in library: {list(by_id.keys())}")
+            uploaded[fname] = by_id[bid]
+
+        # --- EPUB verification ---
+        ep = uploaded["three_body_test.epub"]
+        self.assertEqual(ep["format"], "epub")
+        self.assertEqual(ep["title"], "三体测试版")
+        self.assertEqual(ep["author"], "刘慈欣")
+        self.assertTrue(ep["has_cover"])
+
+        st_cov, _, raw_cov = _http_request(self.auth_opener, f"{self.base_url}{ep['cover_url']}")
+        self.assertEqual(st_cov, 200)
+        self.assertTrue(raw_cov.startswith(b"\x89PNG"))
+
+        st_det, _, raw_det = _http_request(self.auth_opener, f"{self.base_url}/api/books/detail?id={ep['id']}")
+        self.assertEqual(st_det, 200)
+        det = json.loads(raw_det.decode("utf-8"))
+        self.assertEqual(det["book"]["chapter_count"], 2)
+        self.assertEqual(det["toc"][0]["title"], "第一章 科学边界")
+        self.assertEqual(len(det.get("initial_chapters") or []), 2)
+
+        # Verify batch chapters endpoint
+        st_bch, _, raw_bch = _http_request(self.auth_opener, f"{self.base_url}/api/books/chapters?id={ep['id']}&start=0&count=10")
+        self.assertEqual(st_bch, 200)
+        bch = json.loads(raw_bch.decode("utf-8"))
+        self.assertEqual(len(bch.get("chapters") or []), 2)
+
+        st_ch, _, raw_ch = _http_request(self.auth_opener, f"{self.base_url}/api/books/chapter?id={ep['id']}&index=0")
+        self.assertEqual(st_ch, 200)
+        ch0 = json.loads(raw_ch.decode("utf-8"))
+        self.assertIn("黑暗森林", ch0["html"])
+        self.assertNotIn("<script", ch0["html"].lower(), "XSS script tag must be stripped")
+        self.assertIn("/api/books/asset?", ch0["html"], "Inline EPUB image should be rewritten to /api/books/asset")
+        self.assertIn('data-bk-ch="1"', ch0["html"], "Internal EPUB TOC/chapter link must be rewritten to data-bk-ch")
+        self.assertIn('data-bk-anchor="sec2"', ch0["html"], "Internal EPUB anchor fragment must be preserved")
+        self.assertNotIn('href="ch2.xhtml', ch0["html"], "Raw relative EPUB href must never leak")
+
+        # Verify inline asset fetch
+        m_asset = re.search(r'src="(/api/books/asset\?[^"]+)"', ch0["html"])
+        self.assertIsNotNone(m_asset, ch0["html"])
+        st_as, _, raw_as = _http_request(self.auth_opener, f"{self.base_url}{m_asset.group(1).replace('&amp;', '&')}")
+        self.assertEqual(st_as, 200)
+        self.assertTrue(raw_as.startswith(b"\x89PNG"))
+
+        # Verify EPUB in-book search
+        st_sr, _, raw_sr = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/books/search?id={ep['id']}&q={quote('闪烁')}",
+        )
+        self.assertEqual(st_sr, 200)
+        sr = json.loads(raw_sr.decode("utf-8"))
+        self.assertGreaterEqual(sr["total"], 1)
+        self.assertEqual(sr["matches"][0]["chapter"], 1)
+
+        # --- MOBI verification ---
+        mb = uploaded["hitchhiker_test.mobi"]
+        self.assertEqual(mb["format"], "mobi")
+        self.assertEqual(mb["title"], "银河系漫游测试")
+        self.assertEqual(mb["author"], "道格拉斯·亚当斯")
+        st_mch, _, raw_mch = _http_request(self.auth_opener, f"{self.base_url}/api/books/chapter?id={mb['id']}&index=0")
+        self.assertEqual(st_mch, 200)
+        self.assertIn("终极答案是42", json.loads(raw_mch.decode("utf-8"))["html"])
+
+        # --- TXT verification ---
+        tx = uploaded["shufang_novel_test.txt"]
+        self.assertEqual(tx["format"], "txt")
+        st_tdet, _, raw_tdet = _http_request(self.auth_opener, f"{self.base_url}/api/books/detail?id={tx['id']}")
+        self.assertEqual(st_tdet, 200)
+        tdet = json.loads(raw_tdet.decode("utf-8"))
+        self.assertGreaterEqual(tdet["book"]["chapter_count"], 2)
+        st_tsr, _, raw_tsr = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/books/search?id={tx['id']}&q={quote('墨香雅韵')}",
+        )
+        self.assertEqual(st_tsr, 200)
+        self.assertGreaterEqual(json.loads(raw_tsr.decode("utf-8"))["total"], 1)
+
+        # --- PDF Range 206 streaming + resolve by path ---
+        pf = uploaded["novanas_guide_test.pdf"]
+        self.assertEqual(pf["format"], "pdf")
+        st_res, _, raw_res = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/books/resolve?path={quote(pf['path'])}",
+        )
+        self.assertEqual(st_res, 200)
+        self.assertEqual(json.loads(raw_res.decode("utf-8"))["book"]["id"], pf["id"])
+
+        st_rng, _, raw_rng = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/books/file?id={pf['id']}",
+            headers={"Range": "bytes=0-15"},
+        )
+        self.assertEqual(st_rng, 206, f"Expected HTTP 206 Range response for PDF, got {st_rng}")
+        self.assertEqual(raw_rng, pdf_bytes[:16])
+
+        # --- Progress, Favorite, Bookmark, Highlight, Reader Prefs & Delete ---
+        st_p, _, raw_p = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/books/progress",
+            method="POST",
+            json_body={"id": ep["id"], "chapter": 1, "chapter_title": "第二章 射手与农场主", "scroll_pct": 45.0, "percent": 72.5, "add_seconds": 30},
+        )
+        self.assertEqual(st_p, 200)
+        self.assertGreaterEqual(json.loads(raw_p.decode("utf-8"))["read_seconds"], 30)
+
+        st_fav, _, raw_fav = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/books/meta",
+            method="POST",
+            json_body={"id": ep["id"], "favorite": True},
+        )
+        self.assertEqual(st_fav, 200)
+        self.assertTrue(json.loads(raw_fav.decode("utf-8"))["favorite"])
+
+        st_bm, _, raw_bm = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/books/bookmark",
+            method="POST",
+            json_body={"id": ep["id"], "action": "add", "chapter": 1, "chapter_title": "第二章", "excerpt": "宇宙为你闪烁"},
+        )
+        self.assertEqual(st_bm, 200)
+        bm_id = json.loads(raw_bm.decode("utf-8"))["bookmarks"][0]["id"]
+
+        st_hl, _, raw_hl = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/books/highlight",
+            method="POST",
+            json_body={"id": ep["id"], "action": "add", "chapter": 0, "quote": "黑暗森林", "note": "核心法则", "color": "gold"},
+        )
+        self.assertEqual(st_hl, 200)
+        hl_id = json.loads(raw_hl.decode("utf-8"))["highlights"][0]["id"]
+
+        # Verify Book -> Memo excerpt auto-create & append + deep-link
+        st_me1, _, raw_me1 = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/books/memo-excerpt",
+            method="POST",
+            json_body={
+                "id": ep["id"],
+                "book_title": ep["title"],
+                "author": ep["author"],
+                "format": "epub",
+                "chapter": 0,
+                "chapter_title": "第一章 科学边界",
+                "page_label": "页 1/3",
+                "scroll_pct": 12.5,
+                "quote": "给岁月以文明，而不是给文明以岁月。",
+            },
+        )
+        self.assertEqual(st_me1, 200, f"memo-excerpt create failed: {st_me1} {raw_me1!r}")
+        me1 = json.loads(raw_me1.decode("utf-8"))
+        self.assertTrue(me1.get("ok") and me1.get("created"))
+        self.assertEqual(me1.get("folder"), "读书")
+        self.assertEqual(me1.get("memo_title"), "三体测试版-读书摘要")
+        self.assertIn("#novanas-book?", me1["memo"]["content"])
+
+        st_me2, _, raw_me2 = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/books/memo-excerpt",
+            method="POST",
+            json_body={
+                "id": ep["id"],
+                "book_title": ep["title"],
+                "format": "epub",
+                "chapter": 1,
+                "chapter_title": "第二章 射手与农场主",
+                "quote": "弱小和无知不是生存的障碍，傲慢才是。",
+            },
+        )
+        self.assertEqual(st_me2, 200)
+        me2 = json.loads(raw_me2.decode("utf-8"))
+        self.assertFalse(me2.get("created"), "Second excerpt for same book must append to existing memo")
+        self.assertIn("给岁月以文明", me2["memo"]["content"])
+        self.assertIn("傲慢才是", me2["memo"]["content"])
+
+        # Verify Bookshelf custom categories & batch assignment
+        st_cat, _, raw_cat = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/books/category",
+            method="POST",
+            json_body={"action": "create", "name": "科幻"},
+        )
+        self.assertEqual(st_cat, 200)
+        self.assertIn("科幻", json.loads(raw_cat.decode("utf-8")).get("categories", []))
+        st_asg, _, raw_asg = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/books/category/assign",
+            method="POST",
+            json_body={"ids": [ep["id"]], "category": "科幻"},
+        )
+        self.assertEqual(st_asg, 200)
+        self.assertEqual(json.loads(raw_asg.decode("utf-8")).get("category"), "科幻")
+
+        st_pr, _, raw_pr = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/books/prefs",
+            method="POST",
+            json_body={"theme": "parchment", "font_size": 21, "reading_mode": "paginated"},
+        )
+        self.assertEqual(st_pr, 200)
+        pr_res = json.loads(raw_pr.decode("utf-8"))["prefs"]
+        self.assertEqual(pr_res["theme"], "parchment")
+        self.assertEqual(pr_res["font_size"], 21)
+        self.assertEqual(pr_res["reading_mode"], "paginated")
+
+        # Delete bookmark, highlight, and test books
+        st_bmd, _, raw_bmd = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/books/bookmark",
+            method="POST",
+            json_body={"id": ep["id"], "action": "delete", "bookmark_id": bm_id},
+        )
+        self.assertEqual(st_bmd, 200)
+        self.assertEqual(len(json.loads(raw_bmd.decode("utf-8"))["bookmarks"]), 0)
+
+        st_hld, _, raw_hld = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/books/highlight",
+            method="POST",
+            json_body={"id": ep["id"], "action": "delete", "highlight_id": hl_id},
+        )
+        self.assertEqual(st_hld, 200)
+        self.assertEqual(len(json.loads(raw_hld.decode("utf-8"))["highlights"]), 0)
+
+        for b in uploaded.values():
+            st_del, _, _ = _http_request(
+                self.auth_opener,
+                f"{self.base_url}/api/books/delete",
+                method="POST",
+                json_body={"id": b["id"]},
+            )
+            self.assertEqual(st_del, 200)
+
+        # --- Z-Library status, SSRF cover guard, filename cleaner & auth guard ---
+        st_zu, _, _ = _http_request(self.anon_opener, f"{self.base_url}/api/books/zlib/status")
+        self.assertEqual(st_zu, 401)
+        st_zs, _, raw_zs = _http_request(self.auth_opener, f"{self.base_url}/api/books/zlib/status")
+        self.assertEqual(st_zs, 200)
+        zs = json.loads(raw_zs.decode("utf-8"))
+        self.assertTrue(zs.get("ok"))
+        self.assertFalse(zs.get("logged_in"))
+        # Cover proxy must reject non-Z-Library hosts (SSRF protection)
+        st_ssrf, _, _ = _http_request(
+            self.auth_opener,
+            f"{self.base_url}/api/books/zlib/cover?url={quote('http://127.0.0.1:8888/api/system', safe='')}",
+        )
+        self.assertEqual(st_ssrf, 404)
+        # Filename cleaner strips noisy mirror suffixes
+        from backend.services import zlib_service
+        cleaned = zlib_service.clean_zlib_filename("明朝那些事儿 (Z-Library) y_sk,_1lib_sk,_z_lib_sk", "当年明月", "epub")
+        self.assertEqual(cleaned, "明朝那些事儿 - 当年明月.epub")
 
 
 if __name__ == "__main__":

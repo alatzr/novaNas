@@ -1,5 +1,5 @@
 /* NovaNAS Minimal PWA Service Worker — immutable ?v= static asset cache only */
-const CACHE_NAME = "novanas-static-v1";
+const CACHE_NAME = "novanas-static-c975480433";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());

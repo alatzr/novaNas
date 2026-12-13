@@ -7,6 +7,8 @@
     files: "文件管理",
     media: "相册与影音",
     comics: "漫画书架",
+    books: "私人书房",
+    camera: "家庭监控",
     anime: "影视中心",
     drama: "短剧剧场",
     iptv: "影视中心",

@@ -7,6 +7,8 @@
     drama: "anime",
     iptv: "anime",
     comics: "comics",
+    books: "books",
+    camera: "camera",
     games: "games",
     bills: "bills",
     settings: "rootctl",
@@ -51,6 +53,8 @@
     return pending;
   }
   window.__novanasLoadChunk = loadPageChunk;
+  window.__novanasChunkUrls = CHUNK_URLS;
+  window.__novanasPageToChunk = PAGE_TO_CHUNK;
 
   // ================= Mobile Back-Button / Gesture History Guard =================
   function _openDialogs() {
@@ -58,10 +62,12 @@
   }
 
   function hasBackTarget() {
+    if ($("#cmdk-modal") && !$("#cmdk-modal").classList.contains("hidden")) return true;
     if ($("#ym-stage") && $("#ym-stage").classList.contains("mobile-open")) return true;
     if ($("#memo-studio") && $("#memo-studio").classList.contains("mobile-editing")) return true;
     if ($("#reader-toc-drawer") && !$("#reader-toc-drawer").classList.contains("hidden")) return true;
     if (state.reader.open || ($("#comic-reader") && !$("#comic-reader").classList.contains("hidden"))) return true;
+    if ($("#book-reader-overlay") && !$("#book-reader-overlay").classList.contains("hidden")) return true;
     if ($("#player-modal") && !$("#player-modal").classList.contains("hidden")) return true;
     if (_openDialogs().length > 0) return true;
     if (state.activePage === "files" && state.currentDir && state.currentDir !== "/") return true;
@@ -77,6 +83,11 @@
 
   window.addEventListener("popstate", async () => {
     if (!hasBackTarget()) return;
+    if ($("#cmdk-modal") && !$("#cmdk-modal").classList.contains("hidden")) {
+      closeCmdk();
+      syncNavGuard();
+      return;
+    }
 
     // 0. Mobile full-screen music player sheet
     if ($("#ym-stage") && $("#ym-stage").classList.contains("mobile-open")) {
@@ -95,6 +106,27 @@
     // 2. Comic reader -> back to comic detail
     else if (state.reader.open || ($("#comic-reader") && !$("#comic-reader").classList.contains("hidden"))) {
       loadedChunks.comics?.closeComicReader?.();
+    }
+    // 2.5 E-Book Reader overlay (popups -> 全屏退为非全屏 -> 退出到书架 -> 退出书房)
+    else if ($("#book-reader-overlay") && !$("#book-reader-overlay").classList.contains("hidden")) {
+      if ($("#bk-img-lightbox") && !$("#bk-img-lightbox").classList.contains("hidden")) {
+        $("#bk-img-lightbox").classList.add("hidden");
+      } else if ($("#bk-footnote-pop") && !$("#bk-footnote-pop").classList.contains("hidden")) {
+        $("#bk-footnote-pop").classList.add("hidden");
+      } else if ($("#bk-drawer") && !$("#bk-drawer").classList.contains("hidden")) {
+        $("#bk-drawer").classList.add("hidden");
+      } else if ($("#bk-tts-bar") && !$("#bk-tts-bar").classList.contains("hidden")) {
+        $("#bk-tts-bar").classList.add("hidden");
+        if ($("#btn-bk-tts")?.classList.contains("active")) $("#bk-tts-mini")?.classList.remove("hidden");
+      } else if ($("#bk-typo-panel") && !$("#bk-typo-panel").classList.contains("hidden")) {
+        $("#bk-typo-panel").classList.add("hidden");
+        $("#btn-bk-typo")?.classList.remove("active");
+      } else if (document.fullscreenElement || document.webkitFullscreenElement) {
+        window.__novanasBooksAutoFsActive = false;
+        (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
+      } else {
+        loadedChunks.books?.closeBookReader?.();
+      }
     }
     // 3. Comic detail modal -> back to comics shelf
     else if ($("#comic-detail-modal") && !$("#comic-detail-modal").classList.contains("hidden")) {
@@ -153,6 +185,9 @@
       loadedChunks.anime.stopSourcesPlayer?.();
       loadedChunks.anime.stopDramaPlayer?.();
     }
+    if (name !== "camera" && loadedChunks.camera) {
+      loadedChunks.camera.stopCameraPage?.();
+    }
     syncSystemPolling();
     if (typeof syncNotesLive === "function") syncNotesLive();
     else if (name === "home") loadNotes();
@@ -162,6 +197,18 @@
       try {
         const ch = await loadPageChunk("comics");
         if (state.activePage === "comics") ch?.loadComics?.();
+      } catch (_) {}
+    }
+    if (name === "books") {
+      try {
+        const ch = await loadPageChunk("books");
+        if (state.activePage === "books") ch?.loadBooks?.();
+      } catch (_) {}
+    }
+    if (name === "camera") {
+      try {
+        const ch = await loadPageChunk("camera");
+        if (state.activePage === "camera") ch?.loadCameraPage?.();
       } catch (_) {}
     }
     if (name === "anime") {

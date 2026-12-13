@@ -16,6 +16,8 @@
   const CMDK_EXTRA_APPS = [
     { scope: "apps", id: "media", title: "相册与影音", subtitle: "照片墙与本地电影在线播", kw: "media photo video xiangce dianying", page: "media", icon: "🎬" },
     { scope: "apps", id: "comics", title: "漫画书架", subtitle: "本地 CBZ 与多源漫画阅读", kw: "comics manhua pica jm", page: "comics", icon: "📚" },
+    { scope: "apps", id: "books", title: "私人书房 (电子书)", subtitle: "EPUB / PDF / MOBI / TXT 沉浸阅读器", kw: "books ebook reader epub pdf mobi txt shufang dianzishu yuedu", page: "books", icon: "📖" },
+    { scope: "apps", id: "camera", title: "家庭监控 (摄像头)", subtitle: "实时画面、移动侦测告警与 MP4 录像", kw: "camera cctv jiankong shexiangtou monitor rtsp mjpeg", page: "camera", icon: "📹" },
     { scope: "apps", id: "anime", title: "影视中心", subtitle: "动漫 / 影视库 / 短剧 / 电视直播", kw: "anime drama iptv yingshi duanju zhibo", page: "anime", icon: "📺" },
     { scope: "apps", id: "games", title: "云游戏厅", subtitle: "GBA / NES / SFC 云存档", kw: "games youxi moniqi", page: "games", icon: "🎮" },
     { scope: "apps", id: "ytdlp", title: "全网下载", subtitle: "抖音 / B站 / X / YouTube 视频下载", kw: "ytdlp download xiazai douyin bilibili", page: "ytdlp", icon: "⬇" },
@@ -28,6 +30,12 @@
     { scope: "apps", id: "qb", title: "磁力下载 (qBittorrent)", subtitle: "打开外部 qBittorrent WebUI", kw: "qb qbittorrent cili bt", linkId: "link-qb", icon: "🧲" },
     { scope: "apps", id: "openlist", title: "网盘聚合 (OpenList)", subtitle: "打开外部 OpenList 网盘", kw: "openlist alist wangpan", linkId: "link-openlist", icon: "☁" },
     { scope: "apps", id: "api-docs", title: "API 路由文档", subtitle: "打开内置后端 API 接口浏览器", kw: "docs api swagger routes wendang", action: "docs", icon: "📘" },
+    { scope: "apps", id: "hw-cpu", title: "处理器与系统守护", subtitle: "调频模式、唤醒锁与硬件控制浮窗", kw: "cpu chuliqi governor rootctl hw", action: "hw-cpu", icon: "⚡" },
+    { scope: "apps", id: "hw-battery", title: "电池防鼓包与充电控制", subtitle: "查看旁路供电、温度与停充阈值", kw: "battery dianchi chongdian bypass fangubao", action: "hw-battery", icon: "🔋" },
+    { scope: "apps", id: "hw-net", title: "旁路由与 AdGuard 去广告", subtitle: "全屋去广告统计、透明网关与 SMB", kw: "net adguard gateway pangluyou smb quguanggao", action: "hw-net", icon: "🛡" },
+    { scope: "apps", id: "new-memo", title: "新建备忘录", subtitle: "立即打开备忘录创建空白文档", kw: "new memo xinjian beiwanglu note", action: "new-memo", icon: "✎" },
+    { scope: "apps", id: "ops-backup", title: "一键数据备份", subtitle: "立即打包用户 JSON 与 SQLite 在线快照", kw: "backup beifen snapshot kuaizhao", action: "ops-backup", icon: "📦" },
+    { scope: "apps", id: "ops-selfheal", title: "执行系统自检修复", subtitle: "校验 SQLite WAL、清理分片与探测本地 DNS", kw: "selfheal heal xiufu zijian dns", action: "ops-selfheal", icon: "🔧" },
   ];
 
   const CMDK_ALL_LOCAL = [...CMDK_QUICK_ITEMS, ...CMDK_EXTRA_APPS];
@@ -107,7 +115,7 @@
     });
   }
 
-  function renderCmdkList(query = "", metaText = "") {
+  function renderCmdkList(query = "", metaText = "", pending = false) {
     const box = $("#cmdk-list");
     if (!box) return;
     if (cmdkSel >= cmdkItems.length) cmdkSel = 0;
@@ -117,6 +125,10 @@
     if (metaEl && metaText) metaEl.textContent = metaText;
 
     if (!cmdkItems.length) {
+      if (pending) {
+        box.replaceChildren();
+        return;
+      }
       box.innerHTML = `<div class="muted-text" style="padding:26px 16px;text-align:center;">未找到与 “${escapeHtml(query)}” 匹配的内容</div>`;
       return;
     }
@@ -181,6 +193,31 @@
       window.open("/api/docs?format=html", "_blank", "noopener");
       return;
     }
+    if (it.action === "hw-cpu" || it.action === "hw-battery" || it.action === "hw-net") {
+      const tab = it.action.slice(3);
+      if (typeof window.__novanasOpenHwctrl === "function") {
+        window.__novanasOpenHwctrl(tab);
+      } else {
+        const mod = await window.__novanasLoadChunk?.("rootctl");
+        mod?.openHwctrlModal?.(tab);
+      }
+      return;
+    }
+    if (it.action === "new-memo") {
+      await switchPage("memo");
+      setTimeout(() => $("#btn-memo-new")?.click(), 120);
+      return;
+    }
+    if (it.action === "ops-backup") {
+      openDiagnosticsModal();
+      setTimeout(() => $("#btn-diag-backup")?.click(), 120);
+      return;
+    }
+    if (it.action === "ops-selfheal") {
+      openDiagnosticsModal();
+      setTimeout(() => $("#btn-diag-selfheal")?.click(), 120);
+      return;
+    }
     if (it.linkId) {
       const a = document.getElementById(it.linkId);
       if (!a || !a.href || a.href === "#") return;
@@ -240,9 +277,7 @@
   }
 
   async function _queryCmdkRemote(query, scope, seq) {
-    if (cmdkAbortCtrl) {
-      try { cmdkAbortCtrl.abort(); } catch (_) {}
-    }
+    if (seq !== cmdkReqSeq) return;
     cmdkAbortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     _setCmdkLoading(true);
     try {
@@ -288,45 +323,38 @@
       cmdkSel = 0;
       renderCmdkList(query, `本地匹配 ${fallback.length} 项`);
     } finally {
-      if (seq === cmdkReqSeq) _setCmdkLoading(false);
+      if (seq === cmdkReqSeq) {
+        cmdkAbortCtrl = null;
+        _setCmdkLoading(false);
+      }
     }
   }
 
-  function triggerCmdkSearch(immediate = false) {
-    const inp = $("#cmdk-input");
-    const query = (inp?.value || "").trim();
-    $("#cmdk-clear")?.classList.toggle("hidden", !query);
-
+  function cancelCmdkSearch() {
+    ++cmdkReqSeq;
     clearTimeout(cmdkDebounceTimer);
     if (cmdkAbortCtrl) {
       try { cmdkAbortCtrl.abort(); } catch (_) {}
       cmdkAbortCtrl = null;
     }
 
-    if (!query) {
-      _setCmdkLoading(false);
-      if (cmdkScope === "all" || cmdkScope === "apps") {
-        cmdkItems = CMDK_QUICK_ITEMS.slice();
-        cmdkSel = 0;
-        renderCmdkList("", "常用快捷入口 · 输入关键词全局搜索");
-      } else {
-        // Query recent items in selected scope
-        const seq = ++cmdkReqSeq;
-        cmdkDebounceTimer = setTimeout(() => _queryCmdkRemote("", cmdkScope, seq), immediate ? 0 : 80);
-      }
+    _setCmdkLoading(false);
+  }
+
+  function triggerCmdkSearch(immediate = false) {
+    cancelCmdkSearch();
+    const seq = cmdkReqSeq;
+    const query = ($("#cmdk-input")?.value || "").trim();
+    $("#cmdk-clear")?.classList.toggle("hidden", !query);
+    cmdkSel = 0;
+    if (!query && (cmdkScope === "all" || cmdkScope === "apps")) {
+      cmdkItems = CMDK_QUICK_ITEMS.slice();
+      renderCmdkList("", "常用快捷入口 · 输入关键词全局搜索");
       return;
     }
-
-    // Show instant local matches immediately while debouncing remote search (140ms)
-    const instantLocal = _localFilterCmdk(query, cmdkScope);
-    if (instantLocal.length) {
-      cmdkItems = instantLocal;
-      cmdkSel = 0;
-      renderCmdkList(query, "正在检索全站索引…");
-    }
-
-    const seq = ++cmdkReqSeq;
-    cmdkDebounceTimer = setTimeout(() => _queryCmdkRemote(query, cmdkScope, seq), immediate ? 0 : 140);
+    cmdkItems = query ? _localFilterCmdk(query, cmdkScope) : [];
+    renderCmdkList(query, "正在检索全站索引…", true);
+    cmdkDebounceTimer = setTimeout(() => _queryCmdkRemote(query, cmdkScope, seq), immediate ? 0 : query ? 140 : 80);
   }
 
   function openCmdk(initialQuery = "") {
@@ -347,12 +375,7 @@
   }
 
   function closeCmdk() {
-    clearTimeout(cmdkDebounceTimer);
-    if (cmdkAbortCtrl) {
-      try { cmdkAbortCtrl.abort(); } catch (_) {}
-      cmdkAbortCtrl = null;
-    }
-    _setCmdkLoading(false);
+    cancelCmdkSearch();
     $("#cmdk-modal")?.classList.add("hidden");
   }
 
@@ -376,8 +399,13 @@
     triggerCmdkSearch(true);
     $("#cmdk-input")?.focus();
   });
-  $("#cmdk-input")?.addEventListener("input", () => triggerCmdkSearch(false));
+  $("#cmdk-input")?.addEventListener("compositionstart", cancelCmdkSearch);
+  $("#cmdk-input")?.addEventListener("compositionend", () => triggerCmdkSearch());
+  $("#cmdk-input")?.addEventListener("input", (e) => {
+    if (!e.isComposing) triggerCmdkSearch();
+  });
   $("#cmdk-input")?.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (cmdkItems.length) {
@@ -407,6 +435,7 @@
 
   // Global Ctrl+K / Cmd+K shortcut (works everywhere, including inputs/editors) + Esc fallback
   window.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
       if ($("#app-view")?.classList.contains("hidden")) return;
       e.preventDefault();
@@ -581,6 +610,66 @@
     }
   }
 
+  async function loadDiagBackups() {
+    const listEl = $("#diag-backups-list");
+    const metaEl = $("#diag-backups-meta");
+    if (!listEl) return;
+    try {
+      const res = await api("/api/ops/backups?limit=5");
+      const items = Array.isArray(res.backups) ? res.backups : [];
+      if (metaEl) {
+        metaEl.textContent = `共 ${res.count || 0} 份 · ${fmtBytes(res.total_bytes || 0)} · 自动保留 ${res.scheduler?.keep_count || 14} 份`;
+      }
+      if (!items.length) {
+        listEl.innerHTML = `<div class="diag-bk-empty">暂无备份快照，点击下方「一键备份」即可创建</div>`;
+        return;
+      }
+      listEl.innerHTML = items.map((b) => {
+        const dt = (b.created_at || "").replace("T", " ").slice(0, 19);
+        return `
+          <div class="diag-bk-row">
+            <div class="diag-bk-info">
+              <span class="diag-bk-name">${escapeHtml(b.filename)}</span>
+              <span class="diag-bk-sub">${escapeHtml(dt)} · ${escapeHtml(fmtBytes(b.size_bytes || 0))}</span>
+            </div>
+            <button type="button" class="btn btn-sm btn-soft diag-bk-restore" data-bk-file="${escapeHtml(b.filename)}">恢复</button>
+          </div>`;
+      }).join("");
+      listEl.querySelectorAll(".diag-bk-restore").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const fname = btn.dataset.bkFile;
+          if (!fname) return;
+          if (!window.confirm(`确定要从备份「${fname}」恢复用户数据吗？\n\n系统会先自动创建一个恢复前安全快照，不会丢失当前数据。`)) return;
+          btn.disabled = true;
+          btn.textContent = "恢复中…";
+          _showDiagOpsStatus("neutral", `正在从 ${fname} 安全恢复…`);
+          try {
+            const r = await api("/api/ops/backups/restore", {
+              method: "POST",
+              body: JSON.stringify({ filename: fname }),
+            });
+            _showDiagOpsStatus(
+              "ok",
+              `已成功恢复 ${r.restored_count || 0} 个数据文件`,
+              `恢复前安全快照：${escapeHtml(r.safety_backup || "已保存")}（刷新页面后全部模块生效）`
+            );
+            toast("数据备份已恢复，建议刷新页面");
+            loadDiagBackups();
+            loadDiagnosticsHealth();
+          } catch (err) {
+            _showDiagOpsStatus("err", "恢复备份失败", escapeHtml(err.message || "未知错误"));
+            toast(`恢复失败：${err.message}`);
+          } finally {
+            btn.disabled = false;
+            btn.textContent = "恢复";
+          }
+        });
+      });
+    } catch (err) {
+      listEl.innerHTML = `<div class="diag-bk-empty">无法读取备份列表：${escapeHtml(err.message || "网络错误")}</div>`;
+    }
+  }
+
   function openDiagnosticsModal() {
     if ($("#app-view")?.classList.contains("hidden")) return;
     const modal = $("#diag-modal");
@@ -588,6 +677,7 @@
     modal.classList.remove("hidden");
     if (typeof syncNavGuard === "function") syncNavGuard();
     loadDiagnosticsHealth();
+    loadDiagBackups();
   }
 
   function closeDiagnosticsModal() {
@@ -639,6 +729,7 @@
         `${escapeHtml(countTxt)} · ${escapeHtml(sizeTxt)}${res.pruned ? ` · 已清理 ${res.pruned} 份旧备份` : ""}`
       );
       toast(`一键备份完成 (${sizeTxt})`);
+      loadDiagBackups();
     } catch (err) {
       _showDiagOpsStatus("err", "备份失败", escapeHtml(err.message || "未知错误"));
       toast(`备份失败：${err.message}`);

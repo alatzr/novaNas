@@ -428,6 +428,23 @@ def api_ops_backups_run(ctx: RequestContext):
         ctx.send_json({"ok": False, "error": f"执行备份失败: {e}"}, 500)
 
 
+def api_ops_backups_restore(ctx: RequestContext):
+    body = _read_optional_json_body(ctx)
+    filename = str(body.get("filename") or "").strip()
+    if not filename:
+        ctx.send_json({"ok": False, "error": "缺少备份文件名 filename"}, 400)
+        return
+    try:
+        res = backup_service.restore_backup(filename)
+        ctx.send_json(res)
+    except ValueError as e:
+        ctx.send_json({"ok": False, "error": str(e)}, 400)
+    except FileNotFoundError as e:
+        ctx.send_json({"ok": False, "error": str(e)}, 404)
+    except Exception as e:
+        ctx.send_json({"ok": False, "error": f"恢复备份失败: {e}"}, 500)
+
+
 def api_ops_self_heal_get(ctx: RequestContext):
     try:
         ctx.send_json(run_self_heal(fix=False, auto_backup=False))
@@ -460,6 +477,13 @@ def register_routes(target_router: Router) -> Router:
         api_ops_backups_run,
         auth="session",
         name="api_ops_backups_run",
+    )
+    target_router.add_route(
+        "POST",
+        "/api/ops/backups/restore",
+        api_ops_backups_restore,
+        auth="session",
+        name="api_ops_backups_restore",
     )
     target_router.add_route(
         "GET",

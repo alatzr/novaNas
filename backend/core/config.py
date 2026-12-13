@@ -8,6 +8,8 @@ import threading
 import urllib.error
 import urllib.request
 
+from ..atomic_io import save_json_file
+
 # Resolve project root (<repo>/novanas/)
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if BASE_DIR not in sys.path:
@@ -112,11 +114,7 @@ def hash_password(password: str, salt: str) -> str:
 
 
 def save_config(cfg):
-    os.makedirs(os.path.dirname(CONFIG_PATH) or ".", exist_ok=True)
-    tmp = CONFIG_PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, indent=2)
-    os.replace(tmp, CONFIG_PATH)
+    save_json_file(CONFIG_PATH, cfg)
 
 
 def load_or_init_config():

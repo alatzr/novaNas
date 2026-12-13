@@ -59,6 +59,24 @@
         "stepReaderPage"
       ]
     },
+    "books": {
+      "files": ["modules/books.js"],
+      "pages": ["books"],
+      "exports": [
+        "loadBooks",
+        "openBook",
+        "openBookByPath",
+        "closeBookReader"
+      ]
+    },
+    "camera": {
+      "files": ["modules/camera.js"],
+      "pages": ["camera"],
+      "exports": [
+        "loadCameraPage",
+        "stopCameraPage"
+      ]
+    },
     "games": {
       "files": ["modules/games.js"],
       "pages": ["games"],
@@ -72,7 +90,7 @@
     "rootctl": {
       "files": ["modules/rootctl.js"],
       "pages": ["settings"],
-      "exports": ["loadRootctlStatus"]
+      "exports": ["loadRootctlStatus", "openHwctrlModal"]
     },
     "ytdlp": {
       "files": ["modules/ytdlp.js"],

@@ -255,7 +255,8 @@ def media_timeline(ctx: RequestContext):
         offset = 0
     try:
         data = media_service.get_photo_timeline(
-            NAS_ROOT, rel_dir=rel_dir, limit=limit, offset=offset
+            NAS_ROOT, rel_dir=rel_dir, limit=limit, offset=offset,
+            query=ctx.q("q", ""), refresh=ctx.q("refresh", "") == "1",
         )
     except ValueError as e:
         ctx.send_json({"ok": False, "error": str(e)}, 403)

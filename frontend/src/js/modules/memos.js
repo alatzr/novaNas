@@ -142,9 +142,34 @@
       h = h.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
       h = h.replace(/~~([^~]+)~~/g, "<del>$1</del>");
       h = h.replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, "<em>$1</em>");
+      h = h.replace(/\[([^\]]+)\]\((#novanas-book\?[^\s)]+)\)/g, '<a href="$2" class="memo-book-link" contenteditable="false">$1</a>');
       h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
       return h;
     }).join("");
+  }
+
+  async function openMemoBookDeepLink(href) {
+    if (!href || !href.startsWith("#novanas-book?")) return;
+    const qs = new URLSearchParams(href.slice("#novanas-book?".length));
+    const id = (qs.get("id") || "").trim();
+    if (!id) {
+      toast("书籍链接缺少书籍 ID");
+      return;
+    }
+    const jumpOpts = {};
+    if (qs.has("ch") && qs.get("ch") !== "") jumpOpts.chapter = Number(qs.get("ch"));
+    if (qs.has("page") && qs.get("page") !== "") jumpOpts.page = Number(qs.get("page"));
+    if (qs.has("sp") && qs.get("sp") !== "") jumpOpts.scrollPct = Number(qs.get("sp"));
+    if (qs.has("q")) jumpOpts.quote = qs.get("q") || "";
+    try {
+      await switchPage("books");
+      const ch = await loadPageChunk("books");
+      if (ch?.openBook) {
+        await ch.openBook(id, jumpOpts);
+      }
+    } catch (err) {
+      toast(`跳转书房失败：${err.message || err}`);
+    }
   }
 
   function renderMemoMarkdown(md) {
@@ -334,6 +359,7 @@
       h = h.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
       h = h.replace(/~~([^~]+)~~/g, "<del>$1</del>");
       h = h.replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, "<em>$1</em>");
+      h = h.replace(/\[([^\]]+)\]\((#novanas-book\?[^\s)]+)\)/g, '<a href="$2" class="memo-book-link" contenteditable="false">$1</a>');
       h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
       return h;
     }).join("");
@@ -1587,6 +1613,13 @@
     });
 
     _memoRichEl.addEventListener("click", (e) => {
+      const bookLink = e.target.closest('a.memo-book-link, a[href^="#novanas-book?"]');
+      if (bookLink) {
+        e.preventDefault();
+        e.stopPropagation();
+        openMemoBookDeepLink(bookLink.getAttribute("href") || "");
+        return;
+      }
       const cb = e.target.closest(".ed-cb");
       if (cb) {
         const row = cb.closest(".ed-todo");
@@ -1923,6 +1956,13 @@
   }
 
   $("#memo-preview-body")?.addEventListener("click", (e) => {
+    const bookLink = e.target.closest('a.memo-book-link, a[href^="#novanas-book?"]');
+    if (bookLink) {
+      e.preventDefault();
+      e.stopPropagation();
+      openMemoBookDeepLink(bookLink.getAttribute("href") || "");
+      return;
+    }
     const tbtn = e.target.closest(".memo-img-tbtn");
     if (tbtn) {
       e.preventDefault();

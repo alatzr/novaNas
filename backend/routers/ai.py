@@ -54,10 +54,53 @@ def ai_test(ctx: RequestContext):
         ctx.send_json({"ok": False, "error": str(e), "latency_ms": int((time.time() - t0) * 1000)})
 
 
+@router.get("/api/ai/projects")
+def ai_projects_get(ctx: RequestContext):
+    ctx.send_json({"ok": True, "projects": ai_service.get_nano_agent().list_projects()})
+
+
+@router.get("/api/ai/projects/browse")
+def ai_projects_browse(ctx: RequestContext):
+    path = ctx.q("path", "")
+    try:
+        ctx.send_json(ai_service.get_nano_agent().browse_directories(path))
+    except Exception as e:
+        ctx.send_json({"error": str(e)}, 400)
+
+
+@router.post("/api/ai/projects")
+def ai_projects_mutate(ctx: RequestContext):
+    body = ctx.read_json()
+    action = str(body.get("action") or "create").strip().lower()
+    agent = ai_service.get_nano_agent()
+    try:
+        if action == "create":
+            res = agent.create_project(
+                name=str(body.get("name") or ""),
+                path=str(body.get("path") or ""),
+                icon=str(body.get("icon") or "📁"),
+                permission_mode=str(body.get("permission_mode") or ""),
+                instructions=str(body.get("instructions") or ""),
+                mkdir=bool(body.get("mkdir", True)),
+            )
+            ctx.send_json(res)
+        elif action == "update":
+            res = agent.update_project(str(body.get("id") or ""), body)
+            ctx.send_json(res)
+        elif action == "delete":
+            res = agent.delete_project(str(body.get("id") or ""))
+            ctx.send_json(res)
+        else:
+            ctx.send_json({"error": "未知项目操作"}, 400)
+    except Exception as e:
+        ctx.send_json({"error": str(e)}, 400)
+
+
 @router.get("/api/ai/sessions")
 def ai_sessions_get(ctx: RequestContext):
     sessions = [s for s in load_json_file(AI_HISTORY_PATH, []) if s.get("id") != "bills_quick_session"]
-    ctx.send_json({"sessions": sessions})
+    projects = ai_service.get_nano_agent().list_projects()
+    ctx.send_json({"sessions": sessions, "projects": projects})
 
 
 @router.post("/api/ai/sessions")
@@ -87,7 +130,29 @@ def ai_sessions_mutate(ctx: RequestContext):
         return
     with ai_service._ai_lock:
         sessions = load_json_file(AI_HISTORY_PATH, [])
-        if action == "delete":
+        created_sess = None
+        if action == "create":
+            now = int(time.time())
+            pid = str(body.get("project_id") or "").strip() or ai_service.get_nano_agent().list_projects()[0]["id"]
+            title = str(body.get("title") or "新对话").strip()[:40] or "新对话"
+            created_sess = {
+                "id": f"s_{int(time.time() * 1000)}",
+                "title": title,
+                "project_id": pid,
+                "created": now,
+                "updated": now,
+                "messages": [],
+            }
+            sessions.insert(0, created_sess)
+        elif action == "move":
+            sid = str(body.get("id") or "")
+            pid = str(body.get("project_id") or "").strip()
+            if pid:
+                for s in sessions:
+                    if s.get("id") == sid:
+                        s["project_id"] = pid
+                        break
+        elif action == "delete":
             sid = str(body.get("id") or "")
             sessions = [s for s in sessions if s.get("id") != sid]
         elif action == "rename":
@@ -102,7 +167,10 @@ def ai_sessions_mutate(ctx: RequestContext):
             sessions = []
         save_json_file(AI_HISTORY_PATH, sessions)
     visible_sessions = [s for s in sessions if s.get("id") != "bills_quick_session"]
-    ctx.send_json({"ok": True, "sessions": visible_sessions})
+    resp = {"ok": True, "sessions": visible_sessions}
+    if created_sess is not None:
+        resp["session"] = created_sess
+    ctx.send_json(resp)
 
 
 @router.get("/api/ai/memory")
@@ -317,6 +385,18 @@ def ai_run_stop(ctx: RequestContext):
     ctx.send_json({"ok": ok})
 
 
+@router.post("/api/ai/run/approve")
+def ai_run_approve(ctx: RequestContext):
+    body = ctx.read_json()
+    run_id = str(body.get("run_id") or "").strip()
+    approval_id = str(body.get("approval_id") or "").strip()
+    decision = str(body.get("decision") or "deny").strip().lower()
+    if decision not in ("allow", "allow_session", "deny"):
+        decision = "deny"
+    ok = ai_service.get_nano_agent().resolve_run_approval(run_id, approval_id, decision)
+    ctx.send_json({"ok": ok, "decision": decision})
+
+
 @router.post("/api/ai/compact")
 def ai_compact(ctx: RequestContext):
     body = ctx.read_json()
@@ -335,6 +415,9 @@ def ai_chat_stream(ctx: RequestContext):
     sid = str(body.get("session_id") or f"s_{int(time.time() * 1000)}").strip()
     model = str(body.get("model") or "").strip()
     mode = str(body.get("mode") or "").strip()
+    effort = str(body.get("reasoning_effort") or "").strip().lower()
+    project_id = str(body.get("project_id") or "").strip()
+    perm_mode = str(body.get("permission_mode") or "").strip().lower()
     forced_skills = body.get("skills") if isinstance(body.get("skills"), list) else None
     if not msg:
         ctx.send_json({"error": "消息不能为空"}, 400)
@@ -347,7 +430,14 @@ def ai_chat_stream(ctx: RequestContext):
     h.end_headers()
     try:
         for ev in ai_service.get_nano_agent().chat_stream(
-            sid, msg, model_override=model, mode=mode, forced_skills=forced_skills
+            sid,
+            msg,
+            model_override=model,
+            mode=mode,
+            forced_skills=forced_skills,
+            reasoning_effort=effort,
+            project_id=project_id,
+            permission_mode=perm_mode,
         ):
             if ev.get("type") == "ping":
                 h.wfile.write(b": ping\n\n")
@@ -373,14 +463,135 @@ def ai_chat(ctx: RequestContext):
     sid = str(body.get("session_id") or f"s_{int(time.time() * 1000)}").strip()
     model = str(body.get("model") or "").strip()
     mode = str(body.get("mode") or "").strip()
+    effort = str(body.get("reasoning_effort") or "").strip().lower()
+    project_id = str(body.get("project_id") or "").strip()
+    perm_mode = str(body.get("permission_mode") or "").strip().lower()
     forced_skills = body.get("skills") if isinstance(body.get("skills"), list) else None
     if not msg:
         ctx.send_json({"error": "消息不能为空"}, 400)
         return
     try:
         res = ai_service.get_nano_agent().chat(
-            sid, msg, model_override=model, mode=mode, forced_skills=forced_skills
+            sid,
+            msg,
+            model_override=model,
+            mode=mode,
+            forced_skills=forced_skills,
+            reasoning_effort=effort,
+            project_id=project_id,
+            permission_mode=perm_mode,
         )
         ctx.send_json({"ok": True, **res})
     except Exception as e:
         ctx.send_json({"error": str(e)}, 502)
+
+
+@router.post("/api/ai/reader/stream")
+def ai_reader_stream(ctx: RequestContext):
+    """Lightweight streaming LLM companion for the Books reader floating window.
+
+    Uses the user's configured AI provider/model from ai_config.json directly,
+    without tool-calling overhead or polluting the main AI Assistant session list.
+    """
+    h = ctx.handler
+    body = ctx.read_json()
+    action = str(body.get("action") or "explain").strip().lower()
+    selected = str(body.get("selected_text") or "").strip()[:1500]
+    context = str(body.get("context") or "").strip()[:2000]
+    book_title = str(body.get("book_title") or "").strip()[:160]
+    author = str(body.get("author") or "").strip()[:100]
+    chapter_title = str(body.get("chapter_title") or "").strip()[:160]
+    question = str(body.get("question") or "").strip()[:1000]
+    history = body.get("history") if isinstance(body.get("history"), list) else []
+
+    if not selected and not question:
+        ctx.send_json({"error": "请先选中一段文字或输入问题"}, 400)
+        return
+
+    agent = ai_service.get_nano_agent()
+    cfg = agent.load_config()
+    model = str(body.get("model") or cfg.get("model") or "").strip()
+    if not model:
+        ctx.send_json({"error": "尚未配置默认模型，请先在 AI 助手设置中选择模型"}, 400)
+        return
+
+    meta_parts = []
+    if book_title:
+        meta_parts.append(f"书名：《{book_title}》")
+    if author:
+        meta_parts.append(f"作者：{author}")
+    if chapter_title:
+        meta_parts.append(f"当前章节：{chapter_title}")
+    meta_line = "，".join(meta_parts)
+
+    sys_prompt = (
+        "你是嵌入在私人书房阅读器中的「伴读 AI 助手」。"
+        "请用简洁、凝练、有洞察力的中文回复，适合在手机浮窗中快速阅读。"
+        "避免冗长套话，直接切中要点，善用短段落或要点列表。"
+    )
+    if meta_line:
+        sys_prompt += f"\n当前阅读背景：{meta_line}。"
+
+    messages = [{"role": "system", "content": sys_prompt}]
+    for item in history[-8:]:
+        if not isinstance(item, dict):
+            continue
+        r = str(item.get("role") or "")
+        c = str(item.get("content") or "").strip()
+        if r in ("user", "assistant") and c:
+            messages.append({"role": r, "content": c[:2500]})
+
+    if not history:
+        ctx_block = f"\n\n【所在上下文】\n{context}" if context and context != selected else ""
+        if action == "translate":
+            user_prompt = (
+                f"请翻译以下选中内容（若是外文请译为自然流畅的中文；若是文言/古汉语请译为现代白话；若是现代中文请提供地道英文翻译并简注关键表达）：\n"
+                f"「{selected}」{ctx_block}"
+            )
+        elif action == "deep":
+            user_prompt = (
+                f"请结合本书语境，深入赏析以下选中内容（包括作者意图、文学/思想背景或深层隐喻）：\n"
+                f"「{selected}」{ctx_block}"
+            )
+        elif action == "ask" and question:
+            user_prompt = f"针对以下选中内容：\n「{selected}」{ctx_block}\n\n我的问题：{question}"
+        else:
+            user_prompt = (
+                f"请结合上下文，简明清晰地解释以下选中词句的含义与表达效果：\n"
+                f"「{selected}」{ctx_block}"
+            )
+        messages.append({"role": "user", "content": user_prompt})
+    elif question:
+        messages.append({"role": "user", "content": question})
+
+    h.send_response(200)
+    h.send_header("Content-Type", "text/event-stream; charset=utf-8")
+    h.send_header("Cache-Control", "no-cache, no-store")
+    h.send_header("X-Accel-Buffering", "no")
+    h.send_header("Connection", "close")
+    h.end_headers()
+
+    payload = {
+        "model": model,
+        "messages": messages,
+        "temperature": 0.4 if action == "translate" else 0.65,
+    }
+    try:
+        for ev_type, ev_val in agent._stream_completion(payload, cfg, timeout=60):
+            if ev_type == "delta" and ev_val:
+                chunk = f"data: {json.dumps({'type': 'delta', 'text': ev_val}, ensure_ascii=False)}\n\n".encode("utf-8")
+                h.wfile.write(chunk)
+                h.wfile.flush()
+            elif ev_type == "end":
+                chunk = f"data: {json.dumps({'type': 'done'}, ensure_ascii=False)}\n\n".encode("utf-8")
+                h.wfile.write(chunk)
+                h.wfile.flush()
+    except (BrokenPipeError, ConnectionResetError):
+        pass
+    except Exception as e:
+        try:
+            err_chunk = f"data: {json.dumps({'type': 'error', 'error': str(e)}, ensure_ascii=False)}\n\n".encode("utf-8")
+            h.wfile.write(err_chunk)
+            h.wfile.flush()
+        except Exception:
+            pass

@@ -240,6 +240,27 @@
       .play-title { font-size: 12.5px; }
       .pbtn { padding: 5px 8px; font-size: 11.5px; }
     }
+    #player-options { font-size: 12px; color: #d4b483; padding: 10px; border: 1px solid #d4b48335; border-radius: 12px; }
+    #player-options label { display:flex; align-items:center; justify-content:space-between; margin-top:10px; color:#f5f2eb; }
+    #player-options input { accent-color:#d4b483; max-width:55%; }
+    #player-options summary { cursor:pointer; }
+    #pad-status { display:block; margin:10px 0; overflow-wrap:anywhere; }
+    .ejs_virtualGamepad_parent { opacity:var(--pad-opacity,1); translate:0 var(--pad-y,0px); }
+    .ejs_virtualGamepad_left { scale:var(--pad-scale,1); transform-origin:bottom left; }
+    .ejs_virtualGamepad_right { scale:var(--pad-scale,1); transform-origin:bottom right; }
+    body.pixel-view #game canvas { image-rendering: pixelated !important; }
+    .saves-drawer > * { flex-shrink:0; }
+    #game canvas.nova-canvas { display:block; width:100%!important; height:100%!important; object-fit:contain; }
+    #nova-pad { --key:min(10vw, 7.4vh, 52px); position:fixed; inset:auto 3vw max(45px,env(safe-area-inset-bottom)); z-index:12; display:flex; align-items:end; justify-content:space-between; touch-action:none; user-select:none; }
+    #nova-pad > div { display:grid; gap:3px; grid-template-columns:repeat(2,var(--key)); scale:var(--pad-scale,1); transform-origin:bottom center; }
+    #nova-pad > div:first-child { grid-template-columns:repeat(3,var(--key)); transform-origin:bottom left; }
+    #nova-pad > div:last-child { transform-origin:bottom right; }
+    #nova-pad button { background:#18191ccc; color:#f6e6ce; border:1px solid #d4b48388; border-radius:40%; height:var(--key); padding:0; font-size:clamp(10px,3vw,15px); touch-action:none; }
+    #nova-pad button.pressed { background:#d4b483; color:#18191c; }
+    #nova-pad [data-key=up], #nova-pad [data-key=down], #nova-pad [data-key=r] { grid-column:2; }
+    #nova-pad [data-key=left] { grid-column:1; }
+    #nova-pad [data-key=right] { grid-column:3; }
+    #nova-pad > div:nth-child(2) button { font-size:9px; height:30px; border-radius:12px; }
   </style>
 </head>
 <body>
@@ -251,13 +272,6 @@
       <span id="auto-pill" class="auto-pill hide-sm" style="display:none;">自动存档</span>
     </div>
     <div class="play-actions">
-      <select id="cdn-select" class="pselect hide-sm" title="EmulatorJS 加速源">
-        <option value="local">⚡ NAS 本地缓存</option>
-        <option value="jsdelivr">🌐 jsDelivr</option>
-        <option value="fastly">🌐 Fastly</option>
-        <option value="official">🌍 官方 CDN</option>
-      </select>
-      <button id="btn-nds-core" class="pbtn hide-sm" title="切换 NDS 内核" style="display:none;">⚙ 内核</button>
       <button id="btn-quick-load" class="pbtn" title="读取最新云存档 (F8)">☁ 读档</button>
       <button id="btn-quick-save" class="pbtn primary" title="保存到存档槽 1 (F5)">☁ 存档</button>
       <button id="btn-saves-drawer" class="pbtn" title="打开存档与设置菜单">☰ 菜单</button>
@@ -274,7 +288,7 @@
     <div id="loading-mask">
       <div class="ld-spinner"></div>
       <div id="ld-title" class="ld-title">正在加载模拟器内核...</div>
-      <div id="ld-sub" class="ld-sub">首次使用「NAS 本地缓存」时，手机 NAS 会自动拉取并缓存核心文件，下次打开即可离线秒开。</div>
+      <div id="ld-sub" class="ld-sub">正在准备游戏和存档…</div>
       <div id="ld-actions" class="ld-actions" style="display:none;">
         <button class="pbtn primary" onclick="switchCdnAndReload('jsdelivr')">切换 jsDelivr 镜像</button>
         <button class="pbtn" onclick="switchCdnAndReload('official')">切换官方 CDN</button>
@@ -287,7 +301,7 @@
   <div id="resume-banner">
     <span id="resume-text">检测到云端存档，是否立即恢复？</span>
     <button id="btn-resume-now" class="pbtn primary">一键恢复</button>
-    <button id="btn-resume-dismiss" class="pbtn">忽略</button>
+    <button id="btn-resume-dismiss" class="pbtn">从头开始</button>
   </div>
 
   <div id="saves-backdrop">
@@ -295,7 +309,7 @@
       <div class="drawer-head">
         <div>
           <div class="drawer-title">☁ 多槽位云存档</div>
-          <div class="drawer-sub">存档与画面截图实时同步至手机 NAS</div>
+          <div class="drawer-sub" id="save-sync" role="status">正在检查云端存档</div>
         </div>
         <button id="btn-drawer-close" class="pbtn icon-only">✕</button>
       </div>
@@ -303,7 +317,7 @@
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
         <span style="font-size:12px;color:var(--muted);">加速源：</span>
         <select id="cdn-select-drawer" class="pselect" style="flex:1;">
-          <option value="local">⚡ NAS 本地离线缓存（推荐）</option>
+          <option value="local">⚡ NAS 内置优先（推荐）</option>
           <option value="jsdelivr">🌐 jsDelivr CDN 镜像</option>
           <option value="fastly">🌐 Fastly jsDelivr 镜像</option>
           <option value="official">🌍 EmulatorJS 官方 CDN</option>
@@ -313,6 +327,7 @@
       <div id="drawer-nds-row" style="display:none;align-items:center;justify-content:space-between;gap:8px;">
         <span style="font-size:12px;color:var(--muted);">NDS 内核：</span>
         <select id="nds-engine-drawer" class="pselect" style="flex:1;">
+          <option value="desmume">DeSmuME 完整版</option>
           <option value="desmume2015">⚡ DeSmuME 2015（手机流畅抗爆音）</option>
           <option value="melonds">⚙ melonDS（高精度，手机易爆音）</option>
         </select>
@@ -337,6 +352,25 @@
         <button id="btn-drawer-fullscreen" class="pbtn" style="flex:1;justify-content:center;">⛶ 全屏切换</button>
       </div>
 
+      <details id="player-options">
+        <summary>画面、声音与手柄 · 本机独立设置</summary>
+        <label>音量<input id="volume" type="range" min="0" max="100"></label>
+        <label>像素锐化<input id="pixel" type="checkbox"></label>
+        <label>运行速度<select class="pselect" id="speed"><option value="1">正常</option><option value="2">2× 快进</option><option value="0.5">0.5× 慢速</option></select></label>
+        <label id="layout-row">双屏布局（重启生效）<select class="pselect" id="layout"><option value="Top/Bottom">上下</option><option value="Bottom/Top">下上</option><option value="Left/Right">左右</option><option value="Right/Left">右左</option><option value="Top Only">仅上屏</option><option value="Bottom Only">仅下屏</option><option value="Hybrid Top">上屏为主</option><option value="Hybrid Bottom">下屏为主</option></select></label>
+        <label>手柄大小<input id="pad-scale" type="range" min="65" max="125"></label>
+        <label>不透明度<input id="pad-opacity" type="range" min="15" max="100"></label>
+        <label>垂直位置<input id="pad-y" type="range" min="-100" max="15"></label>
+        <span id="pad-status"></span>
+        <button class="pbtn" id="pad-map">按键映射</button>
+        <button class="pbtn" id="pad-rumble" disabled>测试震动</button>
+      </details>
+      <details id="battery" hidden style="font-size:12px;line-height:1.7;color:#d4b483">
+        <summary>GBA 卡带存档 · 两个播放器互传</summary>
+        <p>先在游戏里保存，再上传。换播放器后载入卡带，在游戏开始菜单继续。即时存档仍各自独立。</p>
+        <button class="pbtn" id="ram-save">上传卡带存档</button>
+        <button class="pbtn" id="ram-load">从 NAS 载入</button>
+      </details>
       <div id="slot-list" class="slot-list"></div>
 
       <div class="hotkey-box">
@@ -350,10 +384,21 @@
 
   <script>
     const qs = new URLSearchParams(location.search);
-    const gameId = qs.get("id") || "";
+    const libraryId = qs.get('id') || '';
+    const variant = /^[a-z0-9_]{1,16}$/.test(qs.get('variant') || '') ? qs.get('variant') : '';
+    const gameId = variant ? libraryId+'-'+variant : libraryId;
+    const biosName=qs.get('bios')||'';
+    const romRev = /^\d+$/.test(qs.get("rev")) ? qs.get("rev") : "";
     const gamePath = qs.get("path") || "";
     const rawCore = qs.get("core") || "gba";
-    const ndsEngine = qs.get("engine") || ""; // "melonds" | "desmume2015"
+    const prefsKey = 'nova-game-prefs:'+gameId;
+    let prefs = {};
+    try { prefs = JSON.parse(localStorage.getItem(prefsKey)) || {}; } catch {}
+    function remember(key,value) {
+      prefs[key]=value;
+      try { localStorage.setItem(prefsKey,JSON.stringify(prefs)); } catch {}
+    }
+    const ndsEngine = variant || qs.get("engine") || prefs.engine || ""; // "melonds" | "desmume2015"
     const autoloadSlot = qs.get("autoload") || "";
     const gameCore = rawCore;
     const gameName = qs.get("name") || "复古游戏";
@@ -362,7 +407,7 @@
     const isTouchEnv = ("ontouchstart" in window) || (navigator.maxTouchPoints > 0);
     const isIOS = /iP(hone|ad|od)/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     const fskipParam = qs.get("fskip");
-    const frameSkip = fskipParam !== null ? fskipParam : "0";
+    const frameSkip = fskipParam !== null ? fskipParam : prefs.skip || "0";
 
     // iOS Safari WebAudio Unlocker (handles Autoplay suspended/interrupted state + iPhone mute switch via Playback AudioSession)
     // Does NOT modify AudioContext constructor options, preserving Android 120Hz Emscripten timing.
@@ -509,7 +554,6 @@
     document.getElementById("game-title").textContent = gameName;
     document.getElementById("core-badge").textContent = gameCore.toUpperCase();
     document.title = `${gameName} · NovaNAS 云游戏厅`;
-    document.getElementById("cdn-select").value = cdnMode;
     document.getElementById("cdn-select-drawer").value = cdnMode;
 
     if (autoSaveInterval > 0) {
@@ -550,13 +594,19 @@
       return `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
     }
 
+    function canRestart() {
+      return !gameStarted || confirm('重启会丢失尚未保存的进度，请先存档。确定重启？');
+    }
     function switchCdnAndReload(nextCdn) {
+      if (!canRestart()) {
+        document.getElementById('cdn-select-drawer').value=cdnMode;
+        return;
+      }
       const u = new URL(location.href);
       u.searchParams.set("cdn", nextCdn);
       location.href = u.toString();
     }
 
-    document.getElementById("cdn-select").addEventListener("change", (e) => switchCdnAndReload(e.target.value));
     document.getElementById("cdn-select-drawer").addEventListener("change", (e) => switchCdnAndReload(e.target.value));
 
     // Top bar collapse/expand
@@ -567,32 +617,38 @@
     document.getElementById("btn-bar-expand").onclick = () => setBarCollapsed(false);
 
     // Virtual gamepad toggle (especially useful for touch-heavy NDS games)
-    const activeNdsEngine = gameCore === "nds" ? (ndsEngine || "melonds") : "";
+    // Only choose a lighter default for new games. Keep existing save formats and overrides.
+    const hasSAB = window.crossOriginIsolated && typeof window.SharedArrayBuffer === 'function';
+    const lightNds = isTouchEnv && !hasSAB && qs.get('fresh') === '1' && !autoloadSlot;
+    const activeNdsEngine = gameCore === 'nds' ? (ndsEngine || (lightNds ? 'desmume2015' : 'melonds')) : '';
     const fskipSel = document.getElementById("fskip-drawer");
     if (fskipSel) {
       fskipSel.value = String(frameSkip);
       fskipSel.addEventListener("change", (e) => {
         const u = new URL(location.href);
+        if (!canRestart()) { e.target.value=frameSkip; return; }
+        remember("skip",e.target.value);
         u.searchParams.set("fskip", e.target.value);
         location.href = u.toString();
       });
     }
-    const ndsCoreBtn = document.getElementById("btn-nds-core");
     const ndsDrawerRow = document.getElementById("drawer-nds-row");
     const ndsDrawerSel = document.getElementById("nds-engine-drawer");
     function switchNdsEngine(nextEng, autoSlot = "") {
       const u = new URL(location.href);
-      u.searchParams.set("engine", nextEng);
+      if (!autoSlot && !canRestart()) { ndsDrawerSel.value=activeNdsEngine; return; }
+      if (autoSlot && !variant) {
+        remember('engine',nextEng);
+        u.searchParams.set('engine',nextEng);
+      } else {
+        u.searchParams.set('variant',nextEng);
+        u.searchParams.delete('engine');
+      }
       if (autoSlot) u.searchParams.set("autoload", autoSlot);
       else u.searchParams.delete("autoload");
       location.href = u.toString();
     }
     if (gameCore === "nds") {
-      if (ndsCoreBtn) {
-        ndsCoreBtn.style.display = "inline-flex";
-        ndsCoreBtn.textContent = activeNdsEngine === "desmume2015" ? "⚡ DeSmuME" : "⚙ melonDS";
-        ndsCoreBtn.onclick = () => switchNdsEngine(activeNdsEngine === "desmume2015" ? "melonds" : "desmume2015");
-      }
       if (ndsDrawerRow && ndsDrawerSel) {
         ndsDrawerRow.style.display = "flex";
         ndsDrawerSel.value = activeNdsEngine;
@@ -697,27 +753,45 @@
       }
     }
 
-    async function fetchSavesList() {
+    function rememberResume() {
+      try { localStorage.setItem('nova-resume-game',JSON.stringify({id:libraryId,variant,bios:biosName,path:gamePath,rev:romRev,core:gameCore,name:gameName,cdn:cdnMode,autosave:autoSaveInterval})); } catch {}
+    }
+    async function readSaves() {
       if (!gameId) return [];
       try {
-        const res = await fetch(`/api/games/saves?id=${encodeURIComponent(gameId)}`, { cache: "no-store" });
-        if (!res.ok) return [];
+        const ctrl = new AbortController();
+        const timer = setTimeout(()=>ctrl.abort(),12000);
+        const res = await fetch(`/api/games/saves?id=${encodeURIComponent(gameId)}`, { cache: "no-store", signal:ctrl.signal }).finally(()=>clearTimeout(timer));
+        if (!res.ok) throw new Error("游戏存档列表获取失败");
         const data = await res.json();
-        savesCache = data.saves || [];
-        const existing = savesCache.filter((s) => s.exists).sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
-        if (existing.length) latestSlot = existing[0].slot;
-        renderSlotsDrawer();
-        return savesCache;
-      } catch {
+        return data.saves || [];
+      } catch { return null; }
+    }
+    async function fetchSavesList(request = readSaves()) {
+      const entries = await request;
+      if (!entries) {
+        syncLabel.textContent="云端连接失败，请重新打开菜单刷新";
         return [];
       }
+      savesCache = entries;
+      for (const item of savesCache) if (!versions.has(item.slot)) versions.set(item.slot,item.version);
+      const existing = savesCache.filter((s) => s.exists).sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
+      if (existing.length) {
+        latestSlot = existing[0].slot;
+        rememberResume();
+      } else {
+        try { if(JSON.parse(localStorage.getItem('nova-resume-game'))?.id===libraryId) localStorage.removeItem('nova-resume-game'); } catch {}
+      }
+      renderSlotsDrawer();
+      return savesCache;
     }
 
     function renderSlotsDrawer() {
       const box = document.getElementById("slot-list");
-      if (!box) return;
+      if (!box || !backdrop.classList.contains("open")) return;
       box.innerHTML = "";
-      for (const s of savesCache) {
+      const entries=savesCache.length ? savesCache : Array.from(pending.keys(),slot=>({slot,label:slot==='auto'?'自动存档':'存档槽 '+slot}));
+      for (const s of entries) {
         const card = document.createElement("div");
         card.className = `slot-card${s.exists ? " has-data" : ""}`;
         const thumbHtml = s.has_thumb
@@ -740,64 +814,183 @@
         `;
         card.querySelector(".btn-slot-save").onclick = () => cloudSave(s.slot, false);
         card.querySelector(".btn-slot-load").onclick = () => { if (s.exists) cloudLoad(s.slot); };
-        card.querySelector(".btn-slot-del")?.addEventListener("click", async () => {
-          if (!confirm(`确定删除「${s.label}」吗？`)) return;
+        card.querySelector(".btn-slot-del")?.addEventListener("click", () => serial(async () => {
+          if (pending.has(s.slot)) throw new Error('请先处理本机副本');
+          if (!confirm(`确定删除「${s.label}」及其历史版本吗？`)) return;
           try {
             const r = await fetch("/api/games/save_delete", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ id: gameId, slot: s.slot }),
+              body: JSON.stringify({ id: gameId, slot: s.slot, version:s.version }),
             });
             if (!r.ok) throw new Error("删除失败");
+            versions.set(s.slot,"0");
             showToast(`已删除 ${s.label}`);
             await fetchSavesList();
           } catch (e) {
             showToast("删除失败：" + e.message);
           }
-        });
+        }));
+        addTransfers(card,s);
         box.appendChild(card);
       }
     }
 
-    async function cloudSave(slot = "1", silent = false) {
-      try {
-        const emu = window.EJS_emulator;
-        if (!emu || !emu.gameManager || !emu.gameManager.getState) {
-          if (!silent) showToast("请等待游戏启动完成后再存档");
-          return false;
-        }
-        const stateBytes = emu.gameManager.getState();
-        if (!stateBytes || !stateBytes.length) {
-          if (!silent) showToast("当前核心暂未返回存档数据");
-          return false;
-        }
-        if (!silent) showToast(`正在上传到「${slot === "auto" ? "自动存档" : "存档槽 " + slot}」...`);
-        const res = await fetch(`/api/games/save?id=${encodeURIComponent(gameId)}&slot=${encodeURIComponent(slot)}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/octet-stream" },
-          body: stateBytes,
-        });
-        if (!res.ok) throw new Error("上传失败");
-
-        // Best-effort upload canvas thumbnail
-        const blob = await captureCanvasBlob();
-        if (blob && blob.size > 0) {
-          fetch(`/api/games/save_thumb?id=${encodeURIComponent(gameId)}&slot=${encodeURIComponent(slot)}`, {
-            method: "POST",
-            headers: { "Content-Type": "image/jpeg" },
-            body: blob,
-          }).catch(() => {});
-        }
-        latestSlot = slot;
-        if (!silent) showToast(`☁ 已保存到「${slot === "auto" ? "自动存档" : "存档槽 " + slot}」`);
-        fetchSavesList();
-        return true;
-      } catch (e) {
-        if (!silent) showToast("云存档失败：" + e.message);
+    const versions = new Map(), pending = new Map();
+    const syncLabel = document.getElementById('save-sync');
+    let queue = Promise.resolve(), busy = 0, autoAllowed = false, initialized = false;
+    function serial(task) {
+      busy++;
+      queue = queue.then(task).catch(e => {
+        syncLabel.textContent = e.message;
+        showToast(e.message);
         return false;
+      }).finally(() => busy--);
+      return queue;
+    }
+    const localDB = new Promise(resolve => {
+      setTimeout(()=>resolve(null),4000);
+      const req = indexedDB.open('nova-player', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('pending');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = req.onblocked = () => resolve(null);
+    }).catch(() => null);
+    async function backup(slot, value) {
+      const db = await localDB;
+      if (!db) return null;
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction('pending', value === undefined ? 'readonly' : 'readwrite'), store = tx.objectStore('pending');
+        const key = `${gameId}:${slot}`;
+        const req = value === undefined ? store.get(key) : value ? store.put(value, key) : store.delete(key);
+        tx.oncomplete = () => resolve(value === undefined ? req.result : true);
+        tx.onabort = () => reject(tx.error);
+      }).catch(() => null);
+    }
+    function download(blob, filename) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    }
+    function uploadState(slot, record) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', `/api/games/save?id=${encodeURIComponent(gameId)}&slot=${slot}&version=${encodeURIComponent(record.version)}`);
+        xhr.timeout = 90000;
+        xhr.responseType = 'json';
+        xhr.upload.onprogress = e => {
+          if (e.lengthComputable) syncLabel.textContent = `同步中 ${Math.floor(100 * e.loaded / e.total)}%`;
+        };
+        xhr.onerror = xhr.ontimeout = () => reject(new Error('连接中断'));
+        xhr.onload = () => {
+          if (xhr.status === 200 && xhr.response?.version) return resolve(xhr.response.version);
+          reject(Object.assign(new Error(xhr.response?.error || '上传失败'), {status:xhr.status}));
+        };
+        xhr.send(record.data);
+      });
+    }
+    async function syncRecord(slot, record, preview) {
+      pending.set(slot, record);
+      const stored = await backup(slot, record);
+      renderSlotsDrawer();
+      let version;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try { version = await uploadState(slot, record); break; }
+        catch (e) {
+          if (attempt || (e.status && e.status < 500)) {
+            throw new Error(`${e.message} · ${stored ? '已暂存本机' : '仅保留在本页'}，请在菜单处理`);
+          }
+          await new Promise(r => setTimeout(r, 800));
+        }
+      }
+      versions.set(slot, version);
+      pending.delete(slot);
+      await backup(slot, null);
+      latestSlot = slot;
+      syncLabel.textContent = '已同步 · ' + new Date().toLocaleTimeString();
+      if (preview) preview.then(blob => {
+        if (blob) fetch(`/api/games/save_thumb?id=${encodeURIComponent(gameId)}&slot=${slot}&version=${version}`, {method:'POST', body:blob}).catch(()=>{});
+      }).catch(()=>{});
+      rememberResume();
+      const saved = savesCache.find(item=>item.slot===slot);
+      if (saved) Object.assign(saved,{exists:true, version, size:record.data.size, mtime:Date.now()/1000});
+      if (!thisLeaving && backdrop.classList.contains('open')) await fetchSavesList();
+      return true;
+    }
+    function cloudSave(slot = '1', silent = false) {
+      return serial(async () => {
+        if (!gameStarted || !initialized) throw new Error('请等待游戏与存档初始化');
+        if (pending.has(slot)) throw new Error('此槽有待同步副本，请在菜单重试或导出');
+        if (!versions.has(slot)) {
+          const data=await window.EJS_emulator?.gameManager?.getState?.();
+          if (data?.length) {
+            const record={version:'0',data:new Blob([data])};
+            pending.set(slot,record); renderSlotsDrawer();
+            const saved=await backup(slot,record);
+            throw new Error(saved ? '无法核对云端版本，已暂存本机' : '无法核对云端版本，当前进度仅留在本页');
+          }
+          throw new Error('尚未获取云端版本，请打开菜单刷新');
+        }
+        if (slot === 'auto' && !autoAllowed && (silent || !confirm('尚未恢复进度，确定用当前画面覆盖自动档？'))) return false;
+        const state = await window.EJS_emulator?.gameManager?.getState?.();
+        if (!state?.length) throw new Error('核心未返回存档数据');
+        const ok = await syncRecord(slot, {version:versions.get(slot), data:new Blob([state])}, silent ? null : captureCanvasBlob());
+        if (!silent) showToast('云存档已同步');
+        if (slot === 'auto') autoAllowed = true;
+        return ok;
+      });
+    }
+    function addTransfers(card, s) {
+      const row = document.createElement('div');
+      row.className = 'slot-btns';
+      row.style.flexWrap = 'wrap';
+      card.append(row);
+      function button(label, fn) {
+        const el = document.createElement('button');
+        el.className = 'pbtn'; el.textContent = label; el.onclick = fn; row.append(el);
+      }
+      const slot = s.slot, record = pending.get(slot);
+      const filename = `${gameName}-${slot}.state`;
+      if (record) {
+        button('重试同步', () => serial(() => pending.get(slot) === record && syncRecord(slot, record)));
+        button('导出本机', () => download(record.data, filename));
+        button('丢弃本机', () => serial(async () => {
+          if (pending.get(slot) !== record || !confirm('确认丢弃未同步的本机副本？')) return;
+          await backup(slot,null); pending.delete(slot);
+          if (slot==='auto') autoAllowed=false;
+          await fetchSavesList();
+          syncLabel.textContent = '已丢弃本机副本';
+        }));
+      }
+      if (s.exists) button('导出', () => serial(async () => {
+        const r = await fetch(`/api/games/save?id=${encodeURIComponent(gameId)}&slot=${slot}&version=${s.version}`);
+        if (!r.ok) throw new Error('导出失败，请刷新');
+        download(await r.blob(), filename);
+      }));
+      if (record) return;
+      button('导入', () => {
+        const input = document.createElement('input'); input.type = 'file';
+        input.onchange = () => serial(async () => {
+          const data = input.files[0];
+          if (!data?.size || data.size > 48*1024*1024) throw new Error('请选择 48 MB 以内的非空存档');
+          if (!pending.has(slot) && confirm(`导入到${s.label}？请确认核心兼容。`)) {
+            if (slot==='auto') autoAllowed=false;
+            await syncRecord(slot,{data,version:s.version});
+          }
+        }); input.click();
+      });
+      for (const revision of s.history || []) {
+        button('回滚 · '+new Date(Number(revision)/1e6).toLocaleString(), () => serial(async () => {
+          if (pending.has(slot) || !confirm('回滚到该版本？当前云档会保留在历史中。')) return;
+          const r = await fetch('/api/games/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:gameId,slot,revision,version:s.version})});
+          const result = await r.json();
+          if (!r.ok) throw new Error(result.error);
+          if (slot==='auto') autoAllowed=false;
+          versions.set(slot,result.version); await fetchSavesList(); showToast('已回滚，点击读取恢复');
+        }));
       }
     }
-
     function detectSaveNdsEngine(buf) {
       if (!buf || buf.length < 32) return "";
       const head = String.fromCharCode(...buf.slice(0, Math.min(64, buf.length)));
@@ -806,24 +999,34 @@
       return "";
     }
 
-    async function cloudLoad(slot) {
+    function cloudLoad(slot) { return serial(() => loadSlot(slot)); }
+    async function loadSlot(slot) {
+      autoAllowed = false;
       try {
         const emu = window.EJS_emulator;
         if (!gameStarted || !emu || !emu.gameManager || !emu.gameManager.loadState) {
           showToast("请等待游戏进入画面后再读档");
           return;
         }
-        const targetSlot = slot || latestSlot || "1";
+        const targetSlot = slot === 'latest' ? latestSlot : slot || latestSlot;
+        const version = savesCache.find(s=>s.slot===targetSlot)?.version;
+        if (!version) throw new Error('请刷新云端存档');
         showToast(`正在恢复「${targetSlot === "auto" ? "自动存档" : "存档槽 " + targetSlot}」...`);
-        const res = await fetch(`/api/games/save?id=${encodeURIComponent(gameId)}&slot=${encodeURIComponent(targetSlot)}`, { cache: "no-store" });
-        if (res.status === 404) { showToast("该槽位暂无云存档"); return; }
-        if (!res.ok) throw new Error("下载存档失败");
-        const buf = new Uint8Array(await res.arrayBuffer());
+        const ctrl = new AbortController();
+        const timeout = setTimeout(() => ctrl.abort(), 30000);
+        let buf;
+        try {
+          const res = await fetch(`/api/games/save?id=${encodeURIComponent(gameId)}&slot=${encodeURIComponent(targetSlot)}&version=${version}`, {cache:'no-store',signal:ctrl.signal});
+          if (res.status === 404) { showToast("该槽位暂无云存档"); return; }
+          if (!res.ok) throw new Error("下载存档失败");
+          buf = new Uint8Array(await res.arrayBuffer());
+        } finally { clearTimeout(timeout); }
 
         // Detect NDS core mismatch (melonDS vs DeSmuME states are incompatible)
         if (gameCore === "nds") {
           const saveEng = detectSaveNdsEngine(buf);
-          if (saveEng && saveEng !== activeNdsEngine) {
+          if (saveEng && saveEng !== activeNdsEngine && !(saveEng==='desmume2015' && activeNdsEngine==='desmume')) {
+            if (variant) throw new Error('存档核心不匹配，请切回保存时的核心');
             const label = saveEng === "melonds" ? "melonDS" : "DeSmuME 2015";
             if (confirm(`该存档是在 ${label} 内核下保存的，与当前内核不兼容。\n是否自动切换到 ${label} 并立即恢复存档？`)) {
               switchNdsEngine(saveEng, targetSlot);
@@ -832,8 +1035,10 @@
           }
         }
 
-        emu.gameManager.loadState(buf);
-        if (emu.paused && typeof emu.play === "function") {
+        if (!buf.length || await emu.gameManager.loadState(buf) === false) throw new Error('存档无法读取');
+        versions.set(targetSlot,version);
+        autoAllowed = true;
+        if (!document.hidden && emu.paused && typeof emu.play === "function") {
           emu.play();
         }
         document.getElementById("saves-backdrop").classList.remove("open");
@@ -848,7 +1053,8 @@
     const backdrop = document.getElementById("saves-backdrop");
     document.getElementById("btn-saves-drawer").onclick = () => {
       backdrop.classList.add("open");
-      fetchSavesList();
+      renderSlotsDrawer();
+      serial(() => fetchSavesList());
     };
     document.getElementById("btn-drawer-close").onclick = () => backdrop.classList.remove("open");
     backdrop.addEventListener("click", (e) => {
@@ -857,15 +1063,22 @@
 
     document.getElementById("btn-quick-save").onclick = () => cloudSave("1", false);
     document.getElementById("btn-quick-load").onclick = async () => {
-      if (!savesCache.length) await fetchSavesList();
-      cloudLoad(latestSlot);
+      serial(async()=>{ await fetchSavesList(); return loadSlot(latestSlot); });
     };
 
     // Back button with optional auto-save before leaving
     document.getElementById("btn-back").onclick = async () => {
+      if (thisLeaving) return;
+      thisLeaving = true;
+      await queue;
       if (gameStarted && autoSaveInterval > 0) {
-        showToast("正在自动云存档后返回...", 1500);
-        await cloudSave("auto", true);
+        const saved = autoAllowed && await cloudSave('auto', true);
+        if (!saved && !confirm('自动存档未完成。确定不保存当前进度并离开？取消可留在游戏中重试。')) {
+          thisLeaving = false; return;
+        }
+      }
+      if (pending.size && !confirm('还有未同步的存档，确定离开？可取消并在菜单中导出。')) {
+        thisLeaving=false; return;
       }
       if (history.length > 1) history.back();
       else location.href = "/";
@@ -873,6 +1086,7 @@
 
     // Keyboard shortcuts
     window.addEventListener("keydown", (e) => {
+      if (e.repeat && ["F5","F8","F9"].includes(e.key)) { e.preventDefault(); return; }
       if (e.key === "F5") {
         e.preventDefault();
         cloudSave("1", false);
@@ -888,7 +1102,7 @@
     // Play telemetry
     function reportPlayMeta(action, seconds = 0) {
       if (!gameId) return;
-      const body = JSON.stringify({ action, id: gameId, seconds });
+      const body = JSON.stringify({ action, id: libraryId, seconds });
       if (action === "ping" && navigator.sendBeacon) {
         navigator.sendBeacon("/api/games/meta", new Blob([body], { type: "application/json" }));
         return;
@@ -900,28 +1114,46 @@
       }).catch(() => {});
     }
 
-    reportPlayMeta("start");
-    pingTimer = setInterval(() => {
+    let thisLeaving = false, pausedByPage = false, playedMs = 0, running = false;
+    function tick(flush=false) {
+      if (!gameStarted) return;
       const now = Date.now();
-      const sec = Math.round((now - lastPingTs) / 1000);
-      lastPingTs = now;
-      if (sec > 0 && !document.hidden) reportPlayMeta("ping", sec);
-    }, 30000);
-    window.addEventListener("pagehide", () => {
-      const sec = Math.round((Date.now() - lastPingTs) / 1000);
-      if (sec > 2) reportPlayMeta("ping", sec);
+      if (running) playedMs += Math.min(2000, Math.max(0,now-lastPingTs));
+      lastPingTs=now;
+      running = !document.hidden && !window.EJS_emulator?.paused;
+      if (playedMs >= 60000 || flush) {
+        const seconds=Math.floor(playedMs/1000);
+        if (seconds) reportPlayMeta('ping', seconds);
+        playedMs %= 1000;
+      }
+    }
+    function visibility(hidden) {
+      if (!gameStarted) return;
+      const emu=window.EJS_emulator;
+      tick(true);
+      if (hidden) {
+        running=false;
+        if (emu && !emu.paused && emu.pause) { emu.pause(); pausedByPage=true; }
+      } else if (pausedByPage) {
+        pausedByPage=false; emu?.play?.(); tick();
+      }
+    }
+    document.addEventListener('visibilitychange',()=>visibility(document.hidden));
+    window.addEventListener('pagehide',()=>visibility(true));
+    window.addEventListener('pageshow',()=>{ thisLeaving=false; visibility(document.hidden); });
+    window.addEventListener('beforeunload',e=>{
+      if (!thisLeaving && (busy || pending.size)) { e.preventDefault(); e.returnValue=''; }
     });
 
     // EmulatorJS configuration
-    const hasSAB = typeof window.SharedArrayBuffer === "function";
-    const enableThreads = hasSAB && (gameCore === "nds" || gameCore === "n64" || gameCore === "psx");
+    const enableThreads = hasSAB && ['nds','n64','psx','psp','dos'].includes(gameCore);
     const perfStatusEl = document.getElementById("drawer-perf-status");
     const httpsBtn = document.getElementById("btn-drawer-https");
     if (perfStatusEl) {
       if (enableThreads) {
-        perfStatusEl.textContent = "⚡ 多核加速已开启 (WebWorker) · 120Hz 音频优化";
+        perfStatusEl.textContent = '浏览器支持多线程 · 已申请启用';
       } else {
-        perfStatusEl.textContent = isTouchEnv ? "单线程模式 · 已启用 120Hz 音频防爆音" : "标准模式";
+        perfStatusEl.textContent = '标准模式 · '+(variant || activeNdsEngine || gameCore);
         if (httpsBtn && gameCore === "nds" && location.protocol !== "https:") {
           fetch("/api/auth/status").then(r => r.json()).then(status => {
             if (!status.wan_url) return;
@@ -937,8 +1169,22 @@
     }
 
     window.EJS_player = "#game";
-    window.EJS_core = gameCore === "nds" ? activeNdsEngine : gameCore;
-    window.EJS_gameUrl = `/api/files/raw?path=${encodeURIComponent(gamePath)}`;
+    window.EJS_core = variant || activeNdsEngine || gameCore;
+    if (variant) {
+      window.EJS_gameName=gameId;
+      document.getElementById('core-badge').textContent = variant==='nova_mgba'?'GBA · 备用':variant;
+    }
+    if (/^[a-zA-Z0-9_-]+\.(bin|rom|img)$/.test(biosName)) {
+      window.EJS_biosUrl='/api/games/bios/'+biosName;
+    }
+    // The cached loader takes the filename before '?' for arcade sets and disc images.
+    const needName = /\.(zip|iso|chd|cso|pbp|bin|dosz)$/i.test(gamePath) ||
+      !['gba','gb','nds','nes','snes','n64','segaMD','segaMS','segaGG','atari2600','pce'].includes(gameCore);
+    window.EJS_gameUrl = needName ? `/api/games/rom/${encodeURIComponent(gamePath.split('/').pop())}?id=${encodeURIComponent(libraryId)}`
+                                  : `/api/files/raw?path=${encodeURIComponent(gamePath)}`;
+    if (romRev) window.EJS_gameUrl += '&rev=' + romRev;
+    // Avoid writing large disc images into mobile storage alongside save backups.
+    window.EJS_CacheLimit = isTouchEnv ? 256 * 1024 * 1024 : 1024 * 1024 * 1024;
     window.EJS_pathtodata = dataBase;
     window.EJS_language = "zh-CN";
     window.EJS_color = "#d4b483";
@@ -949,7 +1195,7 @@
 
     // Core-specific optimizations
     if (gameCore === "nds") {
-      window.EJS_defaultOptions = activeNdsEngine === "desmume2015"
+      window.EJS_defaultOptions = activeNdsEngine !== "melonds"
         ? {
             desmume_pointer_type: "touch",
             desmume_frameskip: String(frameSkip),
@@ -966,8 +1212,61 @@
       };
     }
 
+    const option = id => document.getElementById(id);
+    for (const [key,initial] of Object.entries({'pad-scale':100,'pad-opacity':100,'pad-y':0, volume:50})) {
+      const el=option(key);
+      el.value=prefs[key] ?? initial;
+      const apply=()=>{
+        if (key==='volume') {
+          window.EJS_volume=Number(el.value)/100;
+          if (gameStarted) {
+            const emu=window.EJS_emulator;
+            if (emu?.setVolume) { emu.volume=window.EJS_volume; emu.setVolume(emu.volume); }
+          }
+        } else document.body.style.setProperty('--'+key,key==='pad-y' ? el.value+'px' : String(el.value/100));
+      };
+      el.oninput=()=>{ remember(key,el.value); apply(); };
+      apply();
+    }
+    option('pixel').checked=!!prefs.pixel;
+    document.body.classList.toggle('pixel-view',!!prefs.pixel);
+    option('pixel').onchange=e=>{remember('pixel',e.target.checked);document.body.classList.toggle('pixel-view',e.target.checked);};
+    if (gameCore==='nds') {
+      const layout=option('layout');
+      if(activeNdsEngine!=='melonds') layout.querySelectorAll('[value^="Hybrid"]').forEach(el=>el.remove());
+      layout.value=prefs.layout || 'Top/Bottom';
+      window.EJS_defaultOptions[activeNdsEngine==='melonds'?'melonds_screen_layout':'desmume_screens_layout']=layout.value || 'Top/Bottom';
+      layout.onchange=()=>{remember('layout',layout.value);showToast('已保存，下次启动生效');};
+    } else option('layout-row').remove();
+    option('speed').onchange=e=>{
+      const gm=window.EJS_emulator?.gameManager, speed=Number(e.target.value);
+      if(!gm) return;
+      gm.setFastForwardRatio?.(2); gm.setSlowMotionRatio?.(2);
+      gm.toggleFastForward?.(speed>1); gm.toggleSlowMotion?.(speed<1);
+    };
+    function controller() {
+      try { return Array.from(navigator.getGamepads?.() || []).find(Boolean); } catch { return null; }
+    }
+    function padUpdate() {
+      const pad=controller();
+      option('pad-status').textContent=pad ? '已连接 · '+pad.id : '未检测到手柄，连接后按任意键';
+      option('pad-rumble').disabled=!pad?.vibrationActuator?.playEffect;
+    }
+    for (const event of ['gamepadconnected','gamepaddisconnected']) window.addEventListener(event,padUpdate);
+    option('player-options').ontoggle=padUpdate;
+    option('pad-rumble').onclick=async()=>{
+      try { await controller().vibrationActuator.playEffect('dual-rumble',{duration:200,weakMagnitude:.4,strongMagnitude:.5}); }
+      catch { showToast('当前设备不支持震动'); }
+    };
+    option('pad-map').onclick=()=>{
+      const btn=document.querySelector('#game [data-btn="gamepad"],#game [data-button="gamepad"],#game [aria-label="Control Settings"],#game [aria-label="控制设置"]');
+      backdrop.classList.remove('open');
+      if(btn) btn.click(); else showToast('打开模拟器底部手柄图标，在控制设置中映射按键');
+    };
+
     // Inject RetroArch 120Hz high-refresh anti-crackling config BEFORE core starts
     window.EJS_ready = () => {
+      document.getElementById('ld-sub').textContent='核心就绪 · 正在启动游戏';
       try {
         const emu = window.EJS_emulator;
         if (emu) {
@@ -981,19 +1280,39 @@
               { name: "video_vsync", default: "false", isString: false }
             );
           }
-          if (typeof emu.startButtonClicked === "function") {
-            emu.startButtonClicked(new Event("click"));
-          }
+          const start = document.querySelector('.ejs_start_button');
+          if (start) start.click();
+          else if (!emu.started) playerError('当前加载器没有提供启动按钮，请切换镜像。');
         }
       } catch (e) {
-        console.warn("EJS_ready auto-start error:", e);
+        playerError('核心初始化失败：'+e.message);
       }
     };
 
     window.EJS_onGameStart = async () => {
+      if (gameStarted) return;
+      const actualCore=window.EJS_emulator?.getCore?.();
+      if (variant && actualCore && actualCore!==variant) {
+        window.EJS_emulator.pause?.();
+        playerError('加载的核心和选择不符，已暂停以保护存档。');
+        return;
+      }
       gameStarted = true;
+      if (activeNdsEngine && !variant) remember('engine', activeNdsEngine);
+      clearTimeout(slowTimer);
+      reportPlayMeta('start'); visibility(document.hidden);
+      pingTimer=setInterval(tick,1000);
+      if (isTouchEnv && matchMedia('(orientation: landscape)').matches) setBarCollapsed(true);
       attachNdsTouchBridge();
-      document.getElementById("loading-mask").classList.add("hidden");
+      const gm=window.EJS_emulator?.gameManager;
+      setupBattery(gm);
+      option('speed').options[1].disabled=!gm?.toggleFastForward;
+      option('speed').options[2].disabled=!gm?.toggleSlowMotion;
+      option('volume').disabled=!window.EJS_emulator?.setVolume;
+      if (prefs.volume != null && !option('volume').disabled) option('volume').oninput();
+      const mask = document.getElementById('loading-mask');
+      if (autoloadSlot) option('ld-sub').textContent = '正在恢复存档…';
+      else mask.classList.add('hidden');
       // Watch AudioContext state on iOS/mobile to surface unlock pill if Safari suspended WebAudio
       clearInterval(audioWatchTimer);
       updateAudioUnlockPill();
@@ -1002,9 +1321,25 @@
         updateAudioUnlockPill();
         if (++watchTicks >= 12) clearInterval(audioWatchTimer);
       }, 700);
-      const saves = await fetchSavesList();
-      if (autoloadSlot) {
-        setTimeout(() => cloudLoad(autoloadSlot), 400);
+      const saves = await serial(async () => {
+        const [entries, backups] = await Promise.all([fetchSavesList(startupSaves), startupBackups]);
+        for (const [slot, record] of backups) {
+          if (record) pending.set(slot,record);
+        }
+        initialized=true;
+        autoAllowed=entries.length>0 && !entries.some(v=>v.exists) && !pending.size && !autoloadSlot;
+        syncLabel.textContent=pending.size ? '有待同步副本，请重试或导出' : entries.length ? '已连接云存档' : '未能获取云端版本';
+        if (pending.size) { backdrop.classList.add('open'); showToast(syncLabel.textContent); }
+        renderSlotsDrawer(); return entries;
+      });
+      if (variant==='nova_mgba' && qs.has('battery')) {
+        autoAllowed=false;
+        showToast('请在游戏内读档。自动档已保护，可手动存入。');
+      } else if (autoloadSlot && !pending.size && saves.some(s=>s.exists)) {
+        await cloudLoad(autoloadSlot);
+      } else if (autoloadSlot && !pending.size) {
+        autoAllowed = saves.length > 0;
+        showToast(saves.length ? '没有可恢复的存档，已从头开始' : '未能读取云存档，自动覆盖已暂停');
       } else {
         const existing = saves.filter((s) => s.exists).sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
         if (existing.length) {
@@ -1012,15 +1347,19 @@
           const banner = document.getElementById("resume-banner");
           document.getElementById("resume-text").textContent = `检测到「${newest.label}」(${fmtRelTime(newest.mtime)})，是否立即恢复？`;
           document.getElementById("btn-resume-now").onclick = () => cloudLoad(newest.slot);
-          document.getElementById("btn-resume-dismiss").onclick = () => banner.classList.remove("show");
+          document.getElementById("btn-resume-dismiss").onclick = () => {
+            if (saves.some(s=>s.slot==='auto' && s.exists) && !confirm('从头开始后，下一次自动保存会替换原自动档。确定继续？')) return;
+            autoAllowed=true; banner.classList.remove("show");
+          };
           banner.classList.add("show");
-          setTimeout(() => banner.classList.remove("show"), 9000);
+
         }
       }
+      mask.classList.add('hidden');
       if (autoSaveInterval > 0) {
         clearInterval(autoSaveTimer);
         autoSaveTimer = setInterval(() => {
-          if (!document.hidden && gameStarted) cloudSave("auto", true);
+          if (running && !busy && !thisLeaving && autoAllowed && !pending.has("auto")) cloudSave("auto", true);
         }, autoSaveInterval * 1000);
       }
     };
@@ -1034,22 +1373,172 @@
     }, 15000);
 
     // Load EmulatorJS loader script
-    const s = document.createElement("script");
-    s.src = dataBase + "loader.js";
-    s.onload = () => {
+    function loadEngine(attempt=0) {
+      if (!attempt && cdnMode === 'local') {
+        for (const [file, as] of [['emulator.min.js','script'], ['emulator.min.css','style'], ['localization/zh-CN.json','fetch']]) {
+          const hint = document.createElement('link');
+          hint.rel = 'preload'; hint.as = as; hint.href = dataBase + file;
+          if (as === 'fetch') hint.crossOrigin = 'anonymous';
+          document.head.append(hint);
+        }
+      }
+      const script = document.createElement('script');
+      script.src = dataBase + 'loader.js';
+      script.onload = () => {
+        if (!gameStarted) document.getElementById('ld-sub').textContent='加载器已就绪 · 正在初始化核心和游戏';
+      };
+      script.onerror = () => {
+        if (!attempt) return setTimeout(()=>loadEngine(1),800);
+        clearTimeout(slowTimer);
+        document.getElementById('ld-title').textContent='加载失败，请切换镜像或返回游戏厅';
+        document.getElementById('ld-actions').style.display='flex';
+      };
+      document.body.appendChild(script);
+    }
+    // Cartridge saves differ from emulator snapshots. Only the two mGBA
+    // players share this manual transfer slot, never the auto-save queue.
+    const ramId = libraryId+'-battery';
+    const ramURL = `/api/games/save?id=${encodeURIComponent(ramId)}&slot=1`;
+    async function ramInfo() {
+      const res = await fetch(`/api/games/saves?id=${encodeURIComponent(ramId)}`,{cache:'no-store'});
+      if (!res.ok) throw new Error('无法确认卡带存档版本');
+      return (await res.json()).saves.find(s=>s.slot==='1');
+    }
+    async function readBattery(version) {
+      const res=await fetch(ramURL+'&version='+encodeURIComponent(version),{cache:'no-store'});
+      if (!res.ok) throw new Error('卡带存档已变化，请重新选择');
+      const data=new Uint8Array(await res.arrayBuffer());
+      if (!data.length || data.length>1024*1024) throw new Error('卡带存档大小异常');
+      return data;
+    }
+    function setupBattery(gm) {
+      if (gameCore!=='gba' || !gm?.getSaveFile) return;
+      option('battery').hidden=false;
+      option('ram-save').onclick=()=>serial(async()=>{
+        const info=await ramInfo();
+        if (info.exists && !confirm(`替换 NAS 上${fmtRelTime(info.mtime)}的卡带存档？`)) return;
+        const data=await gm.getSaveFile();
+        const blob=data instanceof Blob ? data : new Blob([data||new Uint8Array()]);
+        if (!blob.size || blob.size>1024*1024) throw new Error('请先在游戏内保存进度');
+        const bytes=new Uint8Array(await blob.arrayBuffer());
+        if (bytes.every(n=>n===255) || bytes.every(n=>n===0)) throw new Error('当前卡带存档为空，请先在游戏内保存');
+        const res=await fetch(ramURL+'&version='+info.version,{method:'POST',body:blob});
+        if (!res.ok) throw new Error('同步失败，请检查网络与云端版本');
+        showToast('卡带存档已上传，可在另一个 mGBA 播放器读取');
+      });
+      option('ram-load').onclick=()=>serial(async()=>{
+        const info=await ramInfo();
+        if (!info?.exists) throw new Error('尚未上传卡带存档');
+        if (!confirm('将重新载入游戏，并使用 NAS 卡带存档。当前未保存进度会丢失，确定继续？')) return;
+        if (variant==='nova_mgba') {
+          const url=new URL(location.href);
+          url.searchParams.set('battery',info.version); url.searchParams.delete('autoload');
+          thisLeaving=true; location.replace(url); return;
+        }
+        const data=await readBattery(info.version);
+        const path=gm.getSaveFilePath?.();
+        if (!path || !gm.FS || !gm.loadSaveFiles) throw new Error('当前核心不支持卡带导入');
+        autoAllowed=false;
+        gm.FS.writeFile(path,data); gm.loadSaveFiles();
+        option('resume-banner').classList.remove('show'); backdrop.classList.remove('open');
+        showToast('卡带已载入，请在游戏中读档。自动档已保护，可手动存入。');
+      });
+    }
+
+    function playerError(message) {
       clearTimeout(slowTimer);
-      setTimeout(() => {
-        document.getElementById("loading-mask").classList.add("hidden");
-      }, 1500);
-    };
-    s.onerror = () => {
-      clearTimeout(slowTimer);
-      document.getElementById("ld-title").textContent = "模拟器内核加载失败";
-      document.getElementById("ld-sub").textContent = `无法从当前源 (${cdnMode}) 加载 loader.js，可尝试切换其他镜像源。`;
-      document.getElementById("ld-actions").style.display = "flex";
-    };
-    document.body.appendChild(s);
-    fetchSavesList();
+      option('ld-title').textContent='暂时不能启动';
+      option('ld-sub').textContent=message;
+      option('ld-actions').style.display='flex';
+      if (variant) {
+        const fallback=document.createElement('button');
+        fallback.className='pbtn primary'; fallback.textContent='本次改用原版';
+        fallback.onclick=()=>{
+          const url=new URL(location.href);
+          for (const key of ['variant','autoload','engine']) url.searchParams.delete(key);
+          location.replace(url);
+        };
+        option('ld-actions').prepend(fallback);
+      }
+    }
+
+    function buildTouchPad(player) {
+      const pad=document.createElement('div');
+      pad.id='nova-pad'; pad.className='ejs_virtualGamepad_parent';
+      const held=new Map();
+      function release(id) {
+        const key=held.get(id);
+        if (!key) return;
+        held.delete(id);
+        if (![...held.values()].includes(key)) {
+          key.classList.remove('pressed'); player.pressUp(key.dataset.key);
+        }
+      }
+      for (const group of [['l','up','left','right','down'],['select','start'],['r','b','a']]) {
+        const zone=document.createElement('div');
+        for (const key of group) {
+          const btn=document.createElement('button');
+          btn.textContent=({up:'▲',down:'▼',left:'◀',right:'▶'})[key]||key.toUpperCase();
+          btn.dataset.key=key;
+          btn.onpointerdown=e=>{
+            e.preventDefault(); btn.setPointerCapture(e.pointerId);
+            held.set(e.pointerId,btn); btn.classList.add('pressed'); player.pressDown(key);
+          };
+          btn.onlostpointercapture=btn.onpointerup=btn.onpointercancel=e=>release(e.pointerId);
+          zone.append(btn);
+        }
+        pad.append(zone);
+      }
+      window.addEventListener('blur',()=>{for(const id of held.keys()) release(id);});
+      document.body.append(pad);
+    }
+
+    async function launchGba() {
+      if (!/\.gba$/i.test(gamePath)) throw new Error('备用播放器只能打开未压缩的 .gba 文件');
+      const base='/api/games/ejs/nova-v1/';
+      option('ld-sub').textContent='加载 Nostalgist 和 mGBA…';
+      const [response] = await Promise.all([fetch(window.EJS_gameUrl), new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.onload=resolve; script.onerror=()=>reject(new Error('无法下载备用播放器'));
+        script.src=base+'nostalgist.umd.js'; document.body.append(script);
+      })]);
+      const canvas=document.createElement('canvas');
+      canvas.className='nova-canvas'; option('game').append(canvas);
+      if (!response.ok) throw new Error('游戏文件读取失败');
+      const rom=new File([await response.blob()], gameId+'.gba');
+      const version=qs.get('battery');
+      const sram=version ? new Blob([await readBattery(version)]) : undefined;
+      if (version) {
+        const url = new URL(location.href); url.searchParams.delete('battery'); history.replaceState(null,'',url);
+      }
+      const player=await Nostalgist.launch({element:canvas,core:'mgba',rom,sram,cache:false,
+        resolveCoreJs:()=>base+'mgba_libretro.js',resolveCoreWasm:()=>base+'mgba_libretro.wasm',
+        retroarchConfig:{savestate_thumbnail_enable:false, rewind_enable:false}});
+      window.EJS_emulator={
+        paused:false,
+        pause(){player.pause();this.paused=true;}, play(){player.resume();this.paused=false;},
+        gameManager:{
+          async getState(){const {state}=await player.saveState();return new Uint8Array(await state.arrayBuffer());},
+          loadState:bytes=>player.loadState(new Blob([bytes])),
+          getSaveFile:()=>player.saveSRAM()
+        }
+      };
+      if (isTouchEnv) buildTouchPad(player);
+      for(const id of ['pad-map','drawer-fskip-row']) option(id).style.display='none';
+      option('cdn-select-drawer').parentElement.style.display='none';
+      await window.EJS_onGameStart();
+    }
+
+    // Overlap network and local reads with core compilation. Apply only after game start.
+    const startupSaves = readSaves();
+    const startupBackups = Promise.all(['auto','1','2','3','4'].map(async slot=>[slot, await backup(slot)]));
+    if (variant==='nova_mgba' && gameCore==='gba') {
+      launchGba().catch(e=>playerError(e.message));
+    } else if (['psp','dos'].includes(gameCore) && !enableThreads) {
+      playerError('当前页面未开启多线程。请用 HTTPS 打开 NAS，并使用支持跨源隔离的浏览器。');
+    } else if (gameCore==='psp' && !document.createElement('canvas').getContext('webgl2')) {
+      playerError('此设备的浏览器未提供 WebGL 2，无法启动 PSP。');
+    } else loadEngine();
   </script>
 </body>
 </html>

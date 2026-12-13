@@ -10,6 +10,8 @@
     files: "文件管理",
     media: "相册与影音",
     comics: "漫画书架",
+    books: "私人书房",
+    camera: "家庭监控",
     anime: "影视中心",
     drama: "短剧剧场",
     iptv: "影视中心",
@@ -712,15 +714,27 @@
 
   const AI_FILE_LINK_ICON = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`;
 
+  function extractApiFilePath(href) {
+    const raw = String(href || "").trim().replace(/&amp;/g, "&");
+    const m = raw.match(/^\/api\/(?:files\/(?:raw|download)|ai\/artifact)\?(.+)$/i);
+    if (!m) return "";
+    try {
+      const sp = new URLSearchParams(m[1]);
+      return (sp.get("path") || "").trim();
+    } catch (_) {
+      return "";
+    }
+  }
+
   function isLikelyArtifactPath(p) {
     const s = String(p || "").trim();
     if (!s || s.length > 360) return false;
     if (/^(?:https?:|javascript:|data:|mailto:|#)/i.test(s)) return false;
-    if (s.startsWith("/api/")) return false;
+    if (s.startsWith("/api/")) return Boolean(extractApiFilePath(s));
     if (s.startsWith("file://")) return true;
     const hasExt = /\.[a-zA-Z0-9]{1,8}(?:#L\d+(?:-L?\d+)?)?$/.test(s);
     if (!hasExt) return false;
-    return /^(?:\/sdcard\/NAS\/|\/storage\/emulated\/0\/NAS\/|\/SDCard\/|\/(?:Files|Notes|Photos|Movies|Music|Downloads|Games|Comics)\/|~\/novanas\/|\/data\/data\/com\.termux\/files\/home\/novanas\/|\/tmp\/|static\/|agent_workspace\/)/i.test(s);
+    return /^(?:\/sdcard\/NAS\/|\/storage\/emulated\/0\/NAS\/|\/SDCard\/|\/(?:Files|Notes|Photos|Movies|Music|Downloads|Games|Comics|projectai|Projects)\/|~\/novanas\/|\/data\/data\/com\.termux\/files\/home\/novanas\/|\/tmp\/|static\/|agent_workspace\/)/i.test(s);
   }
 
   function isSafeLocalLinkTarget(t) {
@@ -764,20 +778,73 @@
 
     const fmtInline = (line) => {
       let x = escapeHtml(line);
-      // Markdown links: external http(s) OR local/NAS artifact files
-      x = x.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (full, lbl, href) => {
-        if (/^https?:\/\//i.test(href)) {
-          return `<a href="${href}" target="_blank" rel="noopener">${lbl}</a>`;
+      // 1. Markdown images ![alt](url) -> live inline SVG/HTML iframe or responsive image
+      x = x.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (full, alt, rawHref) => {
+        const href = rawHref.replace(/&amp;/g, "&");
+        const apiPath = extractApiFilePath(href);
+        const targetPath = apiPath || (isSafeLocalLinkTarget(href) ? href : "");
+        if (targetPath) {
+          const info = classifyArtifactExt(targetPath);
+          const enc = encodeURIComponent(targetPath);
+          const rawUrl = `/api/ai/artifact?path=${enc}&mode=raw`;
+          const dlUrl = `/api/ai/artifact?path=${enc}&mode=download`;
+          if (info.kind === "svg" || info.kind === "html") {
+            return `
+              <div class="ai-art-live-card ai-inline-media-card">
+                <div class="ai-art-live-bar">
+                  <div class="ai-art-live-info">
+                    <span class="ai-art-ext-badge">${escapeHtml(info.badge)}</span>
+                    <span class="ai-art-live-name" title="${escapeHtml(targetPath)}">${alt || escapeHtml(targetPath.split("/").pop() || "")}</span>
+                  </div>
+                  <div class="btn-group">
+                    <button type="button" class="btn btn-xs btn-primary ai-art-open-btn" data-artifact-path="${escapeHtml(targetPath)}" data-art-view="preview">全屏预览</button>
+                    <button type="button" class="btn btn-xs btn-soft ai-art-open-btn" data-artifact-path="${escapeHtml(targetPath)}" data-art-view="source">源码</button>
+                    <a class="btn btn-xs btn-ghost" href="${dlUrl}" download>下载</a>
+                  </div>
+                </div>
+                <div class="ai-art-live-frame-wrap">
+                  <iframe class="ai-art-live-frame" src="${rawUrl}" sandbox="allow-scripts" loading="lazy" title="${alt || "预览"}"></iframe>
+                </div>
+              </div>`;
+          }
+          return `<a href="#" class="ai-md-img-wrap ai-art-open-btn" data-artifact-path="${escapeHtml(targetPath)}" data-art-view="preview" title="点击放大查看"><img class="ai-md-img" src="${rawUrl}" alt="${alt}" loading="lazy" /></a>`;
         }
-        if (isSafeLocalLinkTarget(href)) {
-          return `<a href="#" class="ai-file-link" data-artifact-path="${href}" title="点击直接预览：${href}">${AI_FILE_LINK_ICON}<span>${lbl}</span></a>`;
+        if (/^(?:https?:\/\/|\/)/i.test(href)) {
+          return `<img class="ai-md-img" src="${rawHref}" alt="${alt}" loading="lazy" />`;
         }
         return full;
       });
-      // Inline code (auto-upgrade recognizable NAS/local file paths into clickable artifact links)
+
+      // 2. Markdown links [label](url): external http(s), same-origin /api/*, OR local/NAS artifact files
+      x = x.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (full, lbl, rawHref) => {
+        const href = rawHref.replace(/&amp;/g, "&");
+        if (/^https?:\/\//i.test(href)) {
+          return `<a href="${rawHref}" target="_blank" rel="noopener">${lbl}</a>`;
+        }
+        if (href.startsWith("/api/")) {
+          const isDownload = /(?:[?&]download=1|[?&]mode=download)/i.test(href);
+          if (isDownload) {
+            return `<a href="${rawHref}" download class="ai-file-link" title="下载文件">⬇ <span>${lbl}</span></a>`;
+          }
+          const apiPath = extractApiFilePath(href);
+          if (apiPath) {
+            return `<a href="${rawHref}" class="ai-file-link" data-artifact-path="${escapeHtml(apiPath)}" title="点击直接预览：${escapeHtml(apiPath)}">${AI_FILE_LINK_ICON}<span>${lbl}</span></a>`;
+          }
+          return `<a href="${rawHref}" target="_blank" rel="noopener" class="ai-file-link">${AI_FILE_LINK_ICON}<span>${lbl}</span></a>`;
+        }
+        if (isSafeLocalLinkTarget(href)) {
+          return `<a href="#" class="ai-file-link" data-artifact-path="${rawHref}" title="点击直接预览：${rawHref}">${AI_FILE_LINK_ICON}<span>${lbl}</span></a>`;
+        }
+        if (href.startsWith("/")) {
+          return `<a href="${rawHref}" target="_blank" rel="noopener">${lbl}</a>`;
+        }
+        return full;
+      });
+      // 3. Inline code (auto-upgrade recognizable NAS/local file paths into clickable artifact links)
       x = x.replace(/`([^`\n]+)`/g, (_, inner) => {
         if (isLikelyArtifactPath(inner)) {
-          return `<a href="#" class="ai-file-link" data-artifact-path="${inner}" title="点击直接预览：${inner}">${AI_FILE_LINK_ICON}<span>${inner}</span></a>`;
+          const cleanP = extractApiFilePath(inner) || inner;
+          return `<a href="#" class="ai-file-link" data-artifact-path="${escapeHtml(cleanP)}" title="点击直接预览：${escapeHtml(cleanP)}">${AI_FILE_LINK_ICON}<span>${inner}</span></a>`;
         }
         return `<code>${inner}</code>`;
       });
@@ -915,12 +982,168 @@
     } catch {}
   }
 
+  const _aiModeLabels = {
+    auto: "⚡ 自动",
+    chat: "💬 闲聊",
+    dev: "🛠️ 开发",
+    ops: "📡 运维",
+  };
+
   function syncAiWorkbenchMode(mode) {
     if (!mode || !["auto", "chat", "dev", "ops"].includes(mode)) return;
     aiState.mode = mode;
     $$("#ai-mode-bar .ai-mode-pill[data-amode]").forEach((b) => {
       b.classList.toggle("active", b.dataset.amode === mode);
     });
+    const lbl = $("#ai-quick-mode-label");
+    if (lbl) lbl.textContent = _aiModeLabels[mode] || "⚡ 自动";
+  }
+
+  const _aiEffortLabels = {
+    auto: "✨ 自动",
+    off: "⚡ 关",
+    low: "🪶 low",
+    medium: "🧠 med",
+    high: "🔥 high",
+    xhigh: "🚀 xhigh",
+    max: "💎 max",
+  };
+
+  function syncAiReasoningEffort(effort) {
+    const val = effort && effort in _aiEffortLabels ? effort : "auto";
+    aiState.reasoningEffort = val;
+    const lbl = $("#ai-quick-effort-label");
+    if (lbl) lbl.textContent = _aiEffortLabels[val];
+    const btn = $("#btn-ai-quick-effort");
+    if (btn) btn.classList.toggle("is-active-tier", val !== "auto");
+    $$("#ai-effort-popover .ai-effort-opt").forEach((b) => {
+      b.classList.toggle("active", b.dataset.effort === val);
+    });
+  }
+
+  const _aiPermLabels = {
+    readonly: "🔒 只读",
+    ask: "🛡️ 询问审批",
+    auto_edit: "✏️ 自动编辑",
+    full_access: "⚡ 完全自主",
+  };
+
+  function syncAiPermissionMode(perm) {
+    const val = perm && perm in _aiPermLabels ? perm : "ask";
+    aiState.permissionMode = val;
+    const lbl = $("#ai-quick-perm-label");
+    if (lbl) lbl.textContent = _aiPermLabels[val];
+    const btn = $("#btn-ai-quick-perm");
+    if (btn) btn.dataset.permTier = val;
+    $$("#ai-perm-popover .ai-perm-opt").forEach((b) => {
+      b.classList.toggle("active", b.dataset.perm === val);
+    });
+  }
+
+  function syncAiModelLabels(mdl) {
+    const name = (mdl || aiState.config?.model || "未选模型").trim();
+    if ($("#ai-header-model-name")) $("#ai-header-model-name").textContent = name;
+    if ($("#ai-quick-model-label")) $("#ai-quick-model-label").textContent = name;
+  }
+
+  function closeAiQuickPopovers() {
+    $("#ai-model-popover")?.classList.add("hidden");
+    $("#ai-effort-popover")?.classList.add("hidden");
+    $("#ai-perm-popover")?.classList.add("hidden");
+    $("#ai-mode-popover")?.classList.add("hidden");
+    $("#btn-ai-quick-model")?.classList.remove("is-open");
+    $("#btn-ai-quick-effort")?.classList.remove("is-open");
+    $("#btn-ai-quick-perm")?.classList.remove("is-open");
+    $("#btn-ai-quick-mode")?.classList.remove("is-open");
+  }
+
+  function renderAiQuickModelPopover() {
+    const profBox = $("#ai-qp-profiles");
+    const listBox = $("#ai-qp-models");
+    const cfg = aiState.config || {};
+    const profiles = cfg.profiles || [];
+    const activePid = cfg.active_profile || "";
+    const curModel = ($("#ai-model-select")?.value || cfg.model || "").trim();
+
+    if (profBox) {
+      profBox.innerHTML = profiles.length > 1
+        ? profiles.map((p) => `<button type="button" class="ai-qp-prof-chip${p.id === activePid ? " active" : ""}" data-qpid="${escapeHtml(p.id)}">${escapeHtml(p.name || p.id)}</button>`).join("")
+        : "";
+      profBox.querySelectorAll(".ai-qp-prof-chip").forEach((btn) => {
+        btn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const pid = btn.dataset.qpid;
+          if (!pid || pid === activePid) return;
+          try {
+            const res = await api("/api/ai/config", { method: "POST", body: JSON.stringify({ action: "switch", profile_id: pid }) });
+            if (res.config) {
+              aiState.config = res.config;
+              syncAiModelLabels(res.config.model);
+              const sel = $("#ai-model-select");
+              if (sel && res.config.model) sel.value = res.config.model;
+            }
+            aiState.models = [];
+            renderAiQuickModelPopover();
+            await fetchAiModels(false);
+            renderAiQuickModelPopover();
+            if (typeof renderAiModelPanel === "function") renderAiModelPanel();
+            toast(`已切换方案：${btn.textContent}`);
+          } catch (ex) {
+            toast(`切换方案失败：${ex.message}`);
+          }
+        });
+      });
+    }
+
+    if (listBox) {
+      const q = ($("#ai-qp-search")?.value || "").trim().toLowerCase();
+      const rawModels = Array.isArray(aiState.models) ? aiState.models : [];
+      const merged = curModel && !rawModels.includes(curModel) ? [curModel, ...rawModels] : rawModels.slice();
+      const filtered = q ? merged.filter((m) => m.toLowerCase().includes(q)) : merged;
+      if (!filtered.length) {
+        listBox.innerHTML = q
+          ? `<button type="button" class="ai-qp-item" data-qmdl="${escapeHtml(q)}"><span class="ai-qp-item-name">使用自定义模型：${escapeHtml(q)}</span><span class="ai-qp-check">↵</span></button>`
+          : `<div style="padding:12px;text-align:center;font-size:12px;opacity:.6;">点击右上角「↻ 刷新」拉取模型列表</div>`;
+      } else {
+        listBox.innerHTML = filtered.slice(0, 80).map((m) => `
+          <button type="button" class="ai-qp-item${m === curModel ? " active" : ""}" data-qmdl="${escapeHtml(m)}">
+            <span class="ai-qp-item-name">${escapeHtml(m)}</span>
+            ${m === curModel ? `<span class="ai-qp-check">✓</span>` : ""}
+          </button>`).join("");
+      }
+      listBox.querySelectorAll(".ai-qp-item[data-qmdl]").forEach((btn) => {
+        btn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          await applyAiModelSwitch(btn.dataset.qmdl || "");
+        });
+      });
+    }
+  }
+
+  async function applyAiModelSwitch(mdl) {
+    const name = (mdl || "").trim();
+    if (!name) return;
+    const sel = $("#ai-model-select");
+    if (sel) {
+      if (!Array.from(sel.options).some((o) => o.value === name)) {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        sel.appendChild(opt);
+      }
+      sel.value = name;
+    }
+    syncAiModelLabels(name);
+    closeAiQuickPopovers();
+    try {
+      const res = await api("/api/ai/config", { method: "POST", body: JSON.stringify({ action: "set_model", model: name }) });
+      if (res.config) aiState.config = res.config;
+      if (typeof renderAiModelPanel === "function") renderAiModelPanel();
+      if (typeof renderAiQuickModelChips === "function") renderAiQuickModelChips();
+      toast(`已切换模型：${name}`);
+    } catch (ex) {
+      toast(`保存模型失败：${ex.message}`);
+    }
   }
 
   let _aiModeInitialized = false;
@@ -936,8 +1159,9 @@
         sel.appendChild(opt);
       }
       if (sel && cfg.model) sel.value = cfg.model;
-      const hm = $("#ai-header-model-name");
-      if (hm && cfg.model) hm.textContent = cfg.model;
+      syncAiModelLabels(cfg.model);
+      syncAiReasoningEffort(cfg.reasoning_effort || "auto");
+      syncAiPermissionMode(cfg.permission_mode || "ask");
       if (!_aiModeInitialized && cfg.default_mode) {
         _aiModeInitialized = true;
         syncAiWorkbenchMode(cfg.default_mode);
@@ -971,49 +1195,151 @@
     }
   }
 
+  function getActiveAiProject() {
+    const projs = aiState.projects || [];
+    if (!projs.length) return { id: "proj_novanas", name: "NovaNAS 源码", path: "~/novanas", icon: "⚡", permission_mode: "" };
+    const curSess = (aiState.sessions || []).find((s) => s.id === aiState.currentId);
+    const pid = (curSess && curSess.project_id) || aiState.activeProjectId || projs[0].id;
+    return projs.find((p) => p.id === pid) || projs[0];
+  }
+
+  function syncActiveProjectUI() {
+    const p = getActiveAiProject();
+    aiState.activeProjectId = p.id;
+    if ($("#ai-active-proj-icon")) $("#ai-active-proj-icon").textContent = p.icon || "📁";
+    if ($("#ai-active-proj-name")) $("#ai-active-proj-name").textContent = p.name || "项目";
+    const btn = $("#ai-active-proj-btn");
+    if (btn) btn.title = `项目工作区：${p.name}\n目录：${p.path}\n点击编辑或切换项目`;
+    if (p.permission_mode) syncAiPermissionMode(p.permission_mode);
+    else if (aiState.config?.permission_mode) syncAiPermissionMode(aiState.config.permission_mode);
+  }
+
+  function createNewAiSessionInProject(projectId = "", closeModal = false) {
+    const projs = aiState.projects || [];
+    const targetPid = projectId || aiState.activeProjectId || (projs[0] && projs[0].id) || "proj_novanas";
+    aiState.activeProjectId = targetPid;
+    if (aiState.collapsedProjects) aiState.collapsedProjects.delete(targetPid);
+    const sid = `s_${Date.now()}`;
+    aiState.currentId = sid;
+    aiState.sessions.unshift({ id: sid, title: "新对话", project_id: targetPid, messages: [] });
+    if (closeModal) $("#ai-history-modal")?.classList.add("hidden");
+    syncActiveProjectUI();
+    renderAiSessionSelect();
+    renderAiMessages();
+    $("#ai-input")?.focus();
+  }
+
   async function loadAiSessions() {
     try {
       const data = await api("/api/ai/sessions");
+      aiState.projects = Array.isArray(data.projects) && data.projects.length ? data.projects : (aiState.projects || []);
       aiState.sessions = (data.sessions || []).filter((s) => s.id !== "bills_quick_session");
       if ((!aiState.currentId || aiState.currentId === "bills_quick_session") && aiState.sessions.length) {
         aiState.currentId = aiState.sessions[0].id;
       } else if (aiState.currentId === "bills_quick_session") {
         aiState.currentId = "";
       }
+      syncActiveProjectUI();
       renderAiSessionSelect();
       renderAiMessages();
     } catch {}
   }
 
+  function _shortProjPath(p) {
+    if (!p) return "";
+    return String(p)
+      .replace(/^\/data\/data\/com\.termux\/files\/home/, "~")
+      .replace(/^\/storage\/emulated\/0\/NAS/, "NAS");
+  }
+
   function renderAiSessionSelect() {
+    if (!aiState.collapsedProjects) aiState.collapsedProjects = new Set();
     const visibleSessions = (aiState.sessions || []).filter((s) => s.id !== "bills_quick_session");
+    const projects = (aiState.projects && aiState.projects.length)
+      ? aiState.projects
+      : [{ id: "proj_novanas", name: "NovaNAS 源码", path: "~/novanas", icon: "⚡", permission_mode: "" }];
+    const defaultPid = projects[0].id;
+    const validPids = new Set(projects.map((p) => p.id));
+
     const cur = visibleSessions.find((s) => s.id === aiState.currentId);
     const titleEl = $("#ai-current-title");
     if (titleEl) titleEl.textContent = cur ? (cur.title || "未命名对话") : "新对话";
+    syncActiveProjectUI();
 
-    const bindSessionList = (container, closeModal) => {
+    // Group sessions by project_id (legacy sessions without project_id cleanly fall into default project)
+    const grouped = new Map();
+    projects.forEach((p) => grouped.set(p.id, []));
+    visibleSessions.forEach((s) => {
+      const pid = (s.project_id && validPids.has(s.project_id)) ? s.project_id : defaultPid;
+      grouped.get(pid).push(s);
+    });
+
+    const bindProjectTree = (container, closeModal) => {
       if (!container) return;
-      if (!visibleSessions.length) {
-        container.innerHTML = `<div class="muted-text" style="padding:18px 10px;text-align:center;font-size:12px;">暂无历史对话</div>`;
-        return;
-      }
-      container.innerHTML = visibleSessions.map((s) => `
-        <div class="ai-hist-item ${s.id === aiState.currentId ? "active" : ""}" data-sid="${escapeHtml(s.id)}">
-          <div class="ai-hist-main">
-            <div class="ai-hist-title">${escapeHtml(s.title || "未命名对话")}</div>
-            <div class="ai-hist-sub">${(s.messages || []).length} 条消息</div>
-          </div>
-          <div class="ai-hist-btns">
-            <button type="button" class="ai-hist-del ai-hist-rename" data-ren-sid="${escapeHtml(s.id)}" data-ren-title="${escapeHtml(s.title || "")}" title="重命名对话">✎</button>
-            <button type="button" class="ai-hist-del" data-del-sid="${escapeHtml(s.id)}" title="删除对话">✕</button>
-          </div>
-        </div>
-      `).join("");
+      container.innerHTML = projects.map((p) => {
+        const list = grouped.get(p.id) || [];
+        const isCollapsed = aiState.collapsedProjects.has(p.id);
+        const isActiveProj = p.id === aiState.activeProjectId;
+        const rowsHtml = list.length
+          ? list.map((s) => `
+              <div class="ai-hist-item ${s.id === aiState.currentId ? "active" : ""}" data-sid="${escapeHtml(s.id)}" data-pid="${escapeHtml(p.id)}">
+                <div class="ai-hist-main">
+                  <div class="ai-hist-title">${escapeHtml(s.title || "未命名对话")}</div>
+                  <div class="ai-hist-sub">${(s.messages || []).length} 条消息</div>
+                </div>
+                <div class="ai-hist-btns">
+                  <button type="button" class="ai-hist-del ai-hist-rename" data-ren-sid="${escapeHtml(s.id)}" data-ren-title="${escapeHtml(s.title || "")}" title="重命名对话">✎</button>
+                  <button type="button" class="ai-hist-del" data-del-sid="${escapeHtml(s.id)}" title="删除对话">✕</button>
+                </div>
+              </div>`).join("")
+          : `<div class="ai-proj-empty">暂无对话，点右上 ＋ 新建</div>`;
+        return `
+          <div class="ai-proj-group ${isCollapsed ? "is-collapsed" : ""} ${isActiveProj ? "is-active-proj" : ""}" data-proj-group="${escapeHtml(p.id)}">
+            <div class="ai-proj-head" data-proj-toggle="${escapeHtml(p.id)}">
+              <svg class="ai-proj-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+              <span class="ai-proj-ico">${escapeHtml(p.icon || "📁")}</span>
+              <div class="ai-proj-info">
+                <div class="ai-proj-name">${escapeHtml(p.name)}</div>
+                <div class="ai-proj-path">${escapeHtml(_shortProjPath(p.path))}</div>
+              </div>
+              <div class="ai-proj-acts">
+                <button type="button" class="ai-proj-act" data-proj-new-chat="${escapeHtml(p.id)}" title="在「${escapeHtml(p.name)}」中新建对话">＋</button>
+                <button type="button" class="ai-proj-act" data-proj-edit="${escapeHtml(p.id)}" title="项目文件夹与权限设置">⚙</button>
+              </div>
+            </div>
+            <div class="ai-proj-children">${rowsHtml}</div>
+          </div>`;
+      }).join("");
+
+      container.querySelectorAll("[data-proj-toggle]").forEach((head) => {
+        head.addEventListener("click", (ev) => {
+          if (ev.target.closest(".ai-proj-act")) return;
+          const pid = head.dataset.projToggle;
+          if (aiState.collapsedProjects.has(pid)) aiState.collapsedProjects.delete(pid);
+          else aiState.collapsedProjects.add(pid);
+          renderAiSessionSelect();
+        });
+      });
+      container.querySelectorAll("[data-proj-new-chat]").forEach((btn) => {
+        btn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          createNewAiSessionInProject(btn.dataset.projNewChat || "", closeModal);
+        });
+      });
+      container.querySelectorAll("[data-proj-edit]").forEach((btn) => {
+        btn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          if (closeModal) $("#ai-history-modal")?.classList.add("hidden");
+          openAiProjectModal(btn.dataset.projEdit || "");
+        });
+      });
       container.querySelectorAll(".ai-hist-item").forEach((row) => {
         row.addEventListener("click", (ev) => {
           if (ev.target.closest(".ai-hist-del")) return;
           aiState.currentId = row.dataset.sid;
+          aiState.activeProjectId = row.dataset.pid || aiState.activeProjectId;
           if (closeModal) $("#ai-history-modal")?.classList.add("hidden");
+          syncActiveProjectUI();
           renderAiSessionSelect();
           renderAiMessages();
           checkAndReattachAiRun();
@@ -1056,8 +1382,8 @@
       });
     };
 
-    bindSessionList($("#ai-history-list"), true);
-    bindSessionList($("#ai-rail-sessions"), false);
+    bindProjectTree($("#ai-history-list"), true);
+    bindProjectTree($("#ai-rail-sessions"), false);
   }
 
   function summarizeToolArgs(args) {
@@ -1356,28 +1682,43 @@
 
     // 1. Files explicitly written or modified by agent tools
     for (const t of (m.tools || [])) {
-      if (!["write_file", "code_write", "code_edit"].includes(t.name)) continue;
+      if (!["write_file", "write_text_file", "code_write", "code_edit"].includes(t.name)) continue;
       if (t.ok === false) continue;
-      const p = t.args?.path;
+      const p = t.resolved_path || t.args?.path;
       if (p) addPath(p);
     }
 
-    // 2. Local markdown links [label](path) and backtick file paths in reply
+    // 2. Track inline rendered ![alt](url) media keys so bottom shelf doesn't duplicate live frames
     const text = String(m.content || "");
-    const linkRe = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+    const inlineMediaKeys = new Set();
+    const imgRe = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
+    let im;
+    while ((im = imgRe.exec(text)) !== null) {
+      const apiP = extractApiFilePath(im[2]);
+      const p = apiP || (isSafeLocalLinkTarget(im[2]) ? im[2] : "");
+      if (p) inlineMediaKeys.add(normalizeArtifactKey(p));
+    }
+
+    // 3. Local markdown links [label](path), /api/files/raw?path=..., and backtick file paths in reply
+    const linkRe = /(?<!!)\[([^\]]+)\]\(([^)\s]+)\)/g;
     let lm;
     while ((lm = linkRe.exec(text)) !== null) {
       const href = lm[2];
-      if (!/^https?:\/\//i.test(href) && isSafeLocalLinkTarget(href)) {
+      const apiP = extractApiFilePath(href);
+      if (apiP) {
+        addPath(apiP, lm[1]);
+      } else if (!/^https?:\/\//i.test(href) && isSafeLocalLinkTarget(href)) {
         addPath(href, lm[1]);
       }
     }
     const codeRe = /`([^`\n]+)`/g;
     let cm;
     while ((cm = codeRe.exec(text)) !== null) {
-      if (isLikelyArtifactPath(cm[1])) addPath(cm[1]);
+      if (isLikelyArtifactPath(cm[1])) addPath(extractApiFilePath(cm[1]) || cm[1]);
     }
-    return Array.from(seen.values()).slice(0, 8);
+    return Array.from(seen.values())
+      .filter((it) => !inlineMediaKeys.has(it.key))
+      .slice(0, 8);
   }
 
   function renderAiArtifactsHtml(m) {
@@ -1586,9 +1927,10 @@
     const link = e.target.closest(".ai-file-link, .ai-art-open-btn");
     if (!link) return;
     if (e.target.closest("a[download]")) return;
-    e.preventDefault();
     const p = link.dataset.artifactPath;
-    if (p) openAiArtifactViewer(p, link.dataset.artView || "preview");
+    if (!p) return;
+    e.preventDefault();
+    openAiArtifactViewer(p, link.dataset.artView || "preview");
   });
   $("#ai-art-body")?.addEventListener("click", (e) => {
     const link = e.target.closest(".ai-file-link");
@@ -1620,9 +1962,10 @@
     el.title = `当前会话上下文约 ${kb.toFixed(1)} KB / 256 KB（${msgs.length} 条消息，按大小滑动窗口，不限条数）`;
   }
 
-  function renderAiMessages() {
+  function renderAiMessages(preserveScroll = false) {
     const box = $("#ai-messages");
     if (!box) return;
+    const savedTop = preserveScroll && box.scrollHeight - box.scrollTop - box.clientHeight > 80 ? box.scrollTop : null;
     const sess = aiState.sessions.find((s) => s.id === aiState.currentId);
     const msgs = sess?.messages || [];
     updateAiContextMeter(msgs);
@@ -1654,11 +1997,13 @@
       if (m.role === "user") {
         bubbleBody = escapeHtml(m.content || "").replace(/\n/g, "<br>");
       } else if (m.thinking) {
+        const aprHtml = renderAiApprovalCardHtml(m);
+        const rsnHtml = renderAiReasoningHtml(m, true);
         bubbleBody = hasRealText
-          ? `${traceHtml}${renderSimpleMd(m.content || "")}<span class="ai-stream-caret"></span>${renderAiLiveCardHtml(m, true)}`
-          : `${traceHtml}${renderAiLiveCardHtml(m, false)}`;
+          ? `${traceHtml}${rsnHtml}${renderSimpleMd(m.content || "")}<span class="ai-stream-caret"></span>${aprHtml}${renderAiLiveCardHtml(m, true)}`
+          : `${traceHtml}${rsnHtml}${aprHtml}${renderAiLiveCardHtml(m, false)}`;
       } else {
-        bubbleBody = `${traceHtml}${renderSimpleMd(m.content || "")}${renderAiArtifactsHtml(m)}`;
+        bubbleBody = `${traceHtml}${renderAiReasoningHtml(m, false)}${renderSimpleMd(m.content || "")}${renderAiArtifactsHtml(m)}`;
       }
       const modeTag = m.mode && m.mode !== "auto" ? ` · ${m.mode}` : "";
       const showActs = !m.thinking && !aiState.sending;
@@ -1681,7 +2026,8 @@
     box.querySelectorAll(".ai-btn-retry").forEach((b) => {
       b.onclick = () => retryAiMessageAt(parseInt(b.dataset.midx || "0", 10));
     });
-    box.scrollTop = box.scrollHeight;
+    bindAiApprovalButtons(box);
+    box.scrollTop = savedTop ?? box.scrollHeight;
   }
 
   function setAiRunningUI(running, seedElapsedSec = 0) {
@@ -1703,6 +2049,62 @@
     }
   }
 
+  function renderAiReasoningHtml(m, isLive = false) {
+    const txt = (m && m.reasoning ? String(m.reasoning) : "").trim();
+    if (!txt) return "";
+    const openAttr = isLive && !(m.content && m.content.trim()) ? " open" : "";
+    const label = isLive && !(m.content && m.content.trim())
+      ? `💭 正在思考… (${txt.length} 字)`
+      : `💭 思考过程 (${txt.length} 字)`;
+    return `
+      <details class="ai-reasoning-box"${openAttr}>
+        <summary class="ai-reasoning-sum">${escapeHtml(label)}</summary>
+        <div class="ai-reasoning-body">${escapeHtml(txt).replace(/\n/g, "<br>")}</div>
+      </details>`;
+  }
+
+  function renderAiApprovalCardHtml(lm) {
+    const apr = lm && lm.pendingApproval;
+    if (!apr) return "";
+    return `
+      <div class="ai-approval-card" data-apr-id="${escapeHtml(apr.approval_id)}" data-apr-run="${escapeHtml(apr.run_id || aiState.activeRunId || "")}">
+        <div class="ai-approval-head">
+          <span>🛡️ 请求执行授权 · ${escapeHtml(getAiToolLabel(apr.tool))}</span>
+          <span class="ai-approval-tag">${escapeHtml(apr.category_label || apr.category || "敏感操作")}</span>
+        </div>
+        <pre class="ai-approval-detail">${escapeHtml(apr.detail || apr.tool)}</pre>
+        <div class="ai-approval-btns">
+          <button type="button" class="ai-apr-btn is-allow" data-apr-dec="allow">✓ 允许本次</button>
+          <button type="button" class="ai-apr-btn is-session" data-apr-dec="allow_session">✓ 本会话放行此类</button>
+          <button type="button" class="ai-apr-btn is-deny" data-apr-dec="deny">✕ 拒绝</button>
+        </div>
+      </div>`;
+  }
+
+  function bindAiApprovalButtons(container) {
+    if (!container) return;
+    container.querySelectorAll(".ai-approval-card .ai-apr-btn").forEach((btn) => {
+      if (btn.dataset.bound) return;
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", async () => {
+        const card = btn.closest(".ai-approval-card");
+        const approvalId = card?.dataset.aprId || "";
+        const runId = card?.dataset.aprRun || aiState.activeRunId || "";
+        const decision = btn.dataset.aprDec || "deny";
+        card?.querySelectorAll(".ai-apr-btn").forEach((b) => { b.disabled = true; });
+        try {
+          await api("/api/ai/run/approve", {
+            method: "POST",
+            body: JSON.stringify({ run_id: runId, approval_id: approvalId, decision }),
+          });
+        } catch (err) {
+          toast(`审批提交失败：${err.message}`);
+          card?.querySelectorAll(".ai-apr-btn").forEach((b) => { b.disabled = false; });
+        }
+      });
+    });
+  }
+
   async function consumeAiEventStream(resp, sess) {
     const reader = resp.body.getReader();
     const decoder = new TextDecoder("utf-8");
@@ -1710,24 +2112,32 @@
     let streamedText = "";
     let finalSession = null;
 
-    const getLiveMsg = () => (sess && sess.messages.length ? sess.messages[sess.messages.length - 1] : null);
+    const liveMsg = sess?.messages.at(-1);
+    let frame = null;
     const updateLiveBubble = () => {
+      if (frame === null) frame = requestAnimationFrame(paintLiveBubble);
+    };
+    const paintLiveBubble = () => {
+      frame = null;
+      if (!sess || sess.id !== aiState.currentId || sess.messages.at(-1) !== liveMsg) return;
       const box = $("#ai-messages");
       const lastBubble = box?.querySelector(".ai-msg.assistant:last-child .ai-bubble");
-      const lm = getLiveMsg();
+      const lm = liveMsg;
       if (lastBubble && lm) {
+        const follow = box.scrollHeight - box.scrollTop - box.clientHeight <= 80;
         const traceHtml = renderAgentTraceHtml(lm, true);
+        const rsnHtml = renderAiReasoningHtml(lm, true);
+        const aprHtml = renderAiApprovalCardHtml(lm);
         const bodyHtml = streamedText
-          ? `${renderSimpleMd(streamedText)}<span class="ai-stream-caret"></span>${renderAiLiveCardHtml(lm, true)}`
-          : renderAiLiveCardHtml(lm, false);
+          ? `${rsnHtml}${renderSimpleMd(streamedText)}<span class="ai-stream-caret"></span>${aprHtml}${renderAiLiveCardHtml(lm, true)}`
+          : `${rsnHtml}${aprHtml}${renderAiLiveCardHtml(lm, false)}`;
         lastBubble.innerHTML = `${traceHtml}${bodyHtml}`;
-        box.scrollTop = box.scrollHeight;
+        bindAiApprovalButtons(lastBubble);
+        if (follow) box.scrollTop = box.scrollHeight;
       }
     };
 
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
+    const consumeChunk = (value) => {
       sseBuf += decoder.decode(value, { stream: true });
       const parts = sseBuf.split("\n\n");
       sseBuf = parts.pop() || "";
@@ -1736,7 +2146,7 @@
         if (!line.startsWith("data:")) continue;
         let ev = null;
         try { ev = JSON.parse(line.slice(5).trim()); } catch (_) { continue; }
-        const lm = getLiveMsg();
+        const lm = liveMsg;
         if (ev.type === "run_start") {
           aiState.activeRunId = ev.run_id || "";
         } else if (ev.type === "status" && lm) {
@@ -1780,6 +2190,20 @@
           }
           lm.statusText = "正在整合工具结果...";
           updateLiveBubble();
+        } else if (ev.type === "approval_required" && lm) {
+          lm.pendingApproval = ev;
+          lm.statusText = `等待你审批：${getAiToolLabel(ev.tool)}...`;
+          updateLiveBubble();
+        } else if (ev.type === "approval_resolved" && lm) {
+          lm.pendingApproval = null;
+          lm.statusText = ev.decision === "deny" ? "已拒绝操作，继续处理..." : "已授权，正在执行...";
+          updateLiveBubble();
+        } else if (ev.type === "reasoning" && ev.text) {
+          if (lm) {
+            lm.reasoning = (lm.reasoning || "") + ev.text;
+            lm.statusText = "正在深度思考中...";
+          }
+          updateLiveBubble();
         } else if (ev.type === "delta" && ev.text) {
           streamedText += ev.text;
           if (lm) {
@@ -1792,24 +2216,40 @@
           throw new Error(ev.error || "流式输出异常");
         }
       }
+    };
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        consumeChunk(value);
+      }
+      if (!finalSession) throw new Error("连接中断，请重新打开对话以恢复任务");
+      return finalSession;
+    } finally {
+      if (frame !== null) cancelAnimationFrame(frame);
+      reader.releaseLock();
     }
-    return finalSession;
   }
 
   async function checkAndReattachAiRun() {
     if (aiState.sending || !aiState.currentId) return;
     try {
-      const st = await api(`/api/ai/run/status?session_id=${encodeURIComponent(aiState.currentId)}`);
+      const sessionId = aiState.currentId;
+      const st = await api(`/api/ai/run/status?session_id=${encodeURIComponent(sessionId)}`);
+      if (aiState.sending || sessionId !== aiState.currentId) return;
       const active = st.active;
       if (!active || active.status !== "running") return;
       const sess = aiState.sessions.find((s) => s.id === aiState.currentId);
       if (!sess) return;
       aiState.activeRunId = active.run_id;
+      if (sess.messages.at(-1)?.thinking) sess.messages.pop();
       sess.messages.push({
         role: "assistant",
         content: active.partial_reply || "",
+        reasoning: active.partial_reasoning || "",
         thinking: true,
-        statusText: "已重连正在后台运行的 Agent 任务...",
+        statusText: active.pending_approval ? `等待你审批：${getAiToolLabel(active.pending_approval.tool)}...` : "已重连正在后台运行的 Agent 任务...",
+        pendingApproval: active.pending_approval || null,
         tools: active.tools || [],
         plan: active.plan || [],
         skills_loaded: active.skills_loaded || [],
@@ -1819,17 +2259,25 @@
       try {
         const resp = await fetch(`/api/ai/run/stream?run_id=${encodeURIComponent(active.run_id)}&from=0`, { credentials: "same-origin" });
         if (resp.ok && resp.body) {
+          // Replay includes the initial reasoning and tools already shown in the snapshot.
+          Object.assign(sess.messages.at(-1), { reasoning: "", tools: [], skills_loaded: [], pendingApproval: null });
           const finalSession = await consumeAiEventStream(resp, sess);
           if (finalSession) {
             const idx = aiState.sessions.findIndex((s) => s.id === finalSession.id);
             if (idx >= 0) aiState.sessions[idx] = finalSession;
           }
+        } else throw new Error(`HTTP ${resp.status}`);
+      } catch (err) {
+        const last = sess.messages.at(-1);
+        if (last?.thinking) {
+          last.thinking = false;
+          last.content = `${last.content || ""}\n\n${err.message}`;
         }
       } finally {
         aiState.activeRunId = "";
         setAiRunningUI(false);
         renderAiSessionSelect();
-        renderAiMessages();
+        if (aiState.currentId === sessionId) renderAiMessages(true);
         refreshAiInboxBadge();
       }
     } catch {}
@@ -1845,14 +2293,17 @@
       inp.value = "";
       inp.style.height = "";
     }
+    const activeProj = getActiveAiProject();
     if (!aiState.currentId) {
       aiState.currentId = `s_${Date.now()}`;
-      aiState.sessions.unshift({ id: aiState.currentId, title: text.slice(0, 24), messages: [] });
+      aiState.sessions.unshift({ id: aiState.currentId, title: text.slice(0, 24), project_id: activeProj.id, messages: [] });
       renderAiSessionSelect();
     }
     const sess = aiState.sessions.find((s) => s.id === aiState.currentId);
+    const runProjectId = (sess && sess.project_id) || activeProj.id;
     setAiRunningUI(true);
     if (sess) {
+      if (!sess.project_id) sess.project_id = runProjectId;
       sess.messages.push({ role: "user", content: text, mode: aiState.mode });
       sess.messages.push({ role: "assistant", content: "", thinking: true, statusText: "Agent 思考与规划中...", tools: [], plan: [], skills_loaded: [] });
       renderAiMessages();
@@ -1868,6 +2319,9 @@
           message: text,
           model,
           mode: aiState.mode,
+          reasoning_effort: aiState.reasoningEffort || "auto",
+          project_id: runProjectId,
+          permission_mode: aiState.permissionMode || "ask",
         }),
       });
       if (!resp.ok || !resp.body) {
@@ -1880,15 +2334,19 @@
         const idx = aiState.sessions.findIndex((s) => s.id === finalSession.id);
         if (idx >= 0) aiState.sessions[idx] = finalSession;
         else aiState.sessions.unshift(finalSession);
-        aiState.currentId = finalSession.id;
+        if (aiState.currentId === sess?.id) aiState.currentId = finalSession.id;
       }
       renderAiSessionSelect();
-      renderAiMessages();
+      if (aiState.currentId === finalSession.id) renderAiMessages(true);
       refreshAiInboxBadge();
     } catch (e) {
       if (sess && sess.messages.length) {
-        sess.messages[sess.messages.length - 1] = { role: "assistant", content: `请求失败：${e.message}` };
-        renderAiMessages();
+        const last = sess.messages.at(-1);
+        if (last?.thinking) {
+          last.thinking = false;
+          last.content = `${last.content || ""}\n\n请求失败：${e.message}`;
+        }
+        if (aiState.currentId === sess.id) renderAiMessages(true);
       }
       toast(e.message || "AI 请求失败");
     } finally {
@@ -1907,11 +2365,24 @@
     } catch (e) { toast(e.message); }
   });
 
-  // Mode pills + /compact quick button
+  // Mode quick popover + /compact quick button
+  $("#btn-ai-quick-mode")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const pop = $("#ai-mode-popover");
+    if (!pop) return;
+    const willOpen = pop.classList.contains("hidden");
+    closeAiQuickPopovers();
+    if (!willOpen) return;
+    pop.classList.remove("hidden");
+    $("#btn-ai-quick-mode")?.classList.add("is-open");
+  });
+  $("#ai-mode-popover")?.addEventListener("click", (e) => e.stopPropagation());
   $$("#ai-mode-bar .ai-mode-pill[data-amode]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      aiState.mode = btn.dataset.amode || "auto";
-      $$("#ai-mode-bar .ai-mode-pill[data-amode]").forEach((b) => b.classList.toggle("active", b === btn));
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const mode = btn.dataset.amode || "auto";
+      syncAiWorkbenchMode(mode);
+      closeAiQuickPopovers();
       const hints = {
         auto: "输入指令或 / 查看斜杠命令...",
         chat: "纯净对话模式（零工具负担，直接对话）...",
@@ -1999,24 +2470,81 @@
     $(".ai-workbench")?.classList.toggle("rail-collapsed");
   });
   $("#btn-ai-rail-new")?.addEventListener("click", () => $("#btn-ai-new")?.click());
-  $("#ai-header-model-btn")?.addEventListener("click", () => openAiSettingsModal("model"));
+
+  async function toggleAiModelPopover(e) {
+    e?.stopPropagation();
+    const pop = $("#ai-model-popover");
+    if (!pop) return;
+    const willOpen = pop.classList.contains("hidden");
+    closeAiQuickPopovers();
+    if (!willOpen) return;
+    pop.classList.remove("hidden");
+    $("#btn-ai-quick-model")?.classList.add("is-open");
+    if ($("#ai-qp-search")) $("#ai-qp-search").value = "";
+    renderAiQuickModelPopover();
+    if (!aiState.models || !aiState.models.length) {
+      await fetchAiModels(false);
+      renderAiQuickModelPopover();
+    }
+    if (window.innerWidth > 960) $("#ai-qp-search")?.focus();
+  }
+
+  $("#btn-ai-quick-model")?.addEventListener("click", toggleAiModelPopover);
+  $("#ai-header-model-btn")?.addEventListener("click", toggleAiModelPopover);
+  $("#btn-ai-quick-effort")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const pop = $("#ai-effort-popover");
+    if (!pop) return;
+    const willOpen = pop.classList.contains("hidden");
+    closeAiQuickPopovers();
+    if (!willOpen) return;
+    pop.classList.remove("hidden");
+    $("#btn-ai-quick-effort")?.classList.add("is-open");
+  });
+  $("#ai-model-popover")?.addEventListener("click", (e) => e.stopPropagation());
+  $("#ai-effort-popover")?.addEventListener("click", (e) => e.stopPropagation());
+  $("#ai-qp-search")?.addEventListener("input", () => renderAiQuickModelPopover());
+  $("#ai-qp-search")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const first = $("#ai-qp-models .ai-qp-item[data-qmdl]");
+      if (first) first.click();
+    } else if (e.key === "Escape") {
+      closeAiQuickPopovers();
+    }
+  });
+  $("#btn-ai-qp-refresh")?.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    await fetchAiModels(true);
+    renderAiQuickModelPopover();
+  });
+  $("#btn-ai-qp-settings")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeAiQuickPopovers();
+    openAiSettingsModal("model");
+  });
+  $$("#ai-effort-popover .ai-effort-opt").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const eff = btn.dataset.effort || "auto";
+      syncAiReasoningEffort(eff);
+      closeAiQuickPopovers();
+      try {
+        const res = await api("/api/ai/config", { method: "POST", body: JSON.stringify({ action: "set_reasoning", reasoning_effort: eff }) });
+        if (res.config) aiState.config = res.config;
+        toast(`思考强度已切换：${_aiEffortLabels[eff] || eff}`);
+      } catch (ex) {
+        toast(`保存思考强度失败：${ex.message}`);
+      }
+    });
+  });
+  document.addEventListener("click", () => closeAiQuickPopovers());
+
   $$(".ai-rail-dock-btn").forEach((b) => {
     b.addEventListener("click", () => openAiSettingsModal(b.dataset.railTab || "model"));
   });
   $("#ai-model-select")?.addEventListener("change", async (e) => {
-    const mdl = (e.target.value || "").trim();
-    if (!mdl) return;
-    const hm = $("#ai-header-model-name");
-    if (hm) hm.textContent = mdl;
-    try {
-      const res = await api("/api/ai/config", { method: "POST", body: JSON.stringify({ action: "set_model", model: mdl }) });
-      if (res.config) aiState.config = res.config;
-      renderAiModelPanel();
-      renderAiQuickModelChips();
-      toast(`已切换并保存默认模型：${mdl}`);
-    } catch (ex) {
-      toast(`保存模型失败：${ex.message}`);
-    }
+    await applyAiModelSwitch(e.target.value || "");
   });
 
   $("#ai-chat-form")?.addEventListener("submit", (e) => {
@@ -2034,11 +2562,7 @@
     renderAiMessages();
   });
   $("#btn-ai-new")?.addEventListener("click", () => {
-    aiState.currentId = `s_${Date.now()}`;
-    aiState.sessions.unshift({ id: aiState.currentId, title: "新对话", messages: [] });
-    renderAiSessionSelect();
-    renderAiMessages();
-    $("#ai-input")?.focus();
+    createNewAiSessionInProject(aiState.activeProjectId, false);
   });
   $("#btn-ai-del")?.addEventListener("click", async () => {
     if (!aiState.currentId) return;
@@ -2050,6 +2574,173 @@
       renderAiSessionSelect();
       renderAiMessages();
     } catch (e) { toast(e.message); }
+  });
+
+  // =========================================================================
+  // Permission Quick Popover + Project Workspace Modal & Directory Browser
+  // =========================================================================
+  $("#btn-ai-quick-perm")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const pop = $("#ai-perm-popover");
+    if (!pop) return;
+    const willOpen = pop.classList.contains("hidden");
+    closeAiQuickPopovers();
+    if (!willOpen) return;
+    pop.classList.remove("hidden");
+    $("#btn-ai-quick-perm")?.classList.add("is-open");
+  });
+  $("#ai-perm-popover")?.addEventListener("click", (e) => e.stopPropagation());
+  $$("#ai-perm-popover .ai-perm-opt").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const perm = btn.dataset.perm || "ask";
+      syncAiPermissionMode(perm);
+      closeAiQuickPopovers();
+      try {
+        const res = await api("/api/ai/config", { method: "POST", body: JSON.stringify({ action: "set_permission", permission_mode: perm }) });
+        if (res.config) aiState.config = res.config;
+        toast(`权限策略已切换：${_aiPermLabels[perm] || perm}`);
+      } catch (ex) {
+        toast(`保存权限策略失败：${ex.message}`);
+      }
+    });
+  });
+
+  let _aiBrowsePath = "";
+  let _aiBrowseParent = "";
+  async function loadAiProjectBrowser(path = "") {
+    const listEl = $("#ai-proj-browser-list");
+    const rootsEl = $("#ai-proj-browser-roots");
+    const curEl = $("#ai-proj-browser-cur");
+    if (!listEl) return;
+    listEl.innerHTML = `<div class="ai-proj-empty">正在读取目录…</div>`;
+    try {
+      const res = await api(`/api/ai/projects/browse?path=${encodeURIComponent(path || "")}`);
+      _aiBrowsePath = res.path || "";
+      _aiBrowseParent = res.parent || "";
+      if (curEl) curEl.textContent = _aiBrowsePath;
+      if (rootsEl && Array.isArray(res.roots)) {
+        rootsEl.innerHTML = res.roots.map((r) => `<button type="button" class="ai-qp-prof-chip${r.path === _aiBrowsePath ? " active" : ""}" data-broot="${escapeHtml(r.path)}">${escapeHtml(r.name)}</button>`).join("");
+        rootsEl.querySelectorAll("[data-broot]").forEach((b) => {
+          b.addEventListener("click", () => loadAiProjectBrowser(b.dataset.broot || ""));
+        });
+      }
+      const dirs = res.dirs || [];
+      if (!dirs.length) {
+        listEl.innerHTML = `<div class="ai-proj-empty">此目录下暂无子文件夹</div>`;
+      } else {
+        listEl.innerHTML = dirs.map((d) => `<button type="button" class="ai-proj-dir-item" data-bdir="${escapeHtml(d.path)}"><span>📁</span><span>${escapeHtml(d.name)}</span></button>`).join("");
+        listEl.querySelectorAll("[data-bdir]").forEach((b) => {
+          b.addEventListener("click", () => loadAiProjectBrowser(b.dataset.bdir || ""));
+        });
+      }
+    } catch (err) {
+      listEl.innerHTML = `<div class="ai-proj-empty">读取失败：${escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  let _selectedProjIcon = "📁";
+  function openAiProjectModal(editProjectId = "") {
+    const modal = $("#ai-project-modal");
+    if (!modal) return;
+    const proj = editProjectId ? (aiState.projects || []).find((p) => p.id === editProjectId) : null;
+    $("#ai-proj-edit-id").value = proj ? proj.id : "";
+    if ($("#ai-proj-modal-title")) $("#ai-proj-modal-title").textContent = proj ? `编辑项目：${proj.name}` : "新建项目工作区";
+    if ($("#ai-proj-name")) $("#ai-proj-name").value = proj ? (proj.name || "") : "";
+    if ($("#ai-proj-path")) $("#ai-proj-path").value = proj ? (proj.path || "") : "";
+    if ($("#ai-proj-perm")) $("#ai-proj-perm").value = proj ? (proj.permission_mode || "") : "";
+    if ($("#ai-proj-inst")) $("#ai-proj-inst").value = proj ? (proj.instructions || "") : "";
+    if ($("#ai-proj-mkdir")) $("#ai-proj-mkdir").checked = true;
+    _selectedProjIcon = proj ? (proj.icon || "📁") : "📁";
+    $$("#ai-proj-icon-picker .ai-proj-ico-opt").forEach((b) => b.classList.toggle("active", b.dataset.pico === _selectedProjIcon));
+    $("#btn-ai-proj-delete")?.classList.toggle("hidden", !proj || (aiState.projects || []).length <= 1);
+    $("#ai-proj-browser")?.classList.add("hidden");
+    modal.classList.remove("hidden");
+    setTimeout(() => $("#ai-proj-name")?.focus(), 40);
+  }
+
+  $$("#ai-proj-icon-picker .ai-proj-ico-opt").forEach((b) => {
+    b.addEventListener("click", () => {
+      _selectedProjIcon = b.dataset.pico || "📁";
+      $$("#ai-proj-icon-picker .ai-proj-ico-opt").forEach((x) => x.classList.toggle("active", x === b));
+    });
+  });
+  $("#btn-ai-rail-new-proj")?.addEventListener("click", () => openAiProjectModal(""));
+  $("#btn-ai-hist-new-proj")?.addEventListener("click", () => {
+    $("#ai-history-modal")?.classList.add("hidden");
+    openAiProjectModal("");
+  });
+  $("#ai-active-proj-btn")?.addEventListener("click", () => {
+    openAiProjectModal(getActiveAiProject().id);
+  });
+  $("#btn-close-ai-project")?.addEventListener("click", () => $("#ai-project-modal")?.classList.add("hidden"));
+  $("#btn-ai-proj-cancel")?.addEventListener("click", () => $("#ai-project-modal")?.classList.add("hidden"));
+  $("#ai-project-modal")?.addEventListener("click", (e) => {
+    if (e.target === $("#ai-project-modal")) $("#ai-project-modal")?.classList.add("hidden");
+  });
+  $("#btn-ai-proj-browse")?.addEventListener("click", () => {
+    const br = $("#ai-proj-browser");
+    if (!br) return;
+    const opening = br.classList.contains("hidden");
+    br.classList.toggle("hidden", !opening);
+    if (opening) loadAiProjectBrowser($("#ai-proj-path")?.value || "");
+  });
+  $("#btn-ai-proj-up")?.addEventListener("click", () => {
+    if (_aiBrowseParent) loadAiProjectBrowser(_aiBrowseParent);
+  });
+  $("#btn-ai-proj-pick-cur")?.addEventListener("click", () => {
+    if (_aiBrowsePath && $("#ai-proj-path")) {
+      $("#ai-proj-path").value = _aiBrowsePath;
+      if ($("#ai-proj-name") && !$("#ai-proj-name").value.trim()) {
+        const seg = _aiBrowsePath.split("/").filter(Boolean).pop() || "";
+        if (seg) $("#ai-proj-name").value = seg;
+      }
+    }
+    $("#ai-proj-browser")?.classList.add("hidden");
+  });
+  $("#ai-project-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const editId = ($("#ai-proj-edit-id")?.value || "").trim();
+    const payload = {
+      action: editId ? "update" : "create",
+      id: editId,
+      name: ($("#ai-proj-name")?.value || "").trim(),
+      path: ($("#ai-proj-path")?.value || "").trim(),
+      icon: _selectedProjIcon,
+      permission_mode: $("#ai-proj-perm")?.value || "",
+      instructions: ($("#ai-proj-inst")?.value || "").trim(),
+      mkdir: Boolean($("#ai-proj-mkdir")?.checked),
+    };
+    if (!payload.name) return toast("请输入项目名称");
+    try {
+      const res = await api("/api/ai/projects", { method: "POST", body: JSON.stringify(payload) });
+      if (Array.isArray(res.projects)) aiState.projects = res.projects;
+      $("#ai-project-modal")?.classList.add("hidden");
+      if (!editId && res.project?.id) {
+        createNewAiSessionInProject(res.project.id, false);
+        toast(`已创建项目「${res.project.name}」并开启新对话`);
+      } else {
+        syncActiveProjectUI();
+        renderAiSessionSelect();
+        toast("项目配置已更新");
+      }
+    } catch (err) {
+      toast(`保存项目失败：${err.message}`);
+    }
+  });
+  $("#btn-ai-proj-delete")?.addEventListener("click", async () => {
+    const editId = ($("#ai-proj-edit-id")?.value || "").trim();
+    if (!editId) return;
+    if (!confirm("确定移除此项目工作区吗？（不会删除磁盘上的实际文件夹，原对话会迁移到默认项目）")) return;
+    try {
+      const res = await api("/api/ai/projects", { method: "POST", body: JSON.stringify({ action: "delete", id: editId }) });
+      if (Array.isArray(res.projects)) aiState.projects = res.projects;
+      $("#ai-project-modal")?.classList.add("hidden");
+      await loadAiSessions();
+      toast("已移除项目工作区");
+    } catch (err) {
+      toast(`删除项目失败：${err.message}`);
+    }
   });
 
   /* ====== [module: modules/ai-settings.js] ====== */
@@ -3702,6 +4393,7 @@
   let systemSse = null;
   let systemSseActive = false;
   let systemSseRetryTimer = null;
+  let systemSseWatchdog = null;
   let systemSseBackoff = 2500;
 
   function _ensureOverviewHeaderTools() {
@@ -3712,7 +4404,7 @@
       sseBadge.id = "home-sse-badge";
       sseBadge.className = "home-sse-badge";
       sseBadge.title = "实时系统遥测连接状态";
-      sseBadge.innerHTML = `<span class="sse-dot" aria-hidden="true"></span><span class="sse-label">实时</span>`;
+      sseBadge.innerHTML = `<span class="sse-dot" aria-hidden="true"></span><span class="sse-label">连接中</span>`;
       headMeta.prepend(sseBadge);
     }
     if (!$("#btn-home-diag")) {
@@ -3857,6 +4549,7 @@
   }
 
   function stopSystemSse() {
+    clearTimeout(systemSseWatchdog);
     clearTimeout(systemSseRetryTimer);
     systemSseRetryTimer = null;
     if (systemSse) {
@@ -3885,11 +4578,16 @@
       const es = new EventSource("/api/system/stream", { withCredentials: true });
       systemSse = es;
 
+      const armWatchdog = () => {
+        clearTimeout(systemSseWatchdog);
+        systemSseWatchdog = setTimeout(() => es.onerror(), 15000);
+      };
       const handlePayload = (ev) => {
-        if (!ev || !ev.data) return;
+        if (systemSse !== es || !ev?.data) return;
         try {
           const parsed = JSON.parse(ev.data);
           applySystemData(parsed);
+          armWatchdog();
           if (!systemSseActive) {
             systemSseActive = true;
             systemSseBackoff = 2500;
@@ -3900,22 +4598,12 @@
         } catch (_) {}
       };
 
-      es.addEventListener("open", () => {
-        systemSseActive = true;
-        systemSseBackoff = 2500;
-        clearInterval(state.pollTimer);
-        state.pollTimer = null;
-        _setSseBadgeState("live");
-      });
       es.addEventListener("system", handlePayload);
       es.onmessage = handlePayload;
 
       es.onerror = () => {
         if (systemSse !== es) return;
-        try { es.close(); } catch (_) {}
-        systemSse = null;
-        systemSseActive = false;
-        _setSseBadgeState("fallback");
+        stopSystemSse();
 
         // Graceful fallback to HTTP polling while visible
         if (!document.hidden && !$("#app-view")?.classList.contains("hidden")) {
@@ -3934,6 +4622,7 @@
           }
         }
       };
+      armWatchdog();
     } catch (_) {
       systemSse = null;
       systemSseActive = false;
@@ -3963,7 +4652,65 @@
     }
   }
 
-  window.addEventListener("pagehide", stopSystemSse);
+  window.addEventListener("pagehide", () => {
+    clearInterval(state.pollTimer);
+    state.pollTimer = null;
+    stopSystemSse();
+  });
+  window.addEventListener("pageshow", (ev) => {
+    if (ev.persisted) syncSystemTelemetry();
+  });
+
+  async function openHomeHwctrl(tab) {
+    try {
+      const mod = await window.__novanasLoadChunk?.("rootctl");
+      if (mod && typeof mod.openHwctrlModal === "function") {
+        mod.openHwctrlModal(tab);
+      }
+    } catch (_) {}
+  }
+  window.__novanasOpenHwctrl = openHomeHwctrl;
+  $("#card-home-cpu")?.addEventListener("click", () => openHomeHwctrl("cpu"));
+  $("#card-home-battery")?.addEventListener("click", () => openHomeHwctrl("battery"));
+  $("#card-home-net")?.addEventListener("click", () => openHomeHwctrl("net"));
+
+  // Smart idle prefetch for rootctl + pinned Launchpad app chunks (0ms click latency without hurting first paint)
+  let _idlePrefetched = false;
+  function scheduleIdleChunkPrefetch() {
+    if (_idlePrefetched) return;
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (conn && (conn.saveData || /2g/i.test(conn.effectiveType || ""))) return;
+    _idlePrefetched = true;
+    const run = () => {
+      if (document.hidden || $("#app-view")?.classList.contains("hidden")) return;
+      const prefetchUrls = window.__novanasChunkUrls || {};
+      const pageMap = window.__novanasPageToChunk || {};
+      const keys = new Set(["rootctl"]);
+      (pinnedApps || []).slice(0, 6).forEach((id) => {
+        const ck = pageMap[id] || (id === "wol" ? "hot-privacy-wol" : null);
+        if (ck) keys.add(ck);
+      });
+      let delay = 0;
+      keys.forEach((k) => {
+        const url = prefetchUrls[k];
+        if (!url || document.head.querySelector(`link[rel="prefetch"][href="${url}"]`)) return;
+        setTimeout(() => {
+          if (document.hidden) return;
+          const lk = document.createElement("link");
+          lk.rel = "prefetch";
+          lk.as = "script";
+          lk.href = url;
+          document.head.appendChild(lk);
+        }, delay);
+        delay += 220;
+      });
+    };
+    setTimeout(() => {
+      if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 3000 });
+      else run();
+    }, 2400);
+  }
+  window.addEventListener("load", scheduleIdleChunkPrefetch, { once: true });
 
   /* ====== [module: modules/pc.js] ====== */
   // ============================================================
@@ -4471,7 +5218,7 @@
 
   /* ====== [module: core/router.js] ====== */
   // ================= Lazy Chunk Loader & Bridge =================
-  const CHUNK_URLS = {"fitness":"/static/chunks/fitness.js?v=30f434ecc1","imgstudio":"/static/chunks/imgstudio.js?v=6c3f7bb885","anime":"/static/chunks/anime.js?v=d232f03ced","comics":"/static/chunks/comics.js?v=28426188b9","games":"/static/chunks/games.js?v=ec1b95d44d","bills":"/static/chunks/bills.js?v=9956cda795","rootctl":"/static/chunks/rootctl.js?v=d60960d5ef","ytdlp":"/static/chunks/ytdlp.js?v=5c20874d88","hot-privacy-wol":"/static/chunks/hot-privacy-wol.js?v=195d6a2001"};
+  const CHUNK_URLS = {"fitness":"/static/chunks/fitness.js?v=30f434ecc1","imgstudio":"/static/chunks/imgstudio.js?v=6c3f7bb885","anime":"/static/chunks/anime.js?v=d232f03ced","comics":"/static/chunks/comics.js?v=28426188b9","books":"/static/chunks/books.js?v=d8f9de28cc","camera":"/static/chunks/camera.js?v=321cae7cc4","games":"/static/chunks/games.js?v=9b05d1e3b8","bills":"/static/chunks/bills.js?v=9956cda795","rootctl":"/static/chunks/rootctl.js?v=a123ecfb7e","ytdlp":"/static/chunks/ytdlp.js?v=5c20874d88","hot-privacy-wol":"/static/chunks/hot-privacy-wol.js?v=7e8d500b97"};
   const PAGE_TO_CHUNK = {
     fitness: "fitness",
     imgstudio: "imgstudio",
@@ -4479,6 +5226,8 @@
     drama: "anime",
     iptv: "anime",
     comics: "comics",
+    books: "books",
+    camera: "camera",
     games: "games",
     bills: "bills",
     settings: "rootctl",
@@ -4523,6 +5272,8 @@
     return pending;
   }
   window.__novanasLoadChunk = loadPageChunk;
+  window.__novanasChunkUrls = CHUNK_URLS;
+  window.__novanasPageToChunk = PAGE_TO_CHUNK;
 
   // ================= Mobile Back-Button / Gesture History Guard =================
   function _openDialogs() {
@@ -4530,10 +5281,12 @@
   }
 
   function hasBackTarget() {
+    if ($("#cmdk-modal") && !$("#cmdk-modal").classList.contains("hidden")) return true;
     if ($("#ym-stage") && $("#ym-stage").classList.contains("mobile-open")) return true;
     if ($("#memo-studio") && $("#memo-studio").classList.contains("mobile-editing")) return true;
     if ($("#reader-toc-drawer") && !$("#reader-toc-drawer").classList.contains("hidden")) return true;
     if (state.reader.open || ($("#comic-reader") && !$("#comic-reader").classList.contains("hidden"))) return true;
+    if ($("#book-reader-overlay") && !$("#book-reader-overlay").classList.contains("hidden")) return true;
     if ($("#player-modal") && !$("#player-modal").classList.contains("hidden")) return true;
     if (_openDialogs().length > 0) return true;
     if (state.activePage === "files" && state.currentDir && state.currentDir !== "/") return true;
@@ -4549,6 +5302,11 @@
 
   window.addEventListener("popstate", async () => {
     if (!hasBackTarget()) return;
+    if ($("#cmdk-modal") && !$("#cmdk-modal").classList.contains("hidden")) {
+      closeCmdk();
+      syncNavGuard();
+      return;
+    }
 
     // 0. Mobile full-screen music player sheet
     if ($("#ym-stage") && $("#ym-stage").classList.contains("mobile-open")) {
@@ -4567,6 +5325,27 @@
     // 2. Comic reader -> back to comic detail
     else if (state.reader.open || ($("#comic-reader") && !$("#comic-reader").classList.contains("hidden"))) {
       loadedChunks.comics?.closeComicReader?.();
+    }
+    // 2.5 E-Book Reader overlay (popups -> 全屏退为非全屏 -> 退出到书架 -> 退出书房)
+    else if ($("#book-reader-overlay") && !$("#book-reader-overlay").classList.contains("hidden")) {
+      if ($("#bk-img-lightbox") && !$("#bk-img-lightbox").classList.contains("hidden")) {
+        $("#bk-img-lightbox").classList.add("hidden");
+      } else if ($("#bk-footnote-pop") && !$("#bk-footnote-pop").classList.contains("hidden")) {
+        $("#bk-footnote-pop").classList.add("hidden");
+      } else if ($("#bk-drawer") && !$("#bk-drawer").classList.contains("hidden")) {
+        $("#bk-drawer").classList.add("hidden");
+      } else if ($("#bk-tts-bar") && !$("#bk-tts-bar").classList.contains("hidden")) {
+        $("#bk-tts-bar").classList.add("hidden");
+        if ($("#btn-bk-tts")?.classList.contains("active")) $("#bk-tts-mini")?.classList.remove("hidden");
+      } else if ($("#bk-typo-panel") && !$("#bk-typo-panel").classList.contains("hidden")) {
+        $("#bk-typo-panel").classList.add("hidden");
+        $("#btn-bk-typo")?.classList.remove("active");
+      } else if (document.fullscreenElement || document.webkitFullscreenElement) {
+        window.__novanasBooksAutoFsActive = false;
+        (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
+      } else {
+        loadedChunks.books?.closeBookReader?.();
+      }
     }
     // 3. Comic detail modal -> back to comics shelf
     else if ($("#comic-detail-modal") && !$("#comic-detail-modal").classList.contains("hidden")) {
@@ -4625,6 +5404,9 @@
       loadedChunks.anime.stopSourcesPlayer?.();
       loadedChunks.anime.stopDramaPlayer?.();
     }
+    if (name !== "camera" && loadedChunks.camera) {
+      loadedChunks.camera.stopCameraPage?.();
+    }
     syncSystemPolling();
     if (typeof syncNotesLive === "function") syncNotesLive();
     else if (name === "home") loadNotes();
@@ -4634,6 +5416,18 @@
       try {
         const ch = await loadPageChunk("comics");
         if (state.activePage === "comics") ch?.loadComics?.();
+      } catch (_) {}
+    }
+    if (name === "books") {
+      try {
+        const ch = await loadPageChunk("books");
+        if (state.activePage === "books") ch?.loadBooks?.();
+      } catch (_) {}
+    }
+    if (name === "camera") {
+      try {
+        const ch = await loadPageChunk("camera");
+        if (state.activePage === "camera") ch?.loadCameraPage?.();
       } catch (_) {}
     }
     if (name === "anime") {
@@ -4736,8 +5530,18 @@
       const siblings = state.viewItems.filter((x) => !x.is_dir && (x.category === "video" || x.category === "image" || x.category === "audio"));
       const idx = siblings.findIndex((x) => x.path === item.path);
       openPreviewList(siblings.length ? siblings : [item], idx >= 0 ? idx : 0);
-    } else if (/\.pdf$/i.test(item.name || item.path || "")) {
-      openPreviewList([item], 0);
+    } else if (/\.(epub|mobi|azw|azw3|prc|pdf)$/i.test(item.name || item.path || "")) {
+      (async () => {
+        try {
+          const ch = await window.__novanasLoadChunk?.("books");
+          if (ch?.openBookByPath) {
+            await ch.openBookByPath(item.path);
+            return;
+          }
+        } catch (_) {}
+        if (/\.pdf$/i.test(item.name || item.path || "")) openPreviewList([item], 0);
+        else window.open(dlUrl, "_blank");
+      })();
     } else if (item.category === "text") {
       openTextEditor(item.path);
     } else {
@@ -5460,6 +6264,14 @@
     if (item) {
       if (selCount === 1) {
         addBtn(item.is_dir ? "打开文件夹" : "打开 / 预览", "", () => openItem(item));
+        if (!item.is_dir && /\.(epub|mobi|azw|azw3|prc|pdf|txt)$/i.test(item.name || "")) {
+          addBtn("📖 用私人书房阅读", "", async () => {
+            try {
+              const ch = await window.__novanasLoadChunk?.("books");
+              if (ch?.openBookByPath) await ch.openBookByPath(item.path);
+            } catch (e) { toast(`打开阅读器失败：${e.message || e}`); }
+          });
+        }
         if (!item.is_dir) {
           addBtn("下载原文件", "", () => window.open(`/api/files/raw?path=${encodeURIComponent(item.path)}&download=1`, "_blank"));
         }
@@ -5539,11 +6351,23 @@
     });
   }
 
-  async function uploadFileChunked(file, targetDir, pctEl, barEl, subLeftEl, subRightEl) {
-    const initRes = await api("/api/files/upload/init", {
+  async function uploadFileChunked(file, targetDir, pctEl, barEl, subLeftEl, subRightEl, gameFolder) {
+    const resumeKey = gameFolder && 'game-upload:' + JSON.stringify([gameFolder,file.name,file.size,file.lastModified]);
+    let resumed;
+    if (resumeKey) {
+      try {
+        const id = localStorage.getItem(resumeKey);
+        if (id) {
+          const status = await api(`/api/files/upload/status?upload_id=${encodeURIComponent(id)}`);
+          if (status.filename === file.name && status.size === file.size && status.game_folder === gameFolder) resumed = status;
+        }
+      } catch {}
+    }
+    const initRes = resumed || await api("/api/files/upload/init", {
       method: "POST",
       body: JSON.stringify({
         dir: targetDir,
+        game_folder: gameFolder,
         filename: file.name,
         size: file.size,
         chunk_size: CHUNK_UPLOAD_SIZE,
@@ -5553,6 +6377,7 @@
     const chunkSize = Number(initRes.chunk_size) || CHUNK_UPLOAD_SIZE;
     if (!uploadId) throw new Error("分片初始化失败");
 
+    if (resumeKey) try { localStorage.setItem(resumeKey,uploadId); } catch {}
     const totalChunks = Math.max(1, Math.ceil(file.size / chunkSize));
     const doneSet = new Set(Array.isArray(initRes.uploaded_chunks) ? initRes.uploaded_chunks : []);
     let committedBytes = 0;
@@ -5622,6 +6447,7 @@
       method: "POST",
       body: JSON.stringify({ upload_id: uploadId, total_chunks: totalChunks }),
     });
+    if (resumeKey) try { localStorage.removeItem(resumeKey); } catch {}
     const totalSec = Math.max(0.1, (performance.now() - startedAt) / 1000);
     const avgSpeed = _fmtTransferSpeed(Math.max(0, file.size - initialCommitted) / totalSec);
     pctEl.textContent = `完成 · ${avgSpeed}`;
@@ -5705,37 +6531,41 @@
   /* ====== [module: modules/media-lightbox.js] ====== */
   // ================= Media & Photos =================
   let mediaTimelineCache = null;
-  let mediaTimelineLoading = false;
+  let mediaTimelineRequest = 0;
+  let mediaSearchTimer = null;
   let mediaWarmPollTimer = null;
 
   async function loadMedia() {
+    if (state.mediaTab === "timeline") return loadMediaTimeline();
     try {
       state.mediaData = await api("/api/media");
-      if (state.mediaTab === "timeline") {
-        await loadMediaTimeline();
-      } else {
-        renderMedia();
-      }
+      if (state.mediaTab !== "timeline") renderMedia();
     } catch (e) { toast(`扫描失败：${e.message}`); }
   }
 
-  async function loadMediaTimeline() {
-    if (mediaTimelineLoading) return;
-    mediaTimelineLoading = true;
+  async function loadMediaTimeline(offset = 0, refresh = false, scroll = false) {
+    clearTimeout(mediaSearchTimer);
+    const req = ++mediaTimelineRequest;
+    const current = () => req === mediaTimelineRequest && state.mediaTab === "timeline";
     const grid = $("#media-grid");
-    if (grid && !mediaTimelineCache) {
+    if (grid && (!mediaTimelineCache || !grid.classList.contains("timeline-wall"))) {
       grid.classList.remove("photo-wall");
       grid.classList.add("timeline-wall");
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在按拍摄日期整理照片时间线…</div>`;
     }
     try {
-      mediaTimelineCache = await api("/api/media/timeline?limit=300&offset=0");
+      const params = new URLSearchParams({ limit: 120, offset, q: state.mediaSearch.trim() });
+      if (refresh) params.set("refresh", "1");
+      const page = await api(`/api/media/timeline?${params}`);
+      if (!current()) return;
+      if (offset && offset >= page.total) return loadMediaTimeline();
+      mediaTimelineCache = page;
       renderMediaTimeline();
+      if (scroll) grid?.scrollIntoView({ block: "start" });
     } catch (e) {
+      if (!current()) return;
       toast(`时间线加载失败：${e.message}`);
       if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">时间线加载失败：${escapeHtml(e.message || "未知错误")}</div>`;
-    } finally {
-      mediaTimelineLoading = false;
     }
   }
 
@@ -5756,7 +6586,7 @@
     const flatPreview = [];
 
     for (const grp of groups) {
-      const items = (grp.items || []).filter((it) => !q || String(it.name || "").toLowerCase().includes(q));
+      const items = grp.items || [];
       if (!items.length) continue;
       filteredGroups.push({ ...grp, items });
       for (const it of items) {
@@ -5771,7 +6601,7 @@
     }
 
     if (!filteredGroups.length) {
-      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">暂无照片记录，可通过文件管理上传照片体验 EXIF 时间线</div>`;
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">${q ? "没有匹配的照片" : "暂无照片记录"}</div>`;
       return;
     }
 
@@ -5805,6 +6635,20 @@
         rowGrid.appendChild(tile);
       }
       grid.appendChild(sec);
+    }
+    const { offset, limit, total, has_more } = mediaTimelineCache;
+    if (offset || has_more) {
+      const nav = document.createElement("nav");
+      nav.className = "timeline-pager";
+      nav.innerHTML = `<button class="btn btn-soft" type="button">上一页</button>
+        <span>${offset + 1}–${offset + flatPreview.length} / ${total}</span>
+        <button class="btn btn-soft" type="button">下一页</button>`;
+      const [prev, next] = nav.querySelectorAll("button");
+      prev.disabled = !offset;
+      next.disabled = !has_more;
+      prev.onclick = () => loadMediaTimeline(Math.max(0, offset - limit), false, true);
+      next.onclick = () => loadMediaTimeline(offset + limit, false, true);
+      grid.appendChild(nav);
     }
   }
 
@@ -5979,7 +6823,10 @@
       if (!lines.length || !lines[0].startsWith("WEBVTT")) {
         out.push("WEBVTT", "");
       }
+      let skipCue = false;
       for (const ln of lines) {
+        if (skipCue && ln.trim()) continue;
+        skipCue = false;
         if (ln.includes("-->")) {
           const [lpart, rpart] = ln.split("-->");
           const sSec = _parseSubTsSec(lpart);
@@ -5987,6 +6834,11 @@
           const eSec = rtoks.length ? _parseSubTsSec(rtoks[0]) : null;
           const rest = rtoks.length > 1 ? " " + rtoks.slice(1).join(" ") : "";
           if (sSec !== null && eSec !== null) {
+            if (eSec + offsetSec <= 0) {
+              if (out.at(-1)?.trim() && !out.at(-1).startsWith("WEBVTT")) out.pop();
+              skipCue = true;
+              continue;
+            }
             const ns = Math.max(0, sSec + offsetSec);
             const ne = Math.max(ns + 0.05, eSec + offsetSec);
             out.push(`${_fmtVttTs(ns)} --> ${_fmtVttTs(ne)}${rest}`);
@@ -6183,8 +7035,9 @@
     const tr = previewSub.activeIdx >= 0 ? previewSub.tracks[previewSub.activeIdx] : null;
     if (tr) {
       let srcUrl = "";
+      const offset = (previewSub.offset || 0) - Number(videoEl.dataset.startSec || 0);
       if (tr.local) {
-        const vttText = convertLocalSubtitleToVtt(tr.rawText, tr.ext, previewSub.offset || 0);
+        const vttText = convertLocalSubtitleToVtt(tr.rawText, tr.ext, offset);
         const blob = new Blob([vttText], { type: "text/vtt;charset=utf-8" });
         srcUrl = URL.createObjectURL(blob);
         previewSub.blobUrls.push(srcUrl);
@@ -6192,7 +7045,7 @@
         const params = new URLSearchParams();
         params.set("path", tr.path);
         if (tr.token) params.set("token", tr.token);
-        if (previewSub.offset) params.set("offset", String(previewSub.offset));
+        if (offset) params.set("offset", String(offset));
         params.set("_t", String(Date.now()));
         srcUrl = `/api/files/subtitle?${params.toString()}`;
       }
@@ -6227,7 +7080,7 @@
   }
 
   async function loadPreviewSubtitles(item, videoEl, preserve = false) {
-    if (preserve && previewSub.videoPath === item.path) {
+    if (preserve && previewSub.videoPath === item.path && previewSub.tracks.length) {
       applyPreviewSubtitleTrack(videoEl);
       return;
     }
@@ -6257,6 +7110,15 @@
     }
   }
 
+  function releasePreviewVideo() {
+    const vid = $("#modal-body video");
+    if (!vid) return;
+    vid.onerror = null;
+    vid.pause();
+    vid.removeAttribute("src");
+    vid.load();
+  }
+
   function renderCurrentPreview(forcedVideoMode = "", opts = {}) {
     const item = state.previewList[state.previewIndex];
     if (!item) return;
@@ -6274,12 +7136,14 @@
     const modeBtn = $("#modal-video-mode");
     const subBtn = $("#modal-sub-btn");
     const body = $("#modal-body");
+    releasePreviewVideo();
     closePreviewSubPanel();
     if (item.category === "video") {
       const mode = forcedVideoMode || (REMUX_DEFAULT_EXTS.test(item.path || item.name || "") ? "remux" : "raw");
-      const ssParam = (mode !== "raw" && opts.resumeTime && opts.resumeTime > 1)
-        ? `&ss=${encodeURIComponent(opts.resumeTime.toFixed(1))}`
-        : "";
+      const startSec = mode !== "raw" && opts.resumeTime > 1 ? Number(opts.resumeTime.toFixed(2)) : 0;
+      const ssParam = startSec ? `&ss=${startSec}` : "";
+      const position = (video) => video?.readyState && Number.isFinite(video.currentTime)
+        ? startSec + video.currentTime : opts.resumeTime || 0;
       const playUrl = mode === "raw"
         ? rawUrl
         : `/api/files/remux?path=${encodeURIComponent(item.path)}&mode=${mode}${ssParam}`;
@@ -6290,14 +7154,15 @@
         modeBtn.onclick = () => {
           const nxt = VIDEO_MODE_META[mode].next;
           const curVid = body.querySelector("video");
-          const curTime = curVid && Number.isFinite(curVid.currentTime) ? curVid.currentTime : 0;
+          const curTime = position(curVid);
           toast(`切换为：${VIDEO_MODE_META[nxt].label}`);
-          renderCurrentPreview(nxt, { preserveSub: true, resumeTime: mode === "raw" ? curTime : 0 });
+          renderCurrentPreview(nxt, { preserveSub: true, resumeTime: curTime });
         };
       }
       body.innerHTML = `<video src="${playUrl}" controls autoplay playsinline></video>`;
       const vid = body.querySelector("video");
       if (vid) {
+        vid.dataset.startSec = String(startSec);
         if (mode !== "raw" && modeBtn) {
           watchMediaQueue(modeBtn, () => vid.isConnected && !vid.error && vid.readyState < 1);
         }
@@ -6321,7 +7186,7 @@
             if (vid.videoWidth > 0) return;
             if (!vid.paused && vid.readyState >= 2 && vid.currentTime >= 0.35) {
               noVideoSwitched = true;
-              const t = Number.isFinite(vid.currentTime) ? vid.currentTime : 0;
+              const t = position(vid);
               toast("检测到浏览器不支持该视频编码（无画面），已自动切换「🔄 兼容转码」");
               renderCurrentPreview("transcode", { preserveSub: true, resumeTime: t });
             }
@@ -6413,6 +7278,7 @@
   }
 
   function closePreview() {
+    releasePreviewVideo();
     resetLbZoom(false);
     hidePreviewVideoOsd();
     previewSub.reqId++;
@@ -7161,9 +8027,34 @@
       h = h.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
       h = h.replace(/~~([^~]+)~~/g, "<del>$1</del>");
       h = h.replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, "<em>$1</em>");
+      h = h.replace(/\[([^\]]+)\]\((#novanas-book\?[^\s)]+)\)/g, '<a href="$2" class="memo-book-link" contenteditable="false">$1</a>');
       h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
       return h;
     }).join("");
+  }
+
+  async function openMemoBookDeepLink(href) {
+    if (!href || !href.startsWith("#novanas-book?")) return;
+    const qs = new URLSearchParams(href.slice("#novanas-book?".length));
+    const id = (qs.get("id") || "").trim();
+    if (!id) {
+      toast("书籍链接缺少书籍 ID");
+      return;
+    }
+    const jumpOpts = {};
+    if (qs.has("ch") && qs.get("ch") !== "") jumpOpts.chapter = Number(qs.get("ch"));
+    if (qs.has("page") && qs.get("page") !== "") jumpOpts.page = Number(qs.get("page"));
+    if (qs.has("sp") && qs.get("sp") !== "") jumpOpts.scrollPct = Number(qs.get("sp"));
+    if (qs.has("q")) jumpOpts.quote = qs.get("q") || "";
+    try {
+      await switchPage("books");
+      const ch = await loadPageChunk("books");
+      if (ch?.openBook) {
+        await ch.openBook(id, jumpOpts);
+      }
+    } catch (err) {
+      toast(`跳转书房失败：${err.message || err}`);
+    }
   }
 
   function renderMemoMarkdown(md) {
@@ -7353,6 +8244,7 @@
       h = h.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
       h = h.replace(/~~([^~]+)~~/g, "<del>$1</del>");
       h = h.replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, "<em>$1</em>");
+      h = h.replace(/\[([^\]]+)\]\((#novanas-book\?[^\s)]+)\)/g, '<a href="$2" class="memo-book-link" contenteditable="false">$1</a>');
       h = h.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
       return h;
     }).join("");
@@ -8606,6 +9498,13 @@
     });
 
     _memoRichEl.addEventListener("click", (e) => {
+      const bookLink = e.target.closest('a.memo-book-link, a[href^="#novanas-book?"]');
+      if (bookLink) {
+        e.preventDefault();
+        e.stopPropagation();
+        openMemoBookDeepLink(bookLink.getAttribute("href") || "");
+        return;
+      }
       const cb = e.target.closest(".ed-cb");
       if (cb) {
         const row = cb.closest(".ed-todo");
@@ -8942,6 +9841,13 @@
   }
 
   $("#memo-preview-body")?.addEventListener("click", (e) => {
+    const bookLink = e.target.closest('a.memo-book-link, a[href^="#novanas-book?"]');
+    if (bookLink) {
+      e.preventDefault();
+      e.stopPropagation();
+      openMemoBookDeepLink(bookLink.getAttribute("href") || "");
+      return;
+    }
     const tbtn = e.target.closest(".memo-img-tbtn");
     if (tbtn) {
       e.preventDefault();
@@ -10076,7 +10982,60 @@
   $("#btn-logout-mobile")?.addEventListener("click", doLogout);
   $("#btn-logout-settings")?.addEventListener("click", doLogout);
 
-  $$("[data-nav]").forEach((el) => el.addEventListener("click", () => switchPage(el.dataset.nav)));
+  window.__novanasBooksAutoFsActive = false;
+  window.__novanasIsMobileViewport = function () {
+    return window.innerWidth <= 820 || Boolean(window.matchMedia?.("(pointer: coarse)")?.matches);
+  };
+  window.__novanasTryBooksFullscreen = function () {
+    try {
+      // Only applies to mobile devices when user explicitly opted in ("阅读自动全屏")
+      if (!window.__novanasIsMobileViewport()) return;
+      if (localStorage.getItem("novanas_books_mobile_autofull") !== "1") return;
+      const el = document.documentElement;
+      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+        const fn = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (fn) {
+          window.__novanasBooksAutoFsActive = true;
+          const p = fn.call(el);
+          if (p && typeof p.catch === "function") p.catch(() => { window.__novanasBooksAutoFsActive = false; });
+        }
+      }
+    } catch (_) {}
+  };
+  window.__novanasExitBooksAutoFullscreen = function () {
+    try {
+      if (window.__novanasBooksAutoFsActive && (document.fullscreenElement || document.webkitFullscreenElement)) {
+        window.__novanasBooksAutoFsActive = false;
+        (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
+      }
+    } catch (_) {}
+  };
+  window.__novanasToggleFullscreen = function () {
+    try {
+      const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      if (isFs) {
+        window.__novanasBooksAutoFsActive = false;
+        const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exitFn) exitFn.call(document)?.catch?.(() => {});
+      } else {
+        const el = document.documentElement;
+        const reqFn = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (reqFn) {
+          reqFn.call(el)?.catch?.(() => {});
+        } else {
+          toast("当前浏览器限制网页全屏，iPhone 请点「分享 → 添加到主屏幕」即可真全屏");
+        }
+      }
+    } catch (_) {}
+  };
+
+  $$("[data-nav]").forEach((el) => el.addEventListener("click", () => {
+    const dest = el.dataset.nav;
+    if (dest !== "books") {
+      window.__novanasExitBooksAutoFullscreen?.();
+    }
+    switchPage(dest);
+  }));
   $$(".dir-pill").forEach((el) => el.addEventListener("click", () => loadFiles(el.dataset.dir)));
 
   $("#btn-parent-dir").addEventListener("click", () => {
@@ -10115,7 +11074,12 @@
   $("#act-delete").addEventListener("click", () => deleteSelected());
 
   $("#btn-global-search").addEventListener("click", runGlobalFileSearch);
-  $("#file-search").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); runGlobalFileSearch(); } });
+  $("#file-search").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      runGlobalFileSearch();
+    }
+  });
 
   $("#btn-refresh-storage").addEventListener("click", loadStorageBreakdown);
   $("#note-form").addEventListener("submit", async (e) => {
@@ -10229,13 +11193,22 @@
       $$(".seg-btn").forEach((x) => x.classList.remove("active"));
       b.classList.add("active");
       state.mediaTab = b.dataset.mediaTab;
-      renderMedia();
+      if (state.mediaTab === "timeline") loadMediaTimeline();
+      else renderMedia();
     });
   });
 
-  $("#media-search").addEventListener("input", (e) => { state.mediaSearch = e.target.value; renderMedia(); });
+  $("#media-search").addEventListener("input", (e) => {
+    state.mediaSearch = e.target.value;
+    clearTimeout(mediaSearchTimer);
+    if (state.mediaTab !== "timeline") return renderMedia();
+    ++mediaTimelineRequest;
+    mediaSearchTimer = setTimeout(() => {
+      if (state.mediaTab === "timeline") loadMediaTimeline();
+    }, 180);
+  });
   $("#btn-refresh-media").addEventListener("click", () => {
-    if (state.mediaTab === "timeline" && typeof loadMediaTimeline === "function") loadMediaTimeline();
+    if (state.mediaTab === "timeline") loadMediaTimeline(0, true);
     else loadMedia();
   });
 
@@ -10745,6 +11718,9 @@
 
   // Keyboard Shortcuts
   document.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+    if ($("#cmdk-modal") && !$("#cmdk-modal").classList.contains("hidden")) return;
+    if ($("#book-reader-overlay") && !$("#book-reader-overlay").classList.contains("hidden")) return;
     if (state.reader.open) {
       const comicsChunk = window.__novanasBridge?.chunks?.comics;
       if (e.key === "Escape") {
@@ -10773,6 +11749,10 @@
     }
     if (e.key === "Escape") {
       hideContextMenu();
+      if ($("#diag-modal") && !$("#diag-modal").classList.contains("hidden")) { $("#diag-modal").classList.add("hidden"); return; }
+      if ($("#hwctrl-modal") && !$("#hwctrl-modal").classList.contains("hidden")) { $("#hwctrl-modal").classList.add("hidden"); return; }
+      if ($("#storage-modal") && !$("#storage-modal").classList.contains("hidden")) { closeStorageModal(); return; }
+      if ($("#memo-history-modal") && !$("#memo-history-modal").classList.contains("hidden")) { $("#memo-history-modal").classList.add("hidden"); return; }
       if ($("#fit-player-modal") && !$("#fit-player-modal").classList.contains("hidden")) { window.__novanasBridge?.chunks?.fitness?.closeFitGuidedPlayer?.(); return; }
       if ($("#ai-artifact-modal") && !$("#ai-artifact-modal").classList.contains("hidden")) { closeAiArtifactModal(); return; }
       if ($("#ai-settings-modal") && !$("#ai-settings-modal").classList.contains("hidden")) { closeAiSettingsModal(); return; }
@@ -10929,6 +11909,8 @@
   const CMDK_EXTRA_APPS = [
     { scope: "apps", id: "media", title: "相册与影音", subtitle: "照片墙与本地电影在线播", kw: "media photo video xiangce dianying", page: "media", icon: "🎬" },
     { scope: "apps", id: "comics", title: "漫画书架", subtitle: "本地 CBZ 与多源漫画阅读", kw: "comics manhua pica jm", page: "comics", icon: "📚" },
+    { scope: "apps", id: "books", title: "私人书房 (电子书)", subtitle: "EPUB / PDF / MOBI / TXT 沉浸阅读器", kw: "books ebook reader epub pdf mobi txt shufang dianzishu yuedu", page: "books", icon: "📖" },
+    { scope: "apps", id: "camera", title: "家庭监控 (摄像头)", subtitle: "实时画面、移动侦测告警与 MP4 录像", kw: "camera cctv jiankong shexiangtou monitor rtsp mjpeg", page: "camera", icon: "📹" },
     { scope: "apps", id: "anime", title: "影视中心", subtitle: "动漫 / 影视库 / 短剧 / 电视直播", kw: "anime drama iptv yingshi duanju zhibo", page: "anime", icon: "📺" },
     { scope: "apps", id: "games", title: "云游戏厅", subtitle: "GBA / NES / SFC 云存档", kw: "games youxi moniqi", page: "games", icon: "🎮" },
     { scope: "apps", id: "ytdlp", title: "全网下载", subtitle: "抖音 / B站 / X / YouTube 视频下载", kw: "ytdlp download xiazai douyin bilibili", page: "ytdlp", icon: "⬇" },
@@ -10941,6 +11923,12 @@
     { scope: "apps", id: "qb", title: "磁力下载 (qBittorrent)", subtitle: "打开外部 qBittorrent WebUI", kw: "qb qbittorrent cili bt", linkId: "link-qb", icon: "🧲" },
     { scope: "apps", id: "openlist", title: "网盘聚合 (OpenList)", subtitle: "打开外部 OpenList 网盘", kw: "openlist alist wangpan", linkId: "link-openlist", icon: "☁" },
     { scope: "apps", id: "api-docs", title: "API 路由文档", subtitle: "打开内置后端 API 接口浏览器", kw: "docs api swagger routes wendang", action: "docs", icon: "📘" },
+    { scope: "apps", id: "hw-cpu", title: "处理器与系统守护", subtitle: "调频模式、唤醒锁与硬件控制浮窗", kw: "cpu chuliqi governor rootctl hw", action: "hw-cpu", icon: "⚡" },
+    { scope: "apps", id: "hw-battery", title: "电池防鼓包与充电控制", subtitle: "查看旁路供电、温度与停充阈值", kw: "battery dianchi chongdian bypass fangubao", action: "hw-battery", icon: "🔋" },
+    { scope: "apps", id: "hw-net", title: "旁路由与 AdGuard 去广告", subtitle: "全屋去广告统计、透明网关与 SMB", kw: "net adguard gateway pangluyou smb quguanggao", action: "hw-net", icon: "🛡" },
+    { scope: "apps", id: "new-memo", title: "新建备忘录", subtitle: "立即打开备忘录创建空白文档", kw: "new memo xinjian beiwanglu note", action: "new-memo", icon: "✎" },
+    { scope: "apps", id: "ops-backup", title: "一键数据备份", subtitle: "立即打包用户 JSON 与 SQLite 在线快照", kw: "backup beifen snapshot kuaizhao", action: "ops-backup", icon: "📦" },
+    { scope: "apps", id: "ops-selfheal", title: "执行系统自检修复", subtitle: "校验 SQLite WAL、清理分片与探测本地 DNS", kw: "selfheal heal xiufu zijian dns", action: "ops-selfheal", icon: "🔧" },
   ];
 
   const CMDK_ALL_LOCAL = [...CMDK_QUICK_ITEMS, ...CMDK_EXTRA_APPS];
@@ -11020,7 +12008,7 @@
     });
   }
 
-  function renderCmdkList(query = "", metaText = "") {
+  function renderCmdkList(query = "", metaText = "", pending = false) {
     const box = $("#cmdk-list");
     if (!box) return;
     if (cmdkSel >= cmdkItems.length) cmdkSel = 0;
@@ -11030,6 +12018,10 @@
     if (metaEl && metaText) metaEl.textContent = metaText;
 
     if (!cmdkItems.length) {
+      if (pending) {
+        box.replaceChildren();
+        return;
+      }
       box.innerHTML = `<div class="muted-text" style="padding:26px 16px;text-align:center;">未找到与 “${escapeHtml(query)}” 匹配的内容</div>`;
       return;
     }
@@ -11094,6 +12086,31 @@
       window.open("/api/docs?format=html", "_blank", "noopener");
       return;
     }
+    if (it.action === "hw-cpu" || it.action === "hw-battery" || it.action === "hw-net") {
+      const tab = it.action.slice(3);
+      if (typeof window.__novanasOpenHwctrl === "function") {
+        window.__novanasOpenHwctrl(tab);
+      } else {
+        const mod = await window.__novanasLoadChunk?.("rootctl");
+        mod?.openHwctrlModal?.(tab);
+      }
+      return;
+    }
+    if (it.action === "new-memo") {
+      await switchPage("memo");
+      setTimeout(() => $("#btn-memo-new")?.click(), 120);
+      return;
+    }
+    if (it.action === "ops-backup") {
+      openDiagnosticsModal();
+      setTimeout(() => $("#btn-diag-backup")?.click(), 120);
+      return;
+    }
+    if (it.action === "ops-selfheal") {
+      openDiagnosticsModal();
+      setTimeout(() => $("#btn-diag-selfheal")?.click(), 120);
+      return;
+    }
     if (it.linkId) {
       const a = document.getElementById(it.linkId);
       if (!a || !a.href || a.href === "#") return;
@@ -11153,9 +12170,7 @@
   }
 
   async function _queryCmdkRemote(query, scope, seq) {
-    if (cmdkAbortCtrl) {
-      try { cmdkAbortCtrl.abort(); } catch (_) {}
-    }
+    if (seq !== cmdkReqSeq) return;
     cmdkAbortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     _setCmdkLoading(true);
     try {
@@ -11201,45 +12216,38 @@
       cmdkSel = 0;
       renderCmdkList(query, `本地匹配 ${fallback.length} 项`);
     } finally {
-      if (seq === cmdkReqSeq) _setCmdkLoading(false);
+      if (seq === cmdkReqSeq) {
+        cmdkAbortCtrl = null;
+        _setCmdkLoading(false);
+      }
     }
   }
 
-  function triggerCmdkSearch(immediate = false) {
-    const inp = $("#cmdk-input");
-    const query = (inp?.value || "").trim();
-    $("#cmdk-clear")?.classList.toggle("hidden", !query);
-
+  function cancelCmdkSearch() {
+    ++cmdkReqSeq;
     clearTimeout(cmdkDebounceTimer);
     if (cmdkAbortCtrl) {
       try { cmdkAbortCtrl.abort(); } catch (_) {}
       cmdkAbortCtrl = null;
     }
 
-    if (!query) {
-      _setCmdkLoading(false);
-      if (cmdkScope === "all" || cmdkScope === "apps") {
-        cmdkItems = CMDK_QUICK_ITEMS.slice();
-        cmdkSel = 0;
-        renderCmdkList("", "常用快捷入口 · 输入关键词全局搜索");
-      } else {
-        // Query recent items in selected scope
-        const seq = ++cmdkReqSeq;
-        cmdkDebounceTimer = setTimeout(() => _queryCmdkRemote("", cmdkScope, seq), immediate ? 0 : 80);
-      }
+    _setCmdkLoading(false);
+  }
+
+  function triggerCmdkSearch(immediate = false) {
+    cancelCmdkSearch();
+    const seq = cmdkReqSeq;
+    const query = ($("#cmdk-input")?.value || "").trim();
+    $("#cmdk-clear")?.classList.toggle("hidden", !query);
+    cmdkSel = 0;
+    if (!query && (cmdkScope === "all" || cmdkScope === "apps")) {
+      cmdkItems = CMDK_QUICK_ITEMS.slice();
+      renderCmdkList("", "常用快捷入口 · 输入关键词全局搜索");
       return;
     }
-
-    // Show instant local matches immediately while debouncing remote search (140ms)
-    const instantLocal = _localFilterCmdk(query, cmdkScope);
-    if (instantLocal.length) {
-      cmdkItems = instantLocal;
-      cmdkSel = 0;
-      renderCmdkList(query, "正在检索全站索引…");
-    }
-
-    const seq = ++cmdkReqSeq;
-    cmdkDebounceTimer = setTimeout(() => _queryCmdkRemote(query, cmdkScope, seq), immediate ? 0 : 140);
+    cmdkItems = query ? _localFilterCmdk(query, cmdkScope) : [];
+    renderCmdkList(query, "正在检索全站索引…", true);
+    cmdkDebounceTimer = setTimeout(() => _queryCmdkRemote(query, cmdkScope, seq), immediate ? 0 : query ? 140 : 80);
   }
 
   function openCmdk(initialQuery = "") {
@@ -11260,12 +12268,7 @@
   }
 
   function closeCmdk() {
-    clearTimeout(cmdkDebounceTimer);
-    if (cmdkAbortCtrl) {
-      try { cmdkAbortCtrl.abort(); } catch (_) {}
-      cmdkAbortCtrl = null;
-    }
-    _setCmdkLoading(false);
+    cancelCmdkSearch();
     $("#cmdk-modal")?.classList.add("hidden");
   }
 
@@ -11289,8 +12292,13 @@
     triggerCmdkSearch(true);
     $("#cmdk-input")?.focus();
   });
-  $("#cmdk-input")?.addEventListener("input", () => triggerCmdkSearch(false));
+  $("#cmdk-input")?.addEventListener("compositionstart", cancelCmdkSearch);
+  $("#cmdk-input")?.addEventListener("compositionend", () => triggerCmdkSearch());
+  $("#cmdk-input")?.addEventListener("input", (e) => {
+    if (!e.isComposing) triggerCmdkSearch();
+  });
   $("#cmdk-input")?.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (cmdkItems.length) {
@@ -11320,6 +12328,7 @@
 
   // Global Ctrl+K / Cmd+K shortcut (works everywhere, including inputs/editors) + Esc fallback
   window.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
       if ($("#app-view")?.classList.contains("hidden")) return;
       e.preventDefault();
@@ -11494,6 +12503,66 @@
     }
   }
 
+  async function loadDiagBackups() {
+    const listEl = $("#diag-backups-list");
+    const metaEl = $("#diag-backups-meta");
+    if (!listEl) return;
+    try {
+      const res = await api("/api/ops/backups?limit=5");
+      const items = Array.isArray(res.backups) ? res.backups : [];
+      if (metaEl) {
+        metaEl.textContent = `共 ${res.count || 0} 份 · ${fmtBytes(res.total_bytes || 0)} · 自动保留 ${res.scheduler?.keep_count || 14} 份`;
+      }
+      if (!items.length) {
+        listEl.innerHTML = `<div class="diag-bk-empty">暂无备份快照，点击下方「一键备份」即可创建</div>`;
+        return;
+      }
+      listEl.innerHTML = items.map((b) => {
+        const dt = (b.created_at || "").replace("T", " ").slice(0, 19);
+        return `
+          <div class="diag-bk-row">
+            <div class="diag-bk-info">
+              <span class="diag-bk-name">${escapeHtml(b.filename)}</span>
+              <span class="diag-bk-sub">${escapeHtml(dt)} · ${escapeHtml(fmtBytes(b.size_bytes || 0))}</span>
+            </div>
+            <button type="button" class="btn btn-sm btn-soft diag-bk-restore" data-bk-file="${escapeHtml(b.filename)}">恢复</button>
+          </div>`;
+      }).join("");
+      listEl.querySelectorAll(".diag-bk-restore").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const fname = btn.dataset.bkFile;
+          if (!fname) return;
+          if (!window.confirm(`确定要从备份「${fname}」恢复用户数据吗？\n\n系统会先自动创建一个恢复前安全快照，不会丢失当前数据。`)) return;
+          btn.disabled = true;
+          btn.textContent = "恢复中…";
+          _showDiagOpsStatus("neutral", `正在从 ${fname} 安全恢复…`);
+          try {
+            const r = await api("/api/ops/backups/restore", {
+              method: "POST",
+              body: JSON.stringify({ filename: fname }),
+            });
+            _showDiagOpsStatus(
+              "ok",
+              `已成功恢复 ${r.restored_count || 0} 个数据文件`,
+              `恢复前安全快照：${escapeHtml(r.safety_backup || "已保存")}（刷新页面后全部模块生效）`
+            );
+            toast("数据备份已恢复，建议刷新页面");
+            loadDiagBackups();
+            loadDiagnosticsHealth();
+          } catch (err) {
+            _showDiagOpsStatus("err", "恢复备份失败", escapeHtml(err.message || "未知错误"));
+            toast(`恢复失败：${err.message}`);
+          } finally {
+            btn.disabled = false;
+            btn.textContent = "恢复";
+          }
+        });
+      });
+    } catch (err) {
+      listEl.innerHTML = `<div class="diag-bk-empty">无法读取备份列表：${escapeHtml(err.message || "网络错误")}</div>`;
+    }
+  }
+
   function openDiagnosticsModal() {
     if ($("#app-view")?.classList.contains("hidden")) return;
     const modal = $("#diag-modal");
@@ -11501,6 +12570,7 @@
     modal.classList.remove("hidden");
     if (typeof syncNavGuard === "function") syncNavGuard();
     loadDiagnosticsHealth();
+    loadDiagBackups();
   }
 
   function closeDiagnosticsModal() {
@@ -11552,6 +12622,7 @@
         `${escapeHtml(countTxt)} · ${escapeHtml(sizeTxt)}${res.pruned ? ` · 已清理 ${res.pruned} 份旧备份` : ""}`
       );
       toast(`一键备份完成 (${sizeTxt})`);
+      loadDiagBackups();
     } catch (err) {
       _showDiagOpsStatus("err", "备份失败", escapeHtml(err.message || "未知错误"));
       toast(`备份失败：${err.message}`);
@@ -11594,6 +12665,20 @@
   });
 
   /* ====== [module: bootstrap.js] ====== */
+  function showHomeResume() {
+    const link = $('#home-resume-game');
+    if (!link) return;
+    link.classList.add('hidden');
+    try {
+      const data = JSON.parse(localStorage.getItem('nova-resume-game'));
+      if (!data?.id || !data.path) return;
+      link.href = '/play?' + new URLSearchParams({...data,autoload:'latest'});
+      link.textContent = '▶ 继续 · ' + data.name;
+      link.classList.remove('hidden');
+    } catch {}
+  }
+  showHomeResume();
+  window.addEventListener('pageshow',showHomeResume);
   // Expose clean internal bridge for lazy-loaded page chunks
   window.__novanasBridge = {
     helpers: {
@@ -11603,6 +12688,7 @@
       api,
       toast,
       fmtBytes,
+      uploadFileChunked,
       fmtTime,
       fmtShortDate,
       fmtUptime,

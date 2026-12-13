@@ -1,0 +1,260 @@
+        <!-- 3.4c 家庭监控中心 v3.1（无遮挡影院大屏 · 清晰主次控台 · 移动端优先精调） -->
+        <section id="page-camera" class="page">
+          <div class="cam-shell">
+            <!-- 精简单行状态栏（无重复大标题，电量与画质一栏搞定） -->
+            <div class="cam-header-bar">
+              <div class="cam-header-left">
+                <span id="cam-status-pill" class="cam-status-pill is-idle">
+                  <span class="cam-dot"></span>
+                  <span id="cam-status-text">待机</span>
+                </span>
+                <span id="cam-batt-pill" class="cam-batt-pill hidden" title="手机 NAS 电量与温度">
+                  <span id="cam-batt-text">--%</span>
+                </span>
+              </div>
+              <div id="cam-preset-seg" class="cam-preset-seg" title="画质与码率（3M 外网推荐流畅）">
+                <button type="button" class="cam-preset-btn active" data-cpreset="smooth">流畅</button>
+                <button type="button" class="cam-preset-btn" data-cpreset="hd">高清</button>
+                <button type="button" class="cam-preset-btn" data-cpreset="ultra">超清</button>
+              </div>
+            </div>
+
+            <!-- 异常 / 高温保护横幅 -->
+            <div id="cam-alert-banner" class="cam-alert-banner hidden">
+              <div class="cam-alert-msg" id="cam-alert-text"></div>
+            </div>
+
+            <!-- 主监控大屏卡片 -->
+            <div class="cam-stage-card">
+              <div id="cam-viewport" class="cam-viewport">
+                <video id="cam-live-video" class="cam-live-video hidden" autoplay muted playsinline webkit-playsinline disableRemotePlayback disablePictureInPicture></video>
+
+                <!-- 待机 / 休眠蒙层 -->
+                <div id="cam-placeholder" class="cam-placeholder">
+                  <button id="btn-cam-wake" type="button" class="cam-wake-ring" aria-label="开启实时监控">
+                    <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><polygon points="8,5 20,12 8,19"/></svg>
+                  </button>
+                  <div id="cam-ph-title" class="cam-ph-title">监控待机中</div>
+                  <div id="cam-ph-sub" class="cam-ph-sub">轻触唤醒 H.264 实时画面 · 切后台 4 秒自动关镜头</div>
+                </div>
+
+                <!-- 静默重连微胶囊 -->
+                <div id="cam-reconn-pill" class="cam-reconn-pill hidden">
+                  <span class="cam-spin-dot"></span>
+                  <span id="cam-reconn-text">正在连接…</span>
+                </div>
+
+                <!-- 唯一防重叠顶栏 HUD（Flex 两端对齐，绝不互撞） -->
+                <div class="cam-osd-top">
+                  <div class="cam-osd-group">
+                    <span id="cam-live-badge" class="cam-osd-badge hidden"><span class="cam-rec-dot"></span> LIVE</span>
+                    <span id="cam-osd-clock" class="cam-osd-chip hidden"></span>
+                    <span id="cam-rec-badge" class="cam-osd-badge is-rec hidden"><span class="cam-rec-dot"></span> <span id="cam-rec-timer">00:00</span></span>
+                    <span id="cam-talk-badge" class="cam-osd-badge is-talk hidden">对讲中</span>
+                  </div>
+                  <div class="cam-osd-group is-interactive">
+                    <button id="btn-cam-zoom" type="button" class="cam-hud-chip-btn hidden" title="双击画面可切换 1×/2×/3× 变焦">1×</button>
+                    <button id="btn-cam-fs" type="button" class="cam-hud-ico" title="全屏" aria-label="全屏">
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 主控 4 大高频按钮（声音 / 对讲 / 抓拍 / 录像，清晰视觉层级） -->
+              <div class="cam-primary-dock">
+                <button id="btn-cam-audio" type="button" class="cam-act-btn" title="监听现场声音">
+                  <span class="cam-act-ico">
+                    <svg id="cam-audio-ico-off" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+                    <svg id="cam-audio-ico-on" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                    <span id="cam-vu-bars" class="cam-vu-bars hidden"><i></i><i></i><i></i></span>
+                  </span>
+                  <span id="cam-audio-lbl">监听声音</span>
+                </button>
+
+                <button id="btn-cam-talk" type="button" class="cam-act-btn is-accent" title="实时语音对讲或文字喊话">
+                  <span class="cam-act-ico">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+                  </span>
+                  <span id="cam-talk-lbl">语音对讲</span>
+                </button>
+
+                <button id="btn-cam-snap" type="button" class="cam-act-btn" title="抓拍当前画面">
+                  <span class="cam-act-ico">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                  </span>
+                  <span>抓拍</span>
+                </button>
+
+                <button id="btn-cam-record" type="button" class="cam-act-btn" title="硬件 H.264 录像">
+                  <span class="cam-act-ico">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg>
+                  </span>
+                  <span id="cam-rec-btn-lbl">录像</span>
+                </button>
+              </div>
+
+              <!-- 次级轻量化工具条（一排小胶囊，视觉退居二线不抢戏） -->
+              <div class="cam-util-strip">
+                <button id="btn-cam-toggle-live" type="button" class="cam-util-chip" title="开启 / 暂停监控">
+                  <svg id="cam-play-ico" viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><polygon points="7,4 20,12 7,20"/></svg>
+                  <svg id="cam-pause-ico" class="hidden" viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><rect x="6" y="4" width="4.5" height="16" rx="1"/><rect x="13.5" y="4" width="4.5" height="16" rx="1"/></svg>
+                  <span id="cam-play-lbl">暂停</span>
+                </button>
+                <button id="btn-cam-torch" type="button" class="cam-util-chip" title="补光灯">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                  <span>补光</span>
+                </button>
+                <button id="btn-cam-rotate" type="button" class="cam-util-chip" title="旋转 90°">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                  <span id="cam-rot-lbl">90°</span>
+                </button>
+                <button id="btn-cam-flip" type="button" class="cam-util-chip" title="切换前后镜头">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                  <span id="cam-lens-lbl">后置</span>
+                </button>
+                <button id="btn-cam-drawer-voice" type="button" class="cam-util-chip" title="文字喊话与音量">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                  <span>喊话</span>
+                </button>
+                <button id="btn-cam-drawer-settings" type="button" class="cam-util-chip" title="省电与移动侦测设置">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                  <span>设置</span>
+                </button>
+              </div>
+
+              <!-- 折叠抽屉 A：文字喊话 & 音量微调 -->
+              <div id="cam-tts-drawer" class="cam-inline-drawer hidden">
+                <div class="cam-tts-chips">
+                  <button type="button" class="cam-tts-chip" data-ctts="你好，请问有什么事？">你好，请问找谁？</button>
+                  <button type="button" class="cam-tts-chip" data-ctts="快递放门口就好，谢谢！">快递放门口，谢谢</button>
+                  <button type="button" class="cam-tts-chip" data-ctts="室内正在监控录像中，请注意。">室内监控录像中</button>
+                </div>
+                <div class="cam-tts-row">
+                  <input id="cam-tts-input" type="text" class="cam-inp" maxlength="160" placeholder="输入文字，由手机外放即时播报…" autocomplete="off" />
+                  <select id="cam-tts-voice" class="cam-sel" aria-label="播报音色">
+                    <option value="zh-CN-XiaoxiaoNeural">晓晓</option>
+                    <option value="zh-CN-YunxiNeural">云希</option>
+                  </select>
+                  <button id="btn-cam-tts-send" type="button" class="btn btn-xs btn-primary books-upload-btn">播报</button>
+                </div>
+                <div class="cam-tts-foot">
+                  <label class="cam-spk-vol">
+                    <span>监听</span>
+                    <input id="cam-listen-vol" type="range" min="0" max="150" step="5" value="100" />
+                  </label>
+                  <label class="cam-spk-vol">
+                    <span>外放</span>
+                    <input id="cam-spk-vol" type="range" min="0" max="15" step="1" value="10" />
+                    <span id="cam-spk-vol-val" class="cam-num">10</span>
+                  </label>
+                </div>
+                <div id="cam-talk-hint" class="cam-hint"></div>
+              </div>
+
+              <!-- 折叠抽屉 B：省电守护 & 移动侦测设置 -->
+              <div id="cam-pane-settings" class="cam-inline-drawer hidden">
+                <div class="cam-settings-grid">
+                  <div class="cam-set-block">
+                    <div class="cam-card-head">
+                      <div>
+                        <div class="cam-card-title">手机省电守护</div>
+                        <div id="cam-power-meta" class="cam-hint">电量 -- · 温度 --</div>
+                      </div>
+                      <button id="btn-cam-eco" type="button" class="cam-toggle-pill">省电限码</button>
+                    </div>
+                    <div class="cam-grid-2">
+                      <label class="cam-mini-field">
+                        <span>自动休眠</span>
+                        <select id="cam-auto-sleep" class="cam-sel">
+                          <option value="5">5 分钟</option>
+                          <option value="10" selected>10 分钟</option>
+                          <option value="30">30 分钟</option>
+                          <option value="0">不休眠</option>
+                        </select>
+                      </label>
+                      <label class="cam-mini-field">
+                        <span>拾音增益</span>
+                        <select id="cam-mic-gain" class="cam-sel">
+                          <option value="140">标准 1.4×</option>
+                          <option value="220" selected>增强 2.2×</option>
+                          <option value="340">高敏 3.4×</option>
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div class="cam-set-block">
+                    <div class="cam-card-head">
+                      <div>
+                        <div class="cam-card-title">移动侦测布防</div>
+                        <div class="cam-hint">开启后持续巡检抓拍告警</div>
+                      </div>
+                      <button id="btn-cam-motion" type="button" class="cam-arm-btn">未布防</button>
+                    </div>
+                    <div class="cam-slider-row">
+                      <span>灵敏度</span>
+                      <input id="cam-motion-sens" type="range" min="15" max="90" step="5" value="60" />
+                      <span id="cam-motion-sens-val" class="cam-num">60</span>
+                    </div>
+                    <div class="cam-motion-meter">
+                      <span>动态</span>
+                      <div class="cam-meter-track"><div id="cam-meter-fill" class="cam-meter-fill"></div></div>
+                      <span id="cam-motion-val" class="cam-num">0.0%</span>
+                    </div>
+                    <label class="cam-chk"><input id="cam-watermark" type="checkbox" checked /> 抓拍叠加时间水印</label>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 底部单层影像记录库（去掉双层重叠标签） -->
+            <div id="cam-pane-media" class="cam-media-card">
+              <div class="cam-media-head">
+                <div id="cam-media-tabs" class="cam-media-tabs">
+                  <button type="button" class="cam-mtab active" data-cmk="snapshots">抓拍 <span id="cam-cnt-snapshots" class="cam-cnt">0</span></button>
+                  <button type="button" class="cam-mtab" data-cmk="recordings">录像 <span id="cam-cnt-recordings" class="cam-cnt">0</span></button>
+                  <button type="button" class="cam-mtab" data-cmk="alerts">告警 <span id="cam-cnt-alerts" class="cam-cnt">0</span></button>
+                </div>
+                <div class="cam-media-tools">
+                  <span id="cam-storage-meta" class="cam-hint">--</span>
+                  <button id="btn-cam-media-refresh" type="button" class="cam-mini-ico-btn" title="刷新">↻</button>
+                </div>
+              </div>
+              <div id="cam-media-grid" class="cam-media-grid"></div>
+            </div>
+          </div>
+
+          <!-- 手机相册级全屏媒体灯箱（支持双指缩放、双击放大、跟手左右滑切、下拉关闭、缩略图条与一键删除） -->
+          <div id="cam-preview-modal" class="cam-preview-modal hidden" role="dialog" aria-modal="true" aria-label="影像相册预览">
+            <div class="cam-lb-top">
+              <div class="cam-lb-meta">
+                <span id="cam-preview-counter" class="cam-lb-counter">1 / 1</span>
+                <span id="cam-preview-title" class="cam-lb-time">预览</span>
+              </div>
+              <div class="cam-lb-actions">
+                <button id="btn-cam-preview-zoom" type="button" class="cam-lb-btn hidden" title="重置缩放">1×</button>
+                <a id="btn-cam-preview-dl" class="cam-lb-btn" href="#" download title="下载原图/录像">下载</a>
+                <button id="btn-cam-preview-del" type="button" class="cam-lb-btn is-danger" title="删除当前文件">删除</button>
+                <button id="btn-cam-preview-close" type="button" class="cam-lb-ico" title="关闭" aria-label="关闭">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div id="cam-preview-stage" class="cam-lb-stage">
+              <button id="btn-cam-preview-prev" type="button" class="cam-lb-nav is-prev" title="上一张" aria-label="上一张">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+              </button>
+              <div id="cam-preview-body" class="cam-lb-track"></div>
+              <button id="btn-cam-preview-next" type="button" class="cam-lb-nav is-next" title="下一张" aria-label="下一张">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+            </div>
+
+            <div class="cam-lb-bottom">
+              <div id="cam-preview-strip" class="cam-lb-strip"></div>
+              <div id="cam-preview-sub" class="cam-lb-sub">双指捏合或双击缩放 · 左右滑动切换 · 下拉关闭</div>
+            </div>
+          </div>
+        </section>

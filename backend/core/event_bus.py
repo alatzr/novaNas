@@ -90,6 +90,7 @@ class EventBus:
         self._channels: Dict[str, Set[Subscription]] = {}
         self._sys_interval = max(0.5, float(system_interval))
         self._stats_provider = stats_provider or get_system_stats
+        self._snapshot_lock = threading.Lock()
         self._sys_cond = threading.Condition(self._lock)
         self._sys_thread: Optional[threading.Thread] = None
         self._stop_flag = False
@@ -132,15 +133,14 @@ class EventBus:
         return delivered
 
     def get_system_snapshot(self, max_age: float = 1.5) -> Dict[str, Any]:
-        now = time.monotonic()
-        with self._lock:
+        with self._snapshot_lock:
+            now = time.monotonic()
             if self._last_system_snapshot is not None and (now - self._last_system_ts) <= max_age:
                 return dict(self._last_system_snapshot)
-        stats = self._stats_provider()
-        with self._lock:
+            stats = self._stats_provider()
             self._last_system_snapshot = stats
             self._last_system_ts = time.monotonic()
-        return dict(stats)
+            return dict(stats)
 
     def _ensure_system_broadcaster_locked(self) -> None:
         if self._stop_flag:
@@ -162,16 +162,16 @@ class EventBus:
                 if self._stop_flag:
                     return
                 # Wait one polling interval; wakes early if stopped or all subscribers disconnect
-                self._sys_cond.wait(timeout=self._sys_interval)
+                self._sys_cond.wait_for(
+                    lambda: self._stop_flag or not self._channels.get("system"),
+                    timeout=self._sys_interval,
+                )
                 if self._stop_flag:
                     return
                 if not self._channels.get("system"):
                     continue
             try:
-                stats = self._stats_provider()
-                with self._lock:
-                    self._last_system_snapshot = stats
-                    self._last_system_ts = time.monotonic()
+                stats = self.get_system_snapshot(max_age=0.25)
                 self.publish("system", "system", stats)
             except Exception:
                 # Never kill the background broadcaster on a transient telemetry glitch

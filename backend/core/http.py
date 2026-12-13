@@ -197,7 +197,7 @@ class NovaNASHandler(BaseHTTPRequestHandler):
 
     _AI_ARTIFACT_SECRET_FILES = {
         "config.json", "ai_config.json", "pc_agent_config.json", "mihomo_meta.json",
-        "pica_config.json", "vault_data.json", "ncm_cookie.txt", "ai_mcp.json", ".env",
+        "pica_config.json", "vault_data.json", "ncm_cookie.txt", "ai_mcp.json", "zlib_config.json", ".env",
     }
 
     def log_message(self, fmt, *args):
@@ -505,7 +505,8 @@ class NovaNASHandler(BaseHTTPRequestHandler):
             return
         try:
             offset_sec = float(offset_str or 0.0)
-            if not (-600.0 <= offset_sec <= 600.0):
+            # A remuxed stream may begin hours into the source video.
+            if not (-86400.0 <= offset_sec <= 600.0):
                 offset_sec = 0.0
         except (TypeError, ValueError):
             offset_sec = 0.0

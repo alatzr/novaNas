@@ -23,7 +23,7 @@ from ..core.config import (
     STATIC_DIR,
     save_config,
 )
-from ..core.event_bus import event_bus, get_system_stats
+from ..core.event_bus import event_bus
 from ..core.http import RequestContext
 from ..core.router import Router
 from ..core.storage import _format_size_short, load_json_file, safe_nas_path, save_json_file, staged_upload
@@ -52,7 +52,7 @@ _MAX_SYSTEM_SSE_CLIENTS = 32
 
 @router.get("/api/system")
 def system_status(ctx: RequestContext):
-    ctx.send_json(get_system_stats())
+    ctx.send_json(event_bus.get_system_snapshot(max_age=0.5))
 
 
 @router.get("/api/system/stream")
@@ -70,7 +70,7 @@ def system_stream(ctx: RequestContext):
     h.end_headers()
     h.close_connection = True
 
-    with event_bus.subscribe("system") as sub:
+    with event_bus.subscribe("system", maxsize=1) as sub:
         try:
             initial = event_bus.get_system_snapshot(max_age=1.5)
             ctx.write_sse_event("system", initial)

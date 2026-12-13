@@ -2,14 +2,22 @@
   // 全网热榜 (Hot Trends)
   // ============================================================
   let currentHotSource = "bilibili";
-  async function loadHotTrends(source = currentHotSource, force = false) {
+  let currentXRegion = "zh";
+  async function loadHotTrends(source = currentHotSource, force = false, region = currentXRegion) {
     currentHotSource = source;
+    if (source === "x" && region) currentXRegion = region;
     const box = $("#hot-list");
     if (!box) return;
     $$("#hot-tabs .lt-tab").forEach((b) => b.classList.toggle("active", b.dataset.hot === source));
+    const xRegBar = $("#hot-x-regions");
+    if (xRegBar) {
+      xRegBar.classList.toggle("hidden", source !== "x");
+      $$("#hot-x-regions .lt-tab").forEach((b) => b.classList.toggle("active", b.dataset.xreg === currentXRegion));
+    }
     box.innerHTML = `<div class="muted-text" style="padding:18px 0;text-align:center;">正在拉取实时热榜...</div>`;
     try {
-      const data = await api(`/api/hot?source=${encodeURIComponent(source)}&force=${force ? 1 : 0}`);
+      const regQ = source === "x" ? `&region=${encodeURIComponent(currentXRegion)}` : "";
+      const data = await api(`/api/hot?source=${encodeURIComponent(source)}${regQ}&force=${force ? 1 : 0}`);
       const meta = $("#hot-meta");
       if (meta && data.updated) {
         const dt = new Date(data.updated * 1000).toLocaleTimeString();
@@ -42,6 +50,9 @@
   }
   $$("#hot-tabs .lt-tab").forEach((btn) => {
     btn.addEventListener("click", () => loadHotTrends(btn.dataset.hot, false));
+  });
+  $$("#hot-x-regions .lt-tab").forEach((btn) => {
+    btn.addEventListener("click", () => loadHotTrends("x", false, btn.dataset.xreg || "world"));
   });
   $("#btn-hot-refresh")?.addEventListener("click", () => loadHotTrends(currentHotSource, true));
 

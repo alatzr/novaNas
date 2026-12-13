@@ -51,15 +51,27 @@
 
   const AI_FILE_LINK_ICON = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`;
 
+  function extractApiFilePath(href) {
+    const raw = String(href || "").trim().replace(/&amp;/g, "&");
+    const m = raw.match(/^\/api\/(?:files\/(?:raw|download)|ai\/artifact)\?(.+)$/i);
+    if (!m) return "";
+    try {
+      const sp = new URLSearchParams(m[1]);
+      return (sp.get("path") || "").trim();
+    } catch (_) {
+      return "";
+    }
+  }
+
   function isLikelyArtifactPath(p) {
     const s = String(p || "").trim();
     if (!s || s.length > 360) return false;
     if (/^(?:https?:|javascript:|data:|mailto:|#)/i.test(s)) return false;
-    if (s.startsWith("/api/")) return false;
+    if (s.startsWith("/api/")) return Boolean(extractApiFilePath(s));
     if (s.startsWith("file://")) return true;
     const hasExt = /\.[a-zA-Z0-9]{1,8}(?:#L\d+(?:-L?\d+)?)?$/.test(s);
     if (!hasExt) return false;
-    return /^(?:\/sdcard\/NAS\/|\/storage\/emulated\/0\/NAS\/|\/SDCard\/|\/(?:Files|Notes|Photos|Movies|Music|Downloads|Games|Comics)\/|~\/novanas\/|\/data\/data\/com\.termux\/files\/home\/novanas\/|\/tmp\/|static\/|agent_workspace\/)/i.test(s);
+    return /^(?:\/sdcard\/NAS\/|\/storage\/emulated\/0\/NAS\/|\/SDCard\/|\/(?:Files|Notes|Photos|Movies|Music|Downloads|Games|Comics|projectai|Projects)\/|~\/novanas\/|\/data\/data\/com\.termux\/files\/home\/novanas\/|\/tmp\/|static\/|agent_workspace\/)/i.test(s);
   }
 
   function isSafeLocalLinkTarget(t) {
@@ -103,20 +115,73 @@
 
     const fmtInline = (line) => {
       let x = escapeHtml(line);
-      // Markdown links: external http(s) OR local/NAS artifact files
-      x = x.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (full, lbl, href) => {
-        if (/^https?:\/\//i.test(href)) {
-          return `<a href="${href}" target="_blank" rel="noopener">${lbl}</a>`;
+      // 1. Markdown images ![alt](url) -> live inline SVG/HTML iframe or responsive image
+      x = x.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (full, alt, rawHref) => {
+        const href = rawHref.replace(/&amp;/g, "&");
+        const apiPath = extractApiFilePath(href);
+        const targetPath = apiPath || (isSafeLocalLinkTarget(href) ? href : "");
+        if (targetPath) {
+          const info = classifyArtifactExt(targetPath);
+          const enc = encodeURIComponent(targetPath);
+          const rawUrl = `/api/ai/artifact?path=${enc}&mode=raw`;
+          const dlUrl = `/api/ai/artifact?path=${enc}&mode=download`;
+          if (info.kind === "svg" || info.kind === "html") {
+            return `
+              <div class="ai-art-live-card ai-inline-media-card">
+                <div class="ai-art-live-bar">
+                  <div class="ai-art-live-info">
+                    <span class="ai-art-ext-badge">${escapeHtml(info.badge)}</span>
+                    <span class="ai-art-live-name" title="${escapeHtml(targetPath)}">${alt || escapeHtml(targetPath.split("/").pop() || "")}</span>
+                  </div>
+                  <div class="btn-group">
+                    <button type="button" class="btn btn-xs btn-primary ai-art-open-btn" data-artifact-path="${escapeHtml(targetPath)}" data-art-view="preview">全屏预览</button>
+                    <button type="button" class="btn btn-xs btn-soft ai-art-open-btn" data-artifact-path="${escapeHtml(targetPath)}" data-art-view="source">源码</button>
+                    <a class="btn btn-xs btn-ghost" href="${dlUrl}" download>下载</a>
+                  </div>
+                </div>
+                <div class="ai-art-live-frame-wrap">
+                  <iframe class="ai-art-live-frame" src="${rawUrl}" sandbox="allow-scripts" loading="lazy" title="${alt || "预览"}"></iframe>
+                </div>
+              </div>`;
+          }
+          return `<a href="#" class="ai-md-img-wrap ai-art-open-btn" data-artifact-path="${escapeHtml(targetPath)}" data-art-view="preview" title="点击放大查看"><img class="ai-md-img" src="${rawUrl}" alt="${alt}" loading="lazy" /></a>`;
         }
-        if (isSafeLocalLinkTarget(href)) {
-          return `<a href="#" class="ai-file-link" data-artifact-path="${href}" title="点击直接预览：${href}">${AI_FILE_LINK_ICON}<span>${lbl}</span></a>`;
+        if (/^(?:https?:\/\/|\/)/i.test(href)) {
+          return `<img class="ai-md-img" src="${rawHref}" alt="${alt}" loading="lazy" />`;
         }
         return full;
       });
-      // Inline code (auto-upgrade recognizable NAS/local file paths into clickable artifact links)
+
+      // 2. Markdown links [label](url): external http(s), same-origin /api/*, OR local/NAS artifact files
+      x = x.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (full, lbl, rawHref) => {
+        const href = rawHref.replace(/&amp;/g, "&");
+        if (/^https?:\/\//i.test(href)) {
+          return `<a href="${rawHref}" target="_blank" rel="noopener">${lbl}</a>`;
+        }
+        if (href.startsWith("/api/")) {
+          const isDownload = /(?:[?&]download=1|[?&]mode=download)/i.test(href);
+          if (isDownload) {
+            return `<a href="${rawHref}" download class="ai-file-link" title="下载文件">⬇ <span>${lbl}</span></a>`;
+          }
+          const apiPath = extractApiFilePath(href);
+          if (apiPath) {
+            return `<a href="${rawHref}" class="ai-file-link" data-artifact-path="${escapeHtml(apiPath)}" title="点击直接预览：${escapeHtml(apiPath)}">${AI_FILE_LINK_ICON}<span>${lbl}</span></a>`;
+          }
+          return `<a href="${rawHref}" target="_blank" rel="noopener" class="ai-file-link">${AI_FILE_LINK_ICON}<span>${lbl}</span></a>`;
+        }
+        if (isSafeLocalLinkTarget(href)) {
+          return `<a href="#" class="ai-file-link" data-artifact-path="${rawHref}" title="点击直接预览：${rawHref}">${AI_FILE_LINK_ICON}<span>${lbl}</span></a>`;
+        }
+        if (href.startsWith("/")) {
+          return `<a href="${rawHref}" target="_blank" rel="noopener">${lbl}</a>`;
+        }
+        return full;
+      });
+      // 3. Inline code (auto-upgrade recognizable NAS/local file paths into clickable artifact links)
       x = x.replace(/`([^`\n]+)`/g, (_, inner) => {
         if (isLikelyArtifactPath(inner)) {
-          return `<a href="#" class="ai-file-link" data-artifact-path="${inner}" title="点击直接预览：${inner}">${AI_FILE_LINK_ICON}<span>${inner}</span></a>`;
+          const cleanP = extractApiFilePath(inner) || inner;
+          return `<a href="#" class="ai-file-link" data-artifact-path="${escapeHtml(cleanP)}" title="点击直接预览：${escapeHtml(cleanP)}">${AI_FILE_LINK_ICON}<span>${inner}</span></a>`;
         }
         return `<code>${inner}</code>`;
       });
@@ -254,12 +319,168 @@
     } catch {}
   }
 
+  const _aiModeLabels = {
+    auto: "⚡ 自动",
+    chat: "💬 闲聊",
+    dev: "🛠️ 开发",
+    ops: "📡 运维",
+  };
+
   function syncAiWorkbenchMode(mode) {
     if (!mode || !["auto", "chat", "dev", "ops"].includes(mode)) return;
     aiState.mode = mode;
     $$("#ai-mode-bar .ai-mode-pill[data-amode]").forEach((b) => {
       b.classList.toggle("active", b.dataset.amode === mode);
     });
+    const lbl = $("#ai-quick-mode-label");
+    if (lbl) lbl.textContent = _aiModeLabels[mode] || "⚡ 自动";
+  }
+
+  const _aiEffortLabels = {
+    auto: "✨ 自动",
+    off: "⚡ 关",
+    low: "🪶 low",
+    medium: "🧠 med",
+    high: "🔥 high",
+    xhigh: "🚀 xhigh",
+    max: "💎 max",
+  };
+
+  function syncAiReasoningEffort(effort) {
+    const val = effort && effort in _aiEffortLabels ? effort : "auto";
+    aiState.reasoningEffort = val;
+    const lbl = $("#ai-quick-effort-label");
+    if (lbl) lbl.textContent = _aiEffortLabels[val];
+    const btn = $("#btn-ai-quick-effort");
+    if (btn) btn.classList.toggle("is-active-tier", val !== "auto");
+    $$("#ai-effort-popover .ai-effort-opt").forEach((b) => {
+      b.classList.toggle("active", b.dataset.effort === val);
+    });
+  }
+
+  const _aiPermLabels = {
+    readonly: "🔒 只读",
+    ask: "🛡️ 询问审批",
+    auto_edit: "✏️ 自动编辑",
+    full_access: "⚡ 完全自主",
+  };
+
+  function syncAiPermissionMode(perm) {
+    const val = perm && perm in _aiPermLabels ? perm : "ask";
+    aiState.permissionMode = val;
+    const lbl = $("#ai-quick-perm-label");
+    if (lbl) lbl.textContent = _aiPermLabels[val];
+    const btn = $("#btn-ai-quick-perm");
+    if (btn) btn.dataset.permTier = val;
+    $$("#ai-perm-popover .ai-perm-opt").forEach((b) => {
+      b.classList.toggle("active", b.dataset.perm === val);
+    });
+  }
+
+  function syncAiModelLabels(mdl) {
+    const name = (mdl || aiState.config?.model || "未选模型").trim();
+    if ($("#ai-header-model-name")) $("#ai-header-model-name").textContent = name;
+    if ($("#ai-quick-model-label")) $("#ai-quick-model-label").textContent = name;
+  }
+
+  function closeAiQuickPopovers() {
+    $("#ai-model-popover")?.classList.add("hidden");
+    $("#ai-effort-popover")?.classList.add("hidden");
+    $("#ai-perm-popover")?.classList.add("hidden");
+    $("#ai-mode-popover")?.classList.add("hidden");
+    $("#btn-ai-quick-model")?.classList.remove("is-open");
+    $("#btn-ai-quick-effort")?.classList.remove("is-open");
+    $("#btn-ai-quick-perm")?.classList.remove("is-open");
+    $("#btn-ai-quick-mode")?.classList.remove("is-open");
+  }
+
+  function renderAiQuickModelPopover() {
+    const profBox = $("#ai-qp-profiles");
+    const listBox = $("#ai-qp-models");
+    const cfg = aiState.config || {};
+    const profiles = cfg.profiles || [];
+    const activePid = cfg.active_profile || "";
+    const curModel = ($("#ai-model-select")?.value || cfg.model || "").trim();
+
+    if (profBox) {
+      profBox.innerHTML = profiles.length > 1
+        ? profiles.map((p) => `<button type="button" class="ai-qp-prof-chip${p.id === activePid ? " active" : ""}" data-qpid="${escapeHtml(p.id)}">${escapeHtml(p.name || p.id)}</button>`).join("")
+        : "";
+      profBox.querySelectorAll(".ai-qp-prof-chip").forEach((btn) => {
+        btn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const pid = btn.dataset.qpid;
+          if (!pid || pid === activePid) return;
+          try {
+            const res = await api("/api/ai/config", { method: "POST", body: JSON.stringify({ action: "switch", profile_id: pid }) });
+            if (res.config) {
+              aiState.config = res.config;
+              syncAiModelLabels(res.config.model);
+              const sel = $("#ai-model-select");
+              if (sel && res.config.model) sel.value = res.config.model;
+            }
+            aiState.models = [];
+            renderAiQuickModelPopover();
+            await fetchAiModels(false);
+            renderAiQuickModelPopover();
+            if (typeof renderAiModelPanel === "function") renderAiModelPanel();
+            toast(`已切换方案：${btn.textContent}`);
+          } catch (ex) {
+            toast(`切换方案失败：${ex.message}`);
+          }
+        });
+      });
+    }
+
+    if (listBox) {
+      const q = ($("#ai-qp-search")?.value || "").trim().toLowerCase();
+      const rawModels = Array.isArray(aiState.models) ? aiState.models : [];
+      const merged = curModel && !rawModels.includes(curModel) ? [curModel, ...rawModels] : rawModels.slice();
+      const filtered = q ? merged.filter((m) => m.toLowerCase().includes(q)) : merged;
+      if (!filtered.length) {
+        listBox.innerHTML = q
+          ? `<button type="button" class="ai-qp-item" data-qmdl="${escapeHtml(q)}"><span class="ai-qp-item-name">使用自定义模型：${escapeHtml(q)}</span><span class="ai-qp-check">↵</span></button>`
+          : `<div style="padding:12px;text-align:center;font-size:12px;opacity:.6;">点击右上角「↻ 刷新」拉取模型列表</div>`;
+      } else {
+        listBox.innerHTML = filtered.slice(0, 80).map((m) => `
+          <button type="button" class="ai-qp-item${m === curModel ? " active" : ""}" data-qmdl="${escapeHtml(m)}">
+            <span class="ai-qp-item-name">${escapeHtml(m)}</span>
+            ${m === curModel ? `<span class="ai-qp-check">✓</span>` : ""}
+          </button>`).join("");
+      }
+      listBox.querySelectorAll(".ai-qp-item[data-qmdl]").forEach((btn) => {
+        btn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          await applyAiModelSwitch(btn.dataset.qmdl || "");
+        });
+      });
+    }
+  }
+
+  async function applyAiModelSwitch(mdl) {
+    const name = (mdl || "").trim();
+    if (!name) return;
+    const sel = $("#ai-model-select");
+    if (sel) {
+      if (!Array.from(sel.options).some((o) => o.value === name)) {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        sel.appendChild(opt);
+      }
+      sel.value = name;
+    }
+    syncAiModelLabels(name);
+    closeAiQuickPopovers();
+    try {
+      const res = await api("/api/ai/config", { method: "POST", body: JSON.stringify({ action: "set_model", model: name }) });
+      if (res.config) aiState.config = res.config;
+      if (typeof renderAiModelPanel === "function") renderAiModelPanel();
+      if (typeof renderAiQuickModelChips === "function") renderAiQuickModelChips();
+      toast(`已切换模型：${name}`);
+    } catch (ex) {
+      toast(`保存模型失败：${ex.message}`);
+    }
   }
 
   let _aiModeInitialized = false;
@@ -275,8 +496,9 @@
         sel.appendChild(opt);
       }
       if (sel && cfg.model) sel.value = cfg.model;
-      const hm = $("#ai-header-model-name");
-      if (hm && cfg.model) hm.textContent = cfg.model;
+      syncAiModelLabels(cfg.model);
+      syncAiReasoningEffort(cfg.reasoning_effort || "auto");
+      syncAiPermissionMode(cfg.permission_mode || "ask");
       if (!_aiModeInitialized && cfg.default_mode) {
         _aiModeInitialized = true;
         syncAiWorkbenchMode(cfg.default_mode);
@@ -310,49 +532,151 @@
     }
   }
 
+  function getActiveAiProject() {
+    const projs = aiState.projects || [];
+    if (!projs.length) return { id: "proj_novanas", name: "NovaNAS 源码", path: "~/novanas", icon: "⚡", permission_mode: "" };
+    const curSess = (aiState.sessions || []).find((s) => s.id === aiState.currentId);
+    const pid = (curSess && curSess.project_id) || aiState.activeProjectId || projs[0].id;
+    return projs.find((p) => p.id === pid) || projs[0];
+  }
+
+  function syncActiveProjectUI() {
+    const p = getActiveAiProject();
+    aiState.activeProjectId = p.id;
+    if ($("#ai-active-proj-icon")) $("#ai-active-proj-icon").textContent = p.icon || "📁";
+    if ($("#ai-active-proj-name")) $("#ai-active-proj-name").textContent = p.name || "项目";
+    const btn = $("#ai-active-proj-btn");
+    if (btn) btn.title = `项目工作区：${p.name}\n目录：${p.path}\n点击编辑或切换项目`;
+    if (p.permission_mode) syncAiPermissionMode(p.permission_mode);
+    else if (aiState.config?.permission_mode) syncAiPermissionMode(aiState.config.permission_mode);
+  }
+
+  function createNewAiSessionInProject(projectId = "", closeModal = false) {
+    const projs = aiState.projects || [];
+    const targetPid = projectId || aiState.activeProjectId || (projs[0] && projs[0].id) || "proj_novanas";
+    aiState.activeProjectId = targetPid;
+    if (aiState.collapsedProjects) aiState.collapsedProjects.delete(targetPid);
+    const sid = `s_${Date.now()}`;
+    aiState.currentId = sid;
+    aiState.sessions.unshift({ id: sid, title: "新对话", project_id: targetPid, messages: [] });
+    if (closeModal) $("#ai-history-modal")?.classList.add("hidden");
+    syncActiveProjectUI();
+    renderAiSessionSelect();
+    renderAiMessages();
+    $("#ai-input")?.focus();
+  }
+
   async function loadAiSessions() {
     try {
       const data = await api("/api/ai/sessions");
+      aiState.projects = Array.isArray(data.projects) && data.projects.length ? data.projects : (aiState.projects || []);
       aiState.sessions = (data.sessions || []).filter((s) => s.id !== "bills_quick_session");
       if ((!aiState.currentId || aiState.currentId === "bills_quick_session") && aiState.sessions.length) {
         aiState.currentId = aiState.sessions[0].id;
       } else if (aiState.currentId === "bills_quick_session") {
         aiState.currentId = "";
       }
+      syncActiveProjectUI();
       renderAiSessionSelect();
       renderAiMessages();
     } catch {}
   }
 
+  function _shortProjPath(p) {
+    if (!p) return "";
+    return String(p)
+      .replace(/^\/data\/data\/com\.termux\/files\/home/, "~")
+      .replace(/^\/storage\/emulated\/0\/NAS/, "NAS");
+  }
+
   function renderAiSessionSelect() {
+    if (!aiState.collapsedProjects) aiState.collapsedProjects = new Set();
     const visibleSessions = (aiState.sessions || []).filter((s) => s.id !== "bills_quick_session");
+    const projects = (aiState.projects && aiState.projects.length)
+      ? aiState.projects
+      : [{ id: "proj_novanas", name: "NovaNAS 源码", path: "~/novanas", icon: "⚡", permission_mode: "" }];
+    const defaultPid = projects[0].id;
+    const validPids = new Set(projects.map((p) => p.id));
+
     const cur = visibleSessions.find((s) => s.id === aiState.currentId);
     const titleEl = $("#ai-current-title");
     if (titleEl) titleEl.textContent = cur ? (cur.title || "未命名对话") : "新对话";
+    syncActiveProjectUI();
 
-    const bindSessionList = (container, closeModal) => {
+    // Group sessions by project_id (legacy sessions without project_id cleanly fall into default project)
+    const grouped = new Map();
+    projects.forEach((p) => grouped.set(p.id, []));
+    visibleSessions.forEach((s) => {
+      const pid = (s.project_id && validPids.has(s.project_id)) ? s.project_id : defaultPid;
+      grouped.get(pid).push(s);
+    });
+
+    const bindProjectTree = (container, closeModal) => {
       if (!container) return;
-      if (!visibleSessions.length) {
-        container.innerHTML = `<div class="muted-text" style="padding:18px 10px;text-align:center;font-size:12px;">暂无历史对话</div>`;
-        return;
-      }
-      container.innerHTML = visibleSessions.map((s) => `
-        <div class="ai-hist-item ${s.id === aiState.currentId ? "active" : ""}" data-sid="${escapeHtml(s.id)}">
-          <div class="ai-hist-main">
-            <div class="ai-hist-title">${escapeHtml(s.title || "未命名对话")}</div>
-            <div class="ai-hist-sub">${(s.messages || []).length} 条消息</div>
-          </div>
-          <div class="ai-hist-btns">
-            <button type="button" class="ai-hist-del ai-hist-rename" data-ren-sid="${escapeHtml(s.id)}" data-ren-title="${escapeHtml(s.title || "")}" title="重命名对话">✎</button>
-            <button type="button" class="ai-hist-del" data-del-sid="${escapeHtml(s.id)}" title="删除对话">✕</button>
-          </div>
-        </div>
-      `).join("");
+      container.innerHTML = projects.map((p) => {
+        const list = grouped.get(p.id) || [];
+        const isCollapsed = aiState.collapsedProjects.has(p.id);
+        const isActiveProj = p.id === aiState.activeProjectId;
+        const rowsHtml = list.length
+          ? list.map((s) => `
+              <div class="ai-hist-item ${s.id === aiState.currentId ? "active" : ""}" data-sid="${escapeHtml(s.id)}" data-pid="${escapeHtml(p.id)}">
+                <div class="ai-hist-main">
+                  <div class="ai-hist-title">${escapeHtml(s.title || "未命名对话")}</div>
+                  <div class="ai-hist-sub">${(s.messages || []).length} 条消息</div>
+                </div>
+                <div class="ai-hist-btns">
+                  <button type="button" class="ai-hist-del ai-hist-rename" data-ren-sid="${escapeHtml(s.id)}" data-ren-title="${escapeHtml(s.title || "")}" title="重命名对话">✎</button>
+                  <button type="button" class="ai-hist-del" data-del-sid="${escapeHtml(s.id)}" title="删除对话">✕</button>
+                </div>
+              </div>`).join("")
+          : `<div class="ai-proj-empty">暂无对话，点右上 ＋ 新建</div>`;
+        return `
+          <div class="ai-proj-group ${isCollapsed ? "is-collapsed" : ""} ${isActiveProj ? "is-active-proj" : ""}" data-proj-group="${escapeHtml(p.id)}">
+            <div class="ai-proj-head" data-proj-toggle="${escapeHtml(p.id)}">
+              <svg class="ai-proj-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+              <span class="ai-proj-ico">${escapeHtml(p.icon || "📁")}</span>
+              <div class="ai-proj-info">
+                <div class="ai-proj-name">${escapeHtml(p.name)}</div>
+                <div class="ai-proj-path">${escapeHtml(_shortProjPath(p.path))}</div>
+              </div>
+              <div class="ai-proj-acts">
+                <button type="button" class="ai-proj-act" data-proj-new-chat="${escapeHtml(p.id)}" title="在「${escapeHtml(p.name)}」中新建对话">＋</button>
+                <button type="button" class="ai-proj-act" data-proj-edit="${escapeHtml(p.id)}" title="项目文件夹与权限设置">⚙</button>
+              </div>
+            </div>
+            <div class="ai-proj-children">${rowsHtml}</div>
+          </div>`;
+      }).join("");
+
+      container.querySelectorAll("[data-proj-toggle]").forEach((head) => {
+        head.addEventListener("click", (ev) => {
+          if (ev.target.closest(".ai-proj-act")) return;
+          const pid = head.dataset.projToggle;
+          if (aiState.collapsedProjects.has(pid)) aiState.collapsedProjects.delete(pid);
+          else aiState.collapsedProjects.add(pid);
+          renderAiSessionSelect();
+        });
+      });
+      container.querySelectorAll("[data-proj-new-chat]").forEach((btn) => {
+        btn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          createNewAiSessionInProject(btn.dataset.projNewChat || "", closeModal);
+        });
+      });
+      container.querySelectorAll("[data-proj-edit]").forEach((btn) => {
+        btn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          if (closeModal) $("#ai-history-modal")?.classList.add("hidden");
+          openAiProjectModal(btn.dataset.projEdit || "");
+        });
+      });
       container.querySelectorAll(".ai-hist-item").forEach((row) => {
         row.addEventListener("click", (ev) => {
           if (ev.target.closest(".ai-hist-del")) return;
           aiState.currentId = row.dataset.sid;
+          aiState.activeProjectId = row.dataset.pid || aiState.activeProjectId;
           if (closeModal) $("#ai-history-modal")?.classList.add("hidden");
+          syncActiveProjectUI();
           renderAiSessionSelect();
           renderAiMessages();
           checkAndReattachAiRun();
@@ -395,8 +719,8 @@
       });
     };
 
-    bindSessionList($("#ai-history-list"), true);
-    bindSessionList($("#ai-rail-sessions"), false);
+    bindProjectTree($("#ai-history-list"), true);
+    bindProjectTree($("#ai-rail-sessions"), false);
   }
 
   function summarizeToolArgs(args) {
@@ -695,28 +1019,43 @@
 
     // 1. Files explicitly written or modified by agent tools
     for (const t of (m.tools || [])) {
-      if (!["write_file", "code_write", "code_edit"].includes(t.name)) continue;
+      if (!["write_file", "write_text_file", "code_write", "code_edit"].includes(t.name)) continue;
       if (t.ok === false) continue;
-      const p = t.args?.path;
+      const p = t.resolved_path || t.args?.path;
       if (p) addPath(p);
     }
 
-    // 2. Local markdown links [label](path) and backtick file paths in reply
+    // 2. Track inline rendered ![alt](url) media keys so bottom shelf doesn't duplicate live frames
     const text = String(m.content || "");
-    const linkRe = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+    const inlineMediaKeys = new Set();
+    const imgRe = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
+    let im;
+    while ((im = imgRe.exec(text)) !== null) {
+      const apiP = extractApiFilePath(im[2]);
+      const p = apiP || (isSafeLocalLinkTarget(im[2]) ? im[2] : "");
+      if (p) inlineMediaKeys.add(normalizeArtifactKey(p));
+    }
+
+    // 3. Local markdown links [label](path), /api/files/raw?path=..., and backtick file paths in reply
+    const linkRe = /(?<!!)\[([^\]]+)\]\(([^)\s]+)\)/g;
     let lm;
     while ((lm = linkRe.exec(text)) !== null) {
       const href = lm[2];
-      if (!/^https?:\/\//i.test(href) && isSafeLocalLinkTarget(href)) {
+      const apiP = extractApiFilePath(href);
+      if (apiP) {
+        addPath(apiP, lm[1]);
+      } else if (!/^https?:\/\//i.test(href) && isSafeLocalLinkTarget(href)) {
         addPath(href, lm[1]);
       }
     }
     const codeRe = /`([^`\n]+)`/g;
     let cm;
     while ((cm = codeRe.exec(text)) !== null) {
-      if (isLikelyArtifactPath(cm[1])) addPath(cm[1]);
+      if (isLikelyArtifactPath(cm[1])) addPath(extractApiFilePath(cm[1]) || cm[1]);
     }
-    return Array.from(seen.values()).slice(0, 8);
+    return Array.from(seen.values())
+      .filter((it) => !inlineMediaKeys.has(it.key))
+      .slice(0, 8);
   }
 
   function renderAiArtifactsHtml(m) {
@@ -925,9 +1264,10 @@
     const link = e.target.closest(".ai-file-link, .ai-art-open-btn");
     if (!link) return;
     if (e.target.closest("a[download]")) return;
-    e.preventDefault();
     const p = link.dataset.artifactPath;
-    if (p) openAiArtifactViewer(p, link.dataset.artView || "preview");
+    if (!p) return;
+    e.preventDefault();
+    openAiArtifactViewer(p, link.dataset.artView || "preview");
   });
   $("#ai-art-body")?.addEventListener("click", (e) => {
     const link = e.target.closest(".ai-file-link");
@@ -959,9 +1299,10 @@
     el.title = `当前会话上下文约 ${kb.toFixed(1)} KB / 256 KB（${msgs.length} 条消息，按大小滑动窗口，不限条数）`;
   }
 
-  function renderAiMessages() {
+  function renderAiMessages(preserveScroll = false) {
     const box = $("#ai-messages");
     if (!box) return;
+    const savedTop = preserveScroll && box.scrollHeight - box.scrollTop - box.clientHeight > 80 ? box.scrollTop : null;
     const sess = aiState.sessions.find((s) => s.id === aiState.currentId);
     const msgs = sess?.messages || [];
     updateAiContextMeter(msgs);
@@ -993,11 +1334,13 @@
       if (m.role === "user") {
         bubbleBody = escapeHtml(m.content || "").replace(/\n/g, "<br>");
       } else if (m.thinking) {
+        const aprHtml = renderAiApprovalCardHtml(m);
+        const rsnHtml = renderAiReasoningHtml(m, true);
         bubbleBody = hasRealText
-          ? `${traceHtml}${renderSimpleMd(m.content || "")}<span class="ai-stream-caret"></span>${renderAiLiveCardHtml(m, true)}`
-          : `${traceHtml}${renderAiLiveCardHtml(m, false)}`;
+          ? `${traceHtml}${rsnHtml}${renderSimpleMd(m.content || "")}<span class="ai-stream-caret"></span>${aprHtml}${renderAiLiveCardHtml(m, true)}`
+          : `${traceHtml}${rsnHtml}${aprHtml}${renderAiLiveCardHtml(m, false)}`;
       } else {
-        bubbleBody = `${traceHtml}${renderSimpleMd(m.content || "")}${renderAiArtifactsHtml(m)}`;
+        bubbleBody = `${traceHtml}${renderAiReasoningHtml(m, false)}${renderSimpleMd(m.content || "")}${renderAiArtifactsHtml(m)}`;
       }
       const modeTag = m.mode && m.mode !== "auto" ? ` · ${m.mode}` : "";
       const showActs = !m.thinking && !aiState.sending;
@@ -1020,7 +1363,8 @@
     box.querySelectorAll(".ai-btn-retry").forEach((b) => {
       b.onclick = () => retryAiMessageAt(parseInt(b.dataset.midx || "0", 10));
     });
-    box.scrollTop = box.scrollHeight;
+    bindAiApprovalButtons(box);
+    box.scrollTop = savedTop ?? box.scrollHeight;
   }
 
   function setAiRunningUI(running, seedElapsedSec = 0) {
@@ -1042,6 +1386,62 @@
     }
   }
 
+  function renderAiReasoningHtml(m, isLive = false) {
+    const txt = (m && m.reasoning ? String(m.reasoning) : "").trim();
+    if (!txt) return "";
+    const openAttr = isLive && !(m.content && m.content.trim()) ? " open" : "";
+    const label = isLive && !(m.content && m.content.trim())
+      ? `💭 正在思考… (${txt.length} 字)`
+      : `💭 思考过程 (${txt.length} 字)`;
+    return `
+      <details class="ai-reasoning-box"${openAttr}>
+        <summary class="ai-reasoning-sum">${escapeHtml(label)}</summary>
+        <div class="ai-reasoning-body">${escapeHtml(txt).replace(/\n/g, "<br>")}</div>
+      </details>`;
+  }
+
+  function renderAiApprovalCardHtml(lm) {
+    const apr = lm && lm.pendingApproval;
+    if (!apr) return "";
+    return `
+      <div class="ai-approval-card" data-apr-id="${escapeHtml(apr.approval_id)}" data-apr-run="${escapeHtml(apr.run_id || aiState.activeRunId || "")}">
+        <div class="ai-approval-head">
+          <span>🛡️ 请求执行授权 · ${escapeHtml(getAiToolLabel(apr.tool))}</span>
+          <span class="ai-approval-tag">${escapeHtml(apr.category_label || apr.category || "敏感操作")}</span>
+        </div>
+        <pre class="ai-approval-detail">${escapeHtml(apr.detail || apr.tool)}</pre>
+        <div class="ai-approval-btns">
+          <button type="button" class="ai-apr-btn is-allow" data-apr-dec="allow">✓ 允许本次</button>
+          <button type="button" class="ai-apr-btn is-session" data-apr-dec="allow_session">✓ 本会话放行此类</button>
+          <button type="button" class="ai-apr-btn is-deny" data-apr-dec="deny">✕ 拒绝</button>
+        </div>
+      </div>`;
+  }
+
+  function bindAiApprovalButtons(container) {
+    if (!container) return;
+    container.querySelectorAll(".ai-approval-card .ai-apr-btn").forEach((btn) => {
+      if (btn.dataset.bound) return;
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", async () => {
+        const card = btn.closest(".ai-approval-card");
+        const approvalId = card?.dataset.aprId || "";
+        const runId = card?.dataset.aprRun || aiState.activeRunId || "";
+        const decision = btn.dataset.aprDec || "deny";
+        card?.querySelectorAll(".ai-apr-btn").forEach((b) => { b.disabled = true; });
+        try {
+          await api("/api/ai/run/approve", {
+            method: "POST",
+            body: JSON.stringify({ run_id: runId, approval_id: approvalId, decision }),
+          });
+        } catch (err) {
+          toast(`审批提交失败：${err.message}`);
+          card?.querySelectorAll(".ai-apr-btn").forEach((b) => { b.disabled = false; });
+        }
+      });
+    });
+  }
+
   async function consumeAiEventStream(resp, sess) {
     const reader = resp.body.getReader();
     const decoder = new TextDecoder("utf-8");
@@ -1049,24 +1449,32 @@
     let streamedText = "";
     let finalSession = null;
 
-    const getLiveMsg = () => (sess && sess.messages.length ? sess.messages[sess.messages.length - 1] : null);
+    const liveMsg = sess?.messages.at(-1);
+    let frame = null;
     const updateLiveBubble = () => {
+      if (frame === null) frame = requestAnimationFrame(paintLiveBubble);
+    };
+    const paintLiveBubble = () => {
+      frame = null;
+      if (!sess || sess.id !== aiState.currentId || sess.messages.at(-1) !== liveMsg) return;
       const box = $("#ai-messages");
       const lastBubble = box?.querySelector(".ai-msg.assistant:last-child .ai-bubble");
-      const lm = getLiveMsg();
+      const lm = liveMsg;
       if (lastBubble && lm) {
+        const follow = box.scrollHeight - box.scrollTop - box.clientHeight <= 80;
         const traceHtml = renderAgentTraceHtml(lm, true);
+        const rsnHtml = renderAiReasoningHtml(lm, true);
+        const aprHtml = renderAiApprovalCardHtml(lm);
         const bodyHtml = streamedText
-          ? `${renderSimpleMd(streamedText)}<span class="ai-stream-caret"></span>${renderAiLiveCardHtml(lm, true)}`
-          : renderAiLiveCardHtml(lm, false);
+          ? `${rsnHtml}${renderSimpleMd(streamedText)}<span class="ai-stream-caret"></span>${aprHtml}${renderAiLiveCardHtml(lm, true)}`
+          : `${rsnHtml}${aprHtml}${renderAiLiveCardHtml(lm, false)}`;
         lastBubble.innerHTML = `${traceHtml}${bodyHtml}`;
-        box.scrollTop = box.scrollHeight;
+        bindAiApprovalButtons(lastBubble);
+        if (follow) box.scrollTop = box.scrollHeight;
       }
     };
 
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
+    const consumeChunk = (value) => {
       sseBuf += decoder.decode(value, { stream: true });
       const parts = sseBuf.split("\n\n");
       sseBuf = parts.pop() || "";
@@ -1075,7 +1483,7 @@
         if (!line.startsWith("data:")) continue;
         let ev = null;
         try { ev = JSON.parse(line.slice(5).trim()); } catch (_) { continue; }
-        const lm = getLiveMsg();
+        const lm = liveMsg;
         if (ev.type === "run_start") {
           aiState.activeRunId = ev.run_id || "";
         } else if (ev.type === "status" && lm) {
@@ -1119,6 +1527,20 @@
           }
           lm.statusText = "正在整合工具结果...";
           updateLiveBubble();
+        } else if (ev.type === "approval_required" && lm) {
+          lm.pendingApproval = ev;
+          lm.statusText = `等待你审批：${getAiToolLabel(ev.tool)}...`;
+          updateLiveBubble();
+        } else if (ev.type === "approval_resolved" && lm) {
+          lm.pendingApproval = null;
+          lm.statusText = ev.decision === "deny" ? "已拒绝操作，继续处理..." : "已授权，正在执行...";
+          updateLiveBubble();
+        } else if (ev.type === "reasoning" && ev.text) {
+          if (lm) {
+            lm.reasoning = (lm.reasoning || "") + ev.text;
+            lm.statusText = "正在深度思考中...";
+          }
+          updateLiveBubble();
         } else if (ev.type === "delta" && ev.text) {
           streamedText += ev.text;
           if (lm) {
@@ -1131,24 +1553,40 @@
           throw new Error(ev.error || "流式输出异常");
         }
       }
+    };
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        consumeChunk(value);
+      }
+      if (!finalSession) throw new Error("连接中断，请重新打开对话以恢复任务");
+      return finalSession;
+    } finally {
+      if (frame !== null) cancelAnimationFrame(frame);
+      reader.releaseLock();
     }
-    return finalSession;
   }
 
   async function checkAndReattachAiRun() {
     if (aiState.sending || !aiState.currentId) return;
     try {
-      const st = await api(`/api/ai/run/status?session_id=${encodeURIComponent(aiState.currentId)}`);
+      const sessionId = aiState.currentId;
+      const st = await api(`/api/ai/run/status?session_id=${encodeURIComponent(sessionId)}`);
+      if (aiState.sending || sessionId !== aiState.currentId) return;
       const active = st.active;
       if (!active || active.status !== "running") return;
       const sess = aiState.sessions.find((s) => s.id === aiState.currentId);
       if (!sess) return;
       aiState.activeRunId = active.run_id;
+      if (sess.messages.at(-1)?.thinking) sess.messages.pop();
       sess.messages.push({
         role: "assistant",
         content: active.partial_reply || "",
+        reasoning: active.partial_reasoning || "",
         thinking: true,
-        statusText: "已重连正在后台运行的 Agent 任务...",
+        statusText: active.pending_approval ? `等待你审批：${getAiToolLabel(active.pending_approval.tool)}...` : "已重连正在后台运行的 Agent 任务...",
+        pendingApproval: active.pending_approval || null,
         tools: active.tools || [],
         plan: active.plan || [],
         skills_loaded: active.skills_loaded || [],
@@ -1158,17 +1596,25 @@
       try {
         const resp = await fetch(`/api/ai/run/stream?run_id=${encodeURIComponent(active.run_id)}&from=0`, { credentials: "same-origin" });
         if (resp.ok && resp.body) {
+          // Replay includes the initial reasoning and tools already shown in the snapshot.
+          Object.assign(sess.messages.at(-1), { reasoning: "", tools: [], skills_loaded: [], pendingApproval: null });
           const finalSession = await consumeAiEventStream(resp, sess);
           if (finalSession) {
             const idx = aiState.sessions.findIndex((s) => s.id === finalSession.id);
             if (idx >= 0) aiState.sessions[idx] = finalSession;
           }
+        } else throw new Error(`HTTP ${resp.status}`);
+      } catch (err) {
+        const last = sess.messages.at(-1);
+        if (last?.thinking) {
+          last.thinking = false;
+          last.content = `${last.content || ""}\n\n${err.message}`;
         }
       } finally {
         aiState.activeRunId = "";
         setAiRunningUI(false);
         renderAiSessionSelect();
-        renderAiMessages();
+        if (aiState.currentId === sessionId) renderAiMessages(true);
         refreshAiInboxBadge();
       }
     } catch {}
@@ -1184,14 +1630,17 @@
       inp.value = "";
       inp.style.height = "";
     }
+    const activeProj = getActiveAiProject();
     if (!aiState.currentId) {
       aiState.currentId = `s_${Date.now()}`;
-      aiState.sessions.unshift({ id: aiState.currentId, title: text.slice(0, 24), messages: [] });
+      aiState.sessions.unshift({ id: aiState.currentId, title: text.slice(0, 24), project_id: activeProj.id, messages: [] });
       renderAiSessionSelect();
     }
     const sess = aiState.sessions.find((s) => s.id === aiState.currentId);
+    const runProjectId = (sess && sess.project_id) || activeProj.id;
     setAiRunningUI(true);
     if (sess) {
+      if (!sess.project_id) sess.project_id = runProjectId;
       sess.messages.push({ role: "user", content: text, mode: aiState.mode });
       sess.messages.push({ role: "assistant", content: "", thinking: true, statusText: "Agent 思考与规划中...", tools: [], plan: [], skills_loaded: [] });
       renderAiMessages();
@@ -1207,6 +1656,9 @@
           message: text,
           model,
           mode: aiState.mode,
+          reasoning_effort: aiState.reasoningEffort || "auto",
+          project_id: runProjectId,
+          permission_mode: aiState.permissionMode || "ask",
         }),
       });
       if (!resp.ok || !resp.body) {
@@ -1219,15 +1671,19 @@
         const idx = aiState.sessions.findIndex((s) => s.id === finalSession.id);
         if (idx >= 0) aiState.sessions[idx] = finalSession;
         else aiState.sessions.unshift(finalSession);
-        aiState.currentId = finalSession.id;
+        if (aiState.currentId === sess?.id) aiState.currentId = finalSession.id;
       }
       renderAiSessionSelect();
-      renderAiMessages();
+      if (aiState.currentId === finalSession.id) renderAiMessages(true);
       refreshAiInboxBadge();
     } catch (e) {
       if (sess && sess.messages.length) {
-        sess.messages[sess.messages.length - 1] = { role: "assistant", content: `请求失败：${e.message}` };
-        renderAiMessages();
+        const last = sess.messages.at(-1);
+        if (last?.thinking) {
+          last.thinking = false;
+          last.content = `${last.content || ""}\n\n请求失败：${e.message}`;
+        }
+        if (aiState.currentId === sess.id) renderAiMessages(true);
       }
       toast(e.message || "AI 请求失败");
     } finally {
@@ -1246,11 +1702,24 @@
     } catch (e) { toast(e.message); }
   });
 
-  // Mode pills + /compact quick button
+  // Mode quick popover + /compact quick button
+  $("#btn-ai-quick-mode")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const pop = $("#ai-mode-popover");
+    if (!pop) return;
+    const willOpen = pop.classList.contains("hidden");
+    closeAiQuickPopovers();
+    if (!willOpen) return;
+    pop.classList.remove("hidden");
+    $("#btn-ai-quick-mode")?.classList.add("is-open");
+  });
+  $("#ai-mode-popover")?.addEventListener("click", (e) => e.stopPropagation());
   $$("#ai-mode-bar .ai-mode-pill[data-amode]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      aiState.mode = btn.dataset.amode || "auto";
-      $$("#ai-mode-bar .ai-mode-pill[data-amode]").forEach((b) => b.classList.toggle("active", b === btn));
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const mode = btn.dataset.amode || "auto";
+      syncAiWorkbenchMode(mode);
+      closeAiQuickPopovers();
       const hints = {
         auto: "输入指令或 / 查看斜杠命令...",
         chat: "纯净对话模式（零工具负担，直接对话）...",
@@ -1338,24 +1807,81 @@
     $(".ai-workbench")?.classList.toggle("rail-collapsed");
   });
   $("#btn-ai-rail-new")?.addEventListener("click", () => $("#btn-ai-new")?.click());
-  $("#ai-header-model-btn")?.addEventListener("click", () => openAiSettingsModal("model"));
+
+  async function toggleAiModelPopover(e) {
+    e?.stopPropagation();
+    const pop = $("#ai-model-popover");
+    if (!pop) return;
+    const willOpen = pop.classList.contains("hidden");
+    closeAiQuickPopovers();
+    if (!willOpen) return;
+    pop.classList.remove("hidden");
+    $("#btn-ai-quick-model")?.classList.add("is-open");
+    if ($("#ai-qp-search")) $("#ai-qp-search").value = "";
+    renderAiQuickModelPopover();
+    if (!aiState.models || !aiState.models.length) {
+      await fetchAiModels(false);
+      renderAiQuickModelPopover();
+    }
+    if (window.innerWidth > 960) $("#ai-qp-search")?.focus();
+  }
+
+  $("#btn-ai-quick-model")?.addEventListener("click", toggleAiModelPopover);
+  $("#ai-header-model-btn")?.addEventListener("click", toggleAiModelPopover);
+  $("#btn-ai-quick-effort")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const pop = $("#ai-effort-popover");
+    if (!pop) return;
+    const willOpen = pop.classList.contains("hidden");
+    closeAiQuickPopovers();
+    if (!willOpen) return;
+    pop.classList.remove("hidden");
+    $("#btn-ai-quick-effort")?.classList.add("is-open");
+  });
+  $("#ai-model-popover")?.addEventListener("click", (e) => e.stopPropagation());
+  $("#ai-effort-popover")?.addEventListener("click", (e) => e.stopPropagation());
+  $("#ai-qp-search")?.addEventListener("input", () => renderAiQuickModelPopover());
+  $("#ai-qp-search")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const first = $("#ai-qp-models .ai-qp-item[data-qmdl]");
+      if (first) first.click();
+    } else if (e.key === "Escape") {
+      closeAiQuickPopovers();
+    }
+  });
+  $("#btn-ai-qp-refresh")?.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    await fetchAiModels(true);
+    renderAiQuickModelPopover();
+  });
+  $("#btn-ai-qp-settings")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeAiQuickPopovers();
+    openAiSettingsModal("model");
+  });
+  $$("#ai-effort-popover .ai-effort-opt").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const eff = btn.dataset.effort || "auto";
+      syncAiReasoningEffort(eff);
+      closeAiQuickPopovers();
+      try {
+        const res = await api("/api/ai/config", { method: "POST", body: JSON.stringify({ action: "set_reasoning", reasoning_effort: eff }) });
+        if (res.config) aiState.config = res.config;
+        toast(`思考强度已切换：${_aiEffortLabels[eff] || eff}`);
+      } catch (ex) {
+        toast(`保存思考强度失败：${ex.message}`);
+      }
+    });
+  });
+  document.addEventListener("click", () => closeAiQuickPopovers());
+
   $$(".ai-rail-dock-btn").forEach((b) => {
     b.addEventListener("click", () => openAiSettingsModal(b.dataset.railTab || "model"));
   });
   $("#ai-model-select")?.addEventListener("change", async (e) => {
-    const mdl = (e.target.value || "").trim();
-    if (!mdl) return;
-    const hm = $("#ai-header-model-name");
-    if (hm) hm.textContent = mdl;
-    try {
-      const res = await api("/api/ai/config", { method: "POST", body: JSON.stringify({ action: "set_model", model: mdl }) });
-      if (res.config) aiState.config = res.config;
-      renderAiModelPanel();
-      renderAiQuickModelChips();
-      toast(`已切换并保存默认模型：${mdl}`);
-    } catch (ex) {
-      toast(`保存模型失败：${ex.message}`);
-    }
+    await applyAiModelSwitch(e.target.value || "");
   });
 
   $("#ai-chat-form")?.addEventListener("submit", (e) => {
@@ -1373,11 +1899,7 @@
     renderAiMessages();
   });
   $("#btn-ai-new")?.addEventListener("click", () => {
-    aiState.currentId = `s_${Date.now()}`;
-    aiState.sessions.unshift({ id: aiState.currentId, title: "新对话", messages: [] });
-    renderAiSessionSelect();
-    renderAiMessages();
-    $("#ai-input")?.focus();
+    createNewAiSessionInProject(aiState.activeProjectId, false);
   });
   $("#btn-ai-del")?.addEventListener("click", async () => {
     if (!aiState.currentId) return;
@@ -1389,4 +1911,171 @@
       renderAiSessionSelect();
       renderAiMessages();
     } catch (e) { toast(e.message); }
+  });
+
+  // =========================================================================
+  // Permission Quick Popover + Project Workspace Modal & Directory Browser
+  // =========================================================================
+  $("#btn-ai-quick-perm")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const pop = $("#ai-perm-popover");
+    if (!pop) return;
+    const willOpen = pop.classList.contains("hidden");
+    closeAiQuickPopovers();
+    if (!willOpen) return;
+    pop.classList.remove("hidden");
+    $("#btn-ai-quick-perm")?.classList.add("is-open");
+  });
+  $("#ai-perm-popover")?.addEventListener("click", (e) => e.stopPropagation());
+  $$("#ai-perm-popover .ai-perm-opt").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const perm = btn.dataset.perm || "ask";
+      syncAiPermissionMode(perm);
+      closeAiQuickPopovers();
+      try {
+        const res = await api("/api/ai/config", { method: "POST", body: JSON.stringify({ action: "set_permission", permission_mode: perm }) });
+        if (res.config) aiState.config = res.config;
+        toast(`权限策略已切换：${_aiPermLabels[perm] || perm}`);
+      } catch (ex) {
+        toast(`保存权限策略失败：${ex.message}`);
+      }
+    });
+  });
+
+  let _aiBrowsePath = "";
+  let _aiBrowseParent = "";
+  async function loadAiProjectBrowser(path = "") {
+    const listEl = $("#ai-proj-browser-list");
+    const rootsEl = $("#ai-proj-browser-roots");
+    const curEl = $("#ai-proj-browser-cur");
+    if (!listEl) return;
+    listEl.innerHTML = `<div class="ai-proj-empty">正在读取目录…</div>`;
+    try {
+      const res = await api(`/api/ai/projects/browse?path=${encodeURIComponent(path || "")}`);
+      _aiBrowsePath = res.path || "";
+      _aiBrowseParent = res.parent || "";
+      if (curEl) curEl.textContent = _aiBrowsePath;
+      if (rootsEl && Array.isArray(res.roots)) {
+        rootsEl.innerHTML = res.roots.map((r) => `<button type="button" class="ai-qp-prof-chip${r.path === _aiBrowsePath ? " active" : ""}" data-broot="${escapeHtml(r.path)}">${escapeHtml(r.name)}</button>`).join("");
+        rootsEl.querySelectorAll("[data-broot]").forEach((b) => {
+          b.addEventListener("click", () => loadAiProjectBrowser(b.dataset.broot || ""));
+        });
+      }
+      const dirs = res.dirs || [];
+      if (!dirs.length) {
+        listEl.innerHTML = `<div class="ai-proj-empty">此目录下暂无子文件夹</div>`;
+      } else {
+        listEl.innerHTML = dirs.map((d) => `<button type="button" class="ai-proj-dir-item" data-bdir="${escapeHtml(d.path)}"><span>📁</span><span>${escapeHtml(d.name)}</span></button>`).join("");
+        listEl.querySelectorAll("[data-bdir]").forEach((b) => {
+          b.addEventListener("click", () => loadAiProjectBrowser(b.dataset.bdir || ""));
+        });
+      }
+    } catch (err) {
+      listEl.innerHTML = `<div class="ai-proj-empty">读取失败：${escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  let _selectedProjIcon = "📁";
+  function openAiProjectModal(editProjectId = "") {
+    const modal = $("#ai-project-modal");
+    if (!modal) return;
+    const proj = editProjectId ? (aiState.projects || []).find((p) => p.id === editProjectId) : null;
+    $("#ai-proj-edit-id").value = proj ? proj.id : "";
+    if ($("#ai-proj-modal-title")) $("#ai-proj-modal-title").textContent = proj ? `编辑项目：${proj.name}` : "新建项目工作区";
+    if ($("#ai-proj-name")) $("#ai-proj-name").value = proj ? (proj.name || "") : "";
+    if ($("#ai-proj-path")) $("#ai-proj-path").value = proj ? (proj.path || "") : "";
+    if ($("#ai-proj-perm")) $("#ai-proj-perm").value = proj ? (proj.permission_mode || "") : "";
+    if ($("#ai-proj-inst")) $("#ai-proj-inst").value = proj ? (proj.instructions || "") : "";
+    if ($("#ai-proj-mkdir")) $("#ai-proj-mkdir").checked = true;
+    _selectedProjIcon = proj ? (proj.icon || "📁") : "📁";
+    $$("#ai-proj-icon-picker .ai-proj-ico-opt").forEach((b) => b.classList.toggle("active", b.dataset.pico === _selectedProjIcon));
+    $("#btn-ai-proj-delete")?.classList.toggle("hidden", !proj || (aiState.projects || []).length <= 1);
+    $("#ai-proj-browser")?.classList.add("hidden");
+    modal.classList.remove("hidden");
+    setTimeout(() => $("#ai-proj-name")?.focus(), 40);
+  }
+
+  $$("#ai-proj-icon-picker .ai-proj-ico-opt").forEach((b) => {
+    b.addEventListener("click", () => {
+      _selectedProjIcon = b.dataset.pico || "📁";
+      $$("#ai-proj-icon-picker .ai-proj-ico-opt").forEach((x) => x.classList.toggle("active", x === b));
+    });
+  });
+  $("#btn-ai-rail-new-proj")?.addEventListener("click", () => openAiProjectModal(""));
+  $("#btn-ai-hist-new-proj")?.addEventListener("click", () => {
+    $("#ai-history-modal")?.classList.add("hidden");
+    openAiProjectModal("");
+  });
+  $("#ai-active-proj-btn")?.addEventListener("click", () => {
+    openAiProjectModal(getActiveAiProject().id);
+  });
+  $("#btn-close-ai-project")?.addEventListener("click", () => $("#ai-project-modal")?.classList.add("hidden"));
+  $("#btn-ai-proj-cancel")?.addEventListener("click", () => $("#ai-project-modal")?.classList.add("hidden"));
+  $("#ai-project-modal")?.addEventListener("click", (e) => {
+    if (e.target === $("#ai-project-modal")) $("#ai-project-modal")?.classList.add("hidden");
+  });
+  $("#btn-ai-proj-browse")?.addEventListener("click", () => {
+    const br = $("#ai-proj-browser");
+    if (!br) return;
+    const opening = br.classList.contains("hidden");
+    br.classList.toggle("hidden", !opening);
+    if (opening) loadAiProjectBrowser($("#ai-proj-path")?.value || "");
+  });
+  $("#btn-ai-proj-up")?.addEventListener("click", () => {
+    if (_aiBrowseParent) loadAiProjectBrowser(_aiBrowseParent);
+  });
+  $("#btn-ai-proj-pick-cur")?.addEventListener("click", () => {
+    if (_aiBrowsePath && $("#ai-proj-path")) {
+      $("#ai-proj-path").value = _aiBrowsePath;
+      if ($("#ai-proj-name") && !$("#ai-proj-name").value.trim()) {
+        const seg = _aiBrowsePath.split("/").filter(Boolean).pop() || "";
+        if (seg) $("#ai-proj-name").value = seg;
+      }
+    }
+    $("#ai-proj-browser")?.classList.add("hidden");
+  });
+  $("#ai-project-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const editId = ($("#ai-proj-edit-id")?.value || "").trim();
+    const payload = {
+      action: editId ? "update" : "create",
+      id: editId,
+      name: ($("#ai-proj-name")?.value || "").trim(),
+      path: ($("#ai-proj-path")?.value || "").trim(),
+      icon: _selectedProjIcon,
+      permission_mode: $("#ai-proj-perm")?.value || "",
+      instructions: ($("#ai-proj-inst")?.value || "").trim(),
+      mkdir: Boolean($("#ai-proj-mkdir")?.checked),
+    };
+    if (!payload.name) return toast("请输入项目名称");
+    try {
+      const res = await api("/api/ai/projects", { method: "POST", body: JSON.stringify(payload) });
+      if (Array.isArray(res.projects)) aiState.projects = res.projects;
+      $("#ai-project-modal")?.classList.add("hidden");
+      if (!editId && res.project?.id) {
+        createNewAiSessionInProject(res.project.id, false);
+        toast(`已创建项目「${res.project.name}」并开启新对话`);
+      } else {
+        syncActiveProjectUI();
+        renderAiSessionSelect();
+        toast("项目配置已更新");
+      }
+    } catch (err) {
+      toast(`保存项目失败：${err.message}`);
+    }
+  });
+  $("#btn-ai-proj-delete")?.addEventListener("click", async () => {
+    const editId = ($("#ai-proj-edit-id")?.value || "").trim();
+    if (!editId) return;
+    if (!confirm("确定移除此项目工作区吗？（不会删除磁盘上的实际文件夹，原对话会迁移到默认项目）")) return;
+    try {
+      const res = await api("/api/ai/projects", { method: "POST", body: JSON.stringify({ action: "delete", id: editId }) });
+      if (Array.isArray(res.projects)) aiState.projects = res.projects;
+      $("#ai-project-modal")?.classList.add("hidden");
+      await loadAiSessions();
+      toast("已移除项目工作区");
+    } catch (err) {
+      toast(`删除项目失败：${err.message}`);
+    }
   });

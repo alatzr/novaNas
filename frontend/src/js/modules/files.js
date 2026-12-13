@@ -8,8 +8,18 @@
       const siblings = state.viewItems.filter((x) => !x.is_dir && (x.category === "video" || x.category === "image" || x.category === "audio"));
       const idx = siblings.findIndex((x) => x.path === item.path);
       openPreviewList(siblings.length ? siblings : [item], idx >= 0 ? idx : 0);
-    } else if (/\.pdf$/i.test(item.name || item.path || "")) {
-      openPreviewList([item], 0);
+    } else if (/\.(epub|mobi|azw|azw3|prc|pdf)$/i.test(item.name || item.path || "")) {
+      (async () => {
+        try {
+          const ch = await window.__novanasLoadChunk?.("books");
+          if (ch?.openBookByPath) {
+            await ch.openBookByPath(item.path);
+            return;
+          }
+        } catch (_) {}
+        if (/\.pdf$/i.test(item.name || item.path || "")) openPreviewList([item], 0);
+        else window.open(dlUrl, "_blank");
+      })();
     } else if (item.category === "text") {
       openTextEditor(item.path);
     } else {
@@ -732,6 +742,14 @@
     if (item) {
       if (selCount === 1) {
         addBtn(item.is_dir ? "打开文件夹" : "打开 / 预览", "", () => openItem(item));
+        if (!item.is_dir && /\.(epub|mobi|azw|azw3|prc|pdf|txt)$/i.test(item.name || "")) {
+          addBtn("📖 用私人书房阅读", "", async () => {
+            try {
+              const ch = await window.__novanasLoadChunk?.("books");
+              if (ch?.openBookByPath) await ch.openBookByPath(item.path);
+            } catch (e) { toast(`打开阅读器失败：${e.message || e}`); }
+          });
+        }
         if (!item.is_dir) {
           addBtn("下载原文件", "", () => window.open(`/api/files/raw?path=${encodeURIComponent(item.path)}&download=1`, "_blank"));
         }
@@ -811,11 +829,23 @@
     });
   }
 
-  async function uploadFileChunked(file, targetDir, pctEl, barEl, subLeftEl, subRightEl) {
-    const initRes = await api("/api/files/upload/init", {
+  async function uploadFileChunked(file, targetDir, pctEl, barEl, subLeftEl, subRightEl, gameFolder) {
+    const resumeKey = gameFolder && 'game-upload:' + JSON.stringify([gameFolder,file.name,file.size,file.lastModified]);
+    let resumed;
+    if (resumeKey) {
+      try {
+        const id = localStorage.getItem(resumeKey);
+        if (id) {
+          const status = await api(`/api/files/upload/status?upload_id=${encodeURIComponent(id)}`);
+          if (status.filename === file.name && status.size === file.size && status.game_folder === gameFolder) resumed = status;
+        }
+      } catch {}
+    }
+    const initRes = resumed || await api("/api/files/upload/init", {
       method: "POST",
       body: JSON.stringify({
         dir: targetDir,
+        game_folder: gameFolder,
         filename: file.name,
         size: file.size,
         chunk_size: CHUNK_UPLOAD_SIZE,
@@ -825,6 +855,7 @@
     const chunkSize = Number(initRes.chunk_size) || CHUNK_UPLOAD_SIZE;
     if (!uploadId) throw new Error("分片初始化失败");
 
+    if (resumeKey) try { localStorage.setItem(resumeKey,uploadId); } catch {}
     const totalChunks = Math.max(1, Math.ceil(file.size / chunkSize));
     const doneSet = new Set(Array.isArray(initRes.uploaded_chunks) ? initRes.uploaded_chunks : []);
     let committedBytes = 0;
@@ -894,6 +925,7 @@
       method: "POST",
       body: JSON.stringify({ upload_id: uploadId, total_chunks: totalChunks }),
     });
+    if (resumeKey) try { localStorage.removeItem(resumeKey); } catch {}
     const totalSec = Math.max(0.1, (performance.now() - startedAt) / 1000);
     const avgSpeed = _fmtTransferSpeed(Math.max(0, file.size - initialCommitted) / totalSec);
     pctEl.textContent = `完成 · ${avgSpeed}`;

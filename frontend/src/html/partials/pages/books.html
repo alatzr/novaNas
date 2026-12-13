@@ -1,0 +1,220 @@
+        <!-- 3.4b 私人书房（电子书阅读器 + 内置 Z-Library 在线找书） -->
+        <section id="page-books" class="page">
+          <div class="books-shell">
+            <div class="books-topbar">
+              <div class="books-title-wrap">
+                <h2 class="section-title" style="margin:0;">📖 私人书房</h2>
+                <p id="books-meta" class="muted-text" style="font-size:12px;margin-top:3px;">支持 EPUB · PDF · MOBI · TXT · 进度云同步</p>
+              </div>
+              <div class="books-top-actions">
+                <div id="books-mode-tabs" class="books-mode-tabs" role="tablist">
+                  <button type="button" class="books-mtab active" data-bmode="shelf" role="tab" aria-selected="true">📚 我的书架</button>
+                  <button type="button" class="books-mtab" data-bmode="zlib" role="tab" aria-selected="false">✦ Z-Library 找书</button>
+                </div>
+                <input id="books-upload-inp" type="file" accept=".epub,.pdf,.mobi,.azw,.prc,.txt" multiple class="hidden" />
+                <button id="btn-books-upload" type="button" class="btn btn-sm btn-primary books-upload-btn">
+                  <span>＋ 导入电子书</span>
+                </button>
+                <button id="btn-books-view" type="button" class="btn btn-sm btn-soft" title="切换网格/列表视图">⊞</button>
+                <button id="btn-books-refresh" type="button" class="btn btn-sm btn-soft" title="重新扫描书库">↻</button>
+              </div>
+            </div>
+
+            <!-- iOS Safari 无网址栏真全屏提示（仅 iOS 浏览器非 PWA 模式显示，可关闭） -->
+            <div id="books-ios-fs-tip" class="books-ios-tip hidden">
+              <span>💡 iPhone 隐藏顶部网址栏：点 Safari 底部 <b>分享 → 添加到主屏幕</b>，即可永久原生无栏全屏阅读</span>
+              <button id="btn-books-ios-tip-close" type="button" class="btn btn-xs btn-ghost">知道了</button>
+            </div>
+
+            <!-- ============ 视图 A：我的本地书架 ============ -->
+            <div id="books-shelf-view">
+              <!-- 继续阅读主视觉横幅 -->
+              <div id="books-continue-hero" class="books-hero hidden"></div>
+
+              <!-- 书架一体化控制栏（黑曜石磨砂玻璃：自定义分类 + 批量整理 + 搜索/收藏/排序） -->
+              <div class="books-shelf-toolbar">
+                <div id="books-cat-bar" class="books-cat-bar">
+                  <div id="books-cat-pills" class="books-cat-pills"></div>
+                  <div class="books-cat-actions">
+                    <button id="btn-books-cat-rename" type="button" class="books-act-btn is-subtle hidden" title="重命名当前分类">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                      <span>重命名</span>
+                    </button>
+                    <button id="btn-books-cat-del" type="button" class="books-act-btn is-danger hidden" title="删除当前分类（书籍移回未分类）">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+                      <span>删除</span>
+                    </button>
+                    <button id="btn-books-cat-add" type="button" class="books-act-btn is-accent">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                      <span>新建分类</span>
+                    </button>
+                    <button id="btn-books-select-mode" type="button" class="books-act-btn">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                      <span id="books-select-lbl">整理分类</span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- 批量选中归类操作栏（点击「整理分类」后在面板内展开） -->
+                <div id="books-batch-bar" class="books-batch-bar hidden">
+                  <div class="books-batch-head">
+                    <span id="books-batch-count" class="books-batch-count">已选 0 本</span>
+                    <div class="books-batch-btns">
+                      <button id="btn-books-batch-all" type="button" class="books-act-btn">全选当前</button>
+                      <button id="btn-books-batch-done" type="button" class="books-act-btn is-accent">完成</button>
+                    </div>
+                  </div>
+                  <div class="books-batch-move">
+                    <span class="books-batch-lbl">移动到：</span>
+                    <div id="books-batch-targets" class="books-batch-targets"></div>
+                  </div>
+                </div>
+
+                <!-- 搜索 + 仅看收藏 + 排序（与分类条同源一体） -->
+                <div class="books-tools-row">
+                  <div class="books-search-box">
+                    <svg class="books-search-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <input id="books-search-inp" type="search" class="books-search-inp" placeholder="搜索书名、作者或分类…" autocomplete="off" />
+                  </div>
+                  <div class="books-tools-right">
+                    <button id="btn-books-fav-only" type="button" class="books-fav-toggle" title="仅看收藏书籍" aria-pressed="false">
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                      <span>收藏</span>
+                    </button>
+                    <select id="books-sort-sel" class="books-sort-sel" aria-label="排序方式">
+                      <option value="recent">最近阅读</option>
+                      <option value="added">最近添加</option>
+                      <option value="title">按书名</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 拖拽上传提示浮层 -->
+              <div id="books-drop-overlay" class="books-drop-overlay hidden">
+                <div class="books-drop-card">
+                  <div style="font-size:32px;margin-bottom:8px;">📚</div>
+                  <div style="font-size:15px;font-weight:600;color:#f5f2eb;">松手导入到私人书房</div>
+                  <div class="muted-text" style="font-size:12px;margin-top:4px;">支持 EPUB / PDF / MOBI / TXT</div>
+                </div>
+              </div>
+
+              <!-- 书架网格/列表 -->
+              <div id="books-grid" class="books-grid"></div>
+            </div>
+
+            <!-- ============ 视图 B：内置 Z-Library 在线找书 ============ -->
+            <div id="books-zlib-view" class="zlib-view hidden">
+              <!-- 账号与今日额度状态条 -->
+              <div id="zlib-status-bar" class="zlib-status-bar">
+                <div class="zlib-status-left">
+                  <span id="zlib-status-dot" class="zlib-dot"></span>
+                  <span id="zlib-status-text">正在检测 Z-Library 连接状态…</span>
+                </div>
+                <div class="zlib-status-right">
+                  <span id="zlib-quota-pill" class="zlib-quota-pill hidden">今日剩余 --/--</span>
+                  <button id="btn-zlib-account" type="button" class="btn btn-xs btn-soft">账号与镜像</button>
+                </div>
+              </div>
+
+              <!-- 账号登录 / 镜像设置折叠面板 -->
+              <div id="zlib-auth-card" class="zlib-auth-card hidden">
+                <div class="zlib-auth-head">
+                  <div>
+                    <div class="zlib-auth-title">✦ 连接 Z-Library 账号</div>
+                    <div class="muted-text" style="font-size:12px;margin-top:2px;">走 NAS 内置代理直连，仅保存登录 Token（不存明文密码），支持直接高速下载大书入库</div>
+                  </div>
+                  <button id="btn-zlib-auth-close" type="button" class="btn btn-xs btn-ghost">收起</button>
+                </div>
+                <div class="zlib-auth-grid">
+                  <div class="zlib-field">
+                    <label>镜像域名</label>
+                    <input id="zlib-domain-inp" type="url" value="https://z-lib.gd" placeholder="https://z-lib.gd" />
+                  </div>
+                  <div class="zlib-field">
+                    <label>登录方式</label>
+                    <div class="zlib-auth-mode" id="zlib-auth-mode">
+                      <button type="button" class="books-pill active" data-zam="pass">邮箱密码</button>
+                      <button type="button" class="books-pill" data-zam="token">Cookie Token</button>
+                    </div>
+                  </div>
+                </div>
+                <form id="zlib-login-form" class="zlib-login-form">
+                  <div id="zlib-pass-fields" class="zlib-auth-grid">
+                    <div class="zlib-field">
+                      <label>Z-Library 邮箱</label>
+                      <input id="zlib-email-inp" type="email" placeholder="name@example.com" autocomplete="username" />
+                    </div>
+                    <div class="zlib-field">
+                      <label>密码</label>
+                      <input id="zlib-pass-inp" type="password" placeholder="输入登录密码" autocomplete="current-password" />
+                    </div>
+                  </div>
+                  <div id="zlib-token-fields" class="zlib-auth-grid hidden">
+                    <div class="zlib-field">
+                      <label>remix_userid</label>
+                      <input id="zlib-uid-inp" type="text" placeholder="浏览器 Cookie 中的 remix_userid" />
+                    </div>
+                    <div class="zlib-field">
+                      <label>remix_userkey</label>
+                      <input id="zlib-ukey-inp" type="password" placeholder="浏览器 Cookie 中的 remix_userkey" />
+                    </div>
+                  </div>
+                  <div class="zlib-auth-actions">
+                    <button id="btn-zlib-login-submit" type="submit" class="btn btn-sm btn-primary books-upload-btn">登录并验证连接</button>
+                    <button id="btn-zlib-logout" type="button" class="btn btn-sm btn-soft hidden">退出当前账号</button>
+                  </div>
+                </form>
+              </div>
+
+              <!-- 搜书与筛选工具栏 -->
+              <form id="zlib-search-form" class="zlib-search-bar">
+                <input id="zlib-search-inp" type="search" class="zlib-search-inp" placeholder="输入书名、作者或 ISBN（例如：明朝那些事儿、三体、法医秦明）…" autocomplete="off" />
+                <button id="btn-zlib-search" type="submit" class="btn btn-sm btn-primary books-upload-btn">搜索书库</button>
+              </form>
+
+              <div class="zlib-filter-row">
+                <div id="zlib-feed-pills" class="books-pills">
+                  <button type="button" class="books-pill active" data-zfeed="recommended">为您推荐</button>
+                  <button type="button" class="books-pill" data-zfeed="chinese">中文热门</button>
+                  <button type="button" class="books-pill" data-zfeed="global">全球热门</button>
+                </div>
+                <div id="zlib-ext-pills" class="books-pills">
+                  <button type="button" class="books-pill active" data-zext="">全部格式</button>
+                  <button type="button" class="books-pill" data-zext="epub">EPUB</button>
+                  <button type="button" class="books-pill" data-zext="pdf">PDF</button>
+                  <button type="button" class="books-pill" data-zext="mobi">MOBI</button>
+                  <button type="button" class="books-pill" data-zext="txt">TXT</button>
+                </div>
+                <div class="zlib-selects">
+                  <select id="zlib-lang-sel" class="books-sort-sel" aria-label="语言筛选">
+                    <option value="">全部语言</option>
+                    <option value="chinese" selected>中文</option>
+                    <option value="english">English</option>
+                    <option value="japanese">日本語</option>
+                  </select>
+                  <select id="zlib-order-sel" class="books-sort-sel" aria-label="排序方式">
+                    <option value="">默认相关</option>
+                    <option value="popular">最热门</option>
+                    <option value="year">最新出版</option>
+                    <option value="filesize">文件大小</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- 后台下载任务实时进度队列 -->
+              <div id="zlib-jobs-bar" class="zlib-jobs-bar hidden"></div>
+
+              <!-- 搜索结果列表 -->
+              <div id="zlib-results-meta" class="zlib-results-meta hidden"></div>
+              <div id="zlib-results-grid" class="zlib-results-grid"></div>
+
+              <!-- 分页 -->
+              <div id="zlib-pager" class="zlib-pager hidden">
+                <button id="btn-zlib-prev" type="button" class="btn btn-sm btn-soft">← 上一页</button>
+                <span id="zlib-page-lbl" class="muted-text" style="font-size:12.5px;">第 1 页</span>
+                <button id="btn-zlib-next" type="button" class="btn btn-sm btn-soft">下一页 →</button>
+              </div>
+            </div>
+          </div>
+        </section>

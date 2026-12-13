@@ -14,6 +14,7 @@ ai_mcp.json
 config.json
 ai_config.json
 ai_history.json
+ai_projects.json
 pica_config.json
 iptv_config.json
 iptv_favs.json
@@ -26,6 +27,11 @@ anime_sources.json
 anime_userdata.json
 notes.json
 memos_data.json
+books_data.json
+book_covers/
+zlib_config.json
+camera_config.json
+camera_events.json
 wol_devices.json
 wallpaper_config.json
 bills_data.json

@@ -4,7 +4,7 @@
 
 [![Python Stdlib](https://img.shields.io/badge/Backend-Python%20Stdlib%20Zero--Deps-d4b483?style=flat-square&logo=python&logoColor=white)](docs/ARCHITECTURE.md)
 [![Frontend Build](https://img.shields.io/badge/Frontend-Zero--Dep%20Node%20Bundler%20%2B%20PWA-1f2430?style=flat-square&logo=javascript&logoColor=d4b483)](frontend/README.md)
-[![Routes](https://img.shields.io/badge/API%20Routes-297%20Declarative-2b303b?style=flat-square)](docs/ARCHITECTURE.md)
+[![Routes](https://img.shields.io/badge/API%20Routes-Declarative-2b303b?style=flat-square)](docs/ARCHITECTURE.md)
 [![Platform](https://img.shields.io/badge/Platform-Termux%20ARM64%20%7C%20Linux%20%7C%20Docker-3b4252?style=flat-square)](#快速开始与开发指南)
 
 **NovaNAS** 是一套专为低功耗自托管设备打造的个人私有云 Web 操作系统。它采用统一的 **Obsidian Smoked Glass（黑曜石冷烟毛玻璃）+ Warm Champagne（`#d4b483` 香槟金）/ Pearl White** 高定暗黑视觉体系，后端完全基于 **Python 标准库零三方依赖微内核**，前端采用 **PC 端零依赖模块化构建 + 按需懒加载 Chunk + 轻量 PWA 应用壳**，在旧手机 ARM64 环境下也能实现毫秒级响应与全天候低功耗稳定运行。
@@ -20,16 +20,16 @@
 
 ### 1. 真·前后端分离与零依赖微内核
 
-- **纯标准库分层后端（`backend/`）**：拆分为 `core/`（配置、认证、路由、HTTP 传输层、EventBus、SQLite WAL + FTS5 引擎、系统遥测）、`routers/`（**18 个域路由模块、297 条声明式路由**）与 `services/`（领域服务层），**零第三方 `pip` 依赖**，开箱即跑，极低内存占用。
-- **模块化零依赖前端（`frontend/`）**：`frontend/src/` 下共 **106 个模块化源文件**（HTML Partials、分层 CSS、模块化 JS、独立 `/m/<token>` 分享模板、PWA Shell），由零依赖 Node.js 构建器 `frontend/build.mjs` 在 PC 侧 `< 300ms` 完成校验与构建；手机端仅需通过 Python 直接托管 `static/`，**无需在手机安装 Node 工具链**。
-- **按需懒加载与零 CPU 预压缩传输**：低频重型模块拆分为 **9 个按需懒加载页面 Chunk**（`static/chunks/*.js`），构建期预生成 Level-9 `.gz` 静态副本，配合弱 `ETag / 304 Not Modified`、`?v=<hash>` `immutable` 长效缓存与动态 JSON Gzip，大幅压缩移动端公网首屏流量且手机端零实时压缩 CPU 开销：
+- **纯标准库分层后端（`backend/`）**：拆分为 `core/`（配置、认证、路由、HTTP 传输层、EventBus、SQLite WAL + FTS5 引擎、系统遥测）、`routers/`（**20 个域路由模块**）与 `services/`（领域服务层），**零第三方 `pip` 依赖**，开箱即跑，极低内存占用。
+- **模块化零依赖前端（`frontend/`）**：`frontend/src/` 下的模块化源文件（HTML Partials、分层 CSS、模块化 JS、独立 `/m/<token>` 分享模板、PWA Shell），由零依赖 Node.js 构建器 `frontend/build.mjs` 在 PC 侧完成校验与构建；手机端仅需通过 Python 直接托管 `static/`，**无需在手机安装 Node 工具链**。
+- **按需懒加载与零 CPU 预压缩传输**：低频重型模块拆分为 **11 个按需懒加载页面 Chunk**（`static/chunks/*.js`），构建期预生成 Level-9 `.gz` 静态副本，配合弱 `ETag / 304 Not Modified`、`?v=<hash>` `immutable` 长效缓存与动态 JSON Gzip，大幅压缩移动端公网首屏流量且手机端零实时压缩 CPU 开销：
 
 | 核心静态资源 | 原始体积 | Level-9 `.gz` 传输体积 | 体积缩减 | 缓存策略 |
 | :--- | :---: | :---: | :---: | :--- |
-| `static/app.js`（核心 SPA 运行时） | 487 KB | **~118 KB** | **-76%** | `?v=<hash>` `immutable` + 弱 `ETag` |
-| `static/style.css`（黑曜石视觉系统） | 365 KB | **~60 KB** | **-84%** | `?v=<hash>` `immutable` + 弱 `ETag` |
-| `static/index.html`（SPA 入口壳） | 340 KB | **~65 KB** | **-81%** | `no-cache` + 弱 `ETag` |
-| `static/chunks/*.js`（9 个懒加载页） | 按需加载 | Level-9 `.gz` | 按需触发 | 路由切换时去重懒加载 |
+| `static/app.js`（核心 SPA 运行时） | 526 KiB | **128 KiB** | **-76%** | `?v=<hash>` `immutable` + 弱 `ETag` |
+| `static/style.css`（黑曜石视觉系统） | 462 KiB | **76 KiB** | **-84%** | `?v=<hash>` `immutable` + 弱 `ETag` |
+| `static/index.html`（SPA 入口壳） | 411 KiB | **79 KiB** | **-81%** | `no-cache` + 弱 `ETag` |
+| `static/chunks/*.js`（11 个懒加载页） | 按需加载 | Level-9 `.gz` | 按需触发 | 路由切换时去重懒加载 |
 
 ---
 
@@ -42,11 +42,19 @@
 | **全局 `Ctrl+K` 命令面板** | 基于 SQLite WAL + FTS5 全文检索（自动降级 `LIKE`），`Ctrl+K` / `Cmd+K` 一键跨备忘录、文件、账单与内置应用毫秒直达 |
 | **远程桌面与 PC 伴随控制** | 独立 `pc-agent/` 子工程：Linux/Fedora 实时遥测、电源/音量/剪贴板远程控制、WOL 局域网唤醒；基于 `guacd:1.6.0`（EGFX）与服务端 WebP 动态降采样 RDP 桥接（`high` / `smooth` / `lite` 三档画质），深度适配移动端固定触控板、快捷组合键条与中文 IME |
 | **内置代理中心与全屋去广告** | Mihomo 代理内核生命周期管理、模式切换、节点分组并发测速与订阅更新；AdGuard Home 去广告联动；一键系统与网络健康自检弹窗（`/api/diagnostics/health`） |
+| **复古游戏厅** | 手机浏览器运行模拟器，NAS 提供游戏、核心和云存档。点「续玩」恢复最新进度，点「⋯」选择槽位、调整核心或从头开始。 |
+| **电子书与摄像头** | 电子书书架、PDF 阅读与朗读；支持在兼容安卓设备上使用摄像头、音频与事件记录。 |
 | **影音娱乐与生活工具** | 私人音乐站（网易云扫码/歌单 + 本地曲库）、IPTV 直播 / 影视 / DLNA 投屏、本地 CBZ 与在线漫站阅读器、图片工坊、健身记录、账单统计、PBKDF2 + AES-256-GCM 密码库 & 2FA（TOTP）、内置多模型 AI 助手与定时自动化任务 |
 
 ---
 
-### 3. 运维与可靠性保障
+### 3. 游戏厅使用说明
+
+将自己的游戏放在 `<NAS_ROOT>/Games/` 下，或在游戏厅上传。ZIP 等多平台格式请按平台放入 `GBA/`、`NDS/` 等目录。默认从 NAS 加载，首次使用缺失的核心需要联网下载。`backend/game_assets.json` 记录常用资源的 SHA-256，实际资源缓存在 `Games/.ejs_cache/`，不随仓库分发。
+
+切换核心时请留意存档是否兼容。自动存档先尝试写入浏览器，再同步到 NAS；若同步失败，请在原浏览器的游戏菜单中重试或导出。日常备份不包含 ROM，请单独备份游戏文件。
+
+### 4. 运维与可靠性保障
 
 - **每日自动数据备份**：内置后台定时任务与 `/api/ops/backups/run` 接口，将业务 JSON 数据与 `sqlite3.Connection.backup()` 在线一致性快照原子打包为 `novanas-backup-*.tar.gz` 存入 `<NAS_ROOT>/Backups/`，自动保留最近 **14 份** 并严格剔除敏感密钥与凭据文件。
 - **一键自愈与自检（`/api/ops/self-heal`）**：自动执行 SQLite WAL Checkpoint 与完整性校验、清理超过 6 小时的残余分片上传临时目录、探测本地 DNS 连通性并校验备份新鲜度；同时提供动态生成的接口目录 `/api/docs?format=html`。
@@ -66,7 +74,7 @@ flowchart TD
     subgraph NAS["Phone NAS / Linux Host (Python Stdlib :8888)"]
         HTTP["HTTP & 传输加速层 (Pre-Gzip / ETag 304 / Immutable / Range 206)"]
         AUTH["认证与安全守卫 (HMAC Session / WAN Guard / Share Token)"]
-        ROUTER["声明式路由中心 (18 域模块 / 297 条路由)"]
+        ROUTER["声明式路由中心 (20 个域模块)"]
         BUS["统一 EventBus SSE (/api/system/stream / /api/memos/stream)"]
         DB["SQLite WAL + FTS5 (全文检索 & 备忘录版本历史)"]
         OPS["运维服务层 (每日自动备份 / 自愈巡检 / EXIF 缩略图预热)"]
@@ -108,7 +116,7 @@ novanas/
 ├── backend/                   # 纯 Python 标准库模块化后端（零第三方 pip 依赖）
 │   ├── app.py                 # 路由装配、静态资源托管、中间件与每日备份调度启动
 │   ├── core/                  # config / auth / router / http / event_bus / db / telemetry / storage
-│   ├── routers/               # 18 个域路由模块（auth, system, ops, search, files, media, memos_life, pc_proxy 等）
+│   ├── routers/               # 20 个域路由模块（auth, system, ops, search, files, media, memos_life, pc_proxy 等）
 │   └── services/              # 领域服务层（backup_service, media_service 等）
 ├── frontend/                  # PC 侧零依赖模块化前端源码与构建器
 │   ├── build.mjs              # 语法校验、HTML/CSS/JS 组装、懒加载分包、PWA、Share 模板与 Level-9 .gz
@@ -117,7 +125,7 @@ novanas/
 │   ├── index.html (.gz)       # SPA 入口壳
 │   ├── style.css (.gz)        # Obsidian Smoked Glass 主题样式
 │   ├── app.js (.gz)           # 精简核心运行时
-│   ├── chunks/*.js (.gz)      # 9 个按需懒加载页面 Chunk
+│   ├── chunks/*.js (.gz)      # 11 个按需懒加载页面 Chunk
 │   ├── share/memo-share.html  # 编译后的公开备忘录分享模板（/m/<token>）
 │   ├── manifest.webmanifest   # PWA 清单与 sw.js
 │   └── pc-desktop.html (.gz)  # 自托管 HTML5 远程桌面客户端
@@ -138,7 +146,7 @@ novanas/
 修改 `frontend/src/` 下任意 HTML / CSS / JS 后，无需 `npm install`，直接使用 Node.js（推荐 v20+）构建并校验：
 
 ```bash
-# 构建 static/ 核心产物、9 个懒加载 Chunk、PWA 文件、分享模板与 Level-9 .gz
+# 构建 static/ 核心产物、11 个懒加载 Chunk、PWA 文件、分享模板与 Level-9 .gz
 node frontend/build.mjs
 
 # 仅校验模块语法、manifest 一致性与 static/ 产物零漂移
@@ -175,11 +183,14 @@ chmod +x install.sh nas.sh
 
 ### 3. 运行自动化测试
 
-零第三方测试框架依赖，使用临时沙箱端口与隔离目录完整覆盖后端 297 条路由、Gzip/ETag/304、认证与 WAN 守卫、SSE、分片上传、FTS5 检索、备忘录历史、自动备份、自愈巡检与 EXIF 时间线：
+零第三方测试框架依赖，使用临时沙箱端口与隔离目录检查后端关键路由、Gzip/ETag/304、认证与 WAN 守卫、SSE、分片上传、FTS5 检索、备忘录历史、自动备份、自愈巡检与 EXIF 时间线：
 
 ```bash
 # 运行完整端到端测试套件
 python3 tests/test_refactor_suite.py
+
+# 可选：安装 Playwright 与 Chrome 或 Chromium 后，验证游戏管理弹窗和分页
+python3 tests/games_dialog_browser.py
 
 # 运行部署前静态语法、导入与构建完整性检查
 bash safe_deploy.sh --check-only

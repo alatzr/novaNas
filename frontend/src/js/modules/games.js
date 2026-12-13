@@ -16,8 +16,19 @@
   };
 
   async function purgeBrowserRomCache(paths) {
+    try {
+      const last = JSON.parse(localStorage.getItem('nova-resume-game'));
+      if (last && paths.includes(last.path)) {
+        localStorage.removeItem('nova-resume-game');
+        $('#home-resume-game')?.classList.add('hidden');
+      }
+    } catch {}
     if (!window.indexedDB || !paths?.length) return;
-    const keys = paths.map((p) => `raw?path=${encodeURIComponent(p)}`);
+    const keys = paths.flatMap(path=>{
+      const game=gamesState.all.find(g=>g.path===path);
+      const base = [`raw?path=${encodeURIComponent(path)}`, `${encodeURIComponent(path.split('/').pop())}?id=${game?.id}`];
+      return game?.rom_rev ? base.concat(base.map(k=>`${k}&rev=${game.rom_rev}`)) : base;
+    });
     try {
       const req = indexedDB.open("EmulatorJS-rom");
       req.onsuccess = () => {
@@ -41,6 +52,7 @@
     const toggleBtn = $("#btn-games-batch");
     if (bar) bar.classList.toggle("hidden", !gamesState.batchMode);
     if (toggleBtn) toggleBtn.classList.toggle("btn-primary", gamesState.batchMode);
+    $('#btn-games-sel-all').disabled = !gamesState.filteredList.length;
     const n = gamesState.selectedIds.size;
     if (cntEl) cntEl.textContent = `已选 ${n} 款`;
     if (delBtn) {
@@ -72,7 +84,7 @@
   function buildPlayUrl(g) {
     const cdn = gamesState.settings?.cdn_source || "local";
     const autoSave = gamesState.settings?.auto_save_interval ?? 120;
-    return `/play?id=${encodeURIComponent(g.id)}&path=${encodeURIComponent(g.path)}&core=${encodeURIComponent(g.core)}&name=${encodeURIComponent(g.name)}&cdn=${encodeURIComponent(cdn)}&autosave=${encodeURIComponent(autoSave)}`;
+    return `/play?id=${encodeURIComponent(g.id)}&path=${encodeURIComponent(g.path)}&core=${encodeURIComponent(g.core)}&name=${encodeURIComponent(g.name)}&cdn=${encodeURIComponent(cdn)}&autosave=${encodeURIComponent(autoSave)}&variant=${encodeURIComponent(g.engine||'')}&bios=${encodeURIComponent(g.bios||'')}&rev=${encodeURIComponent(g.rom_rev||'')}${g.core==='nds' && !g.has_save && !g.play_count ? '&fresh=1' : ''}`;
   }
 
   function renderGamesStatsAndSettings() {
@@ -81,6 +93,10 @@
     if (badge) {
       badge.textContent = `${gamesState.all.length} 款 ROM · ${totalSaves} 个云存档`;
     }
+    const ranked = gamesState.all.filter(g=>g.play_count || g.play_seconds).sort((a,b)=>b.play_seconds-a.play_seconds);
+    const total = ranked.reduce((n,g)=>n+(g.play_seconds||0),0);
+    $('#game-ranking').textContent = `总时长 ${fmtPlayTime(total)||'0 分钟'} · 启动 ${ranked.reduce((n,g)=>n+(g.play_count||0),0)} 次\n` +
+      ranked.slice(0,5).map((g,i)=>`${i+1}. ${g.name} · ${fmtPlayTime(g.play_seconds)||'不足一分钟'} · ${fmtRelativeTime(g.last_played)}`).join('\n');
     const cdnSel = $("#games-cdn-select");
     if (cdnSel && gamesState.settings?.cdn_source) cdnSel.value = gamesState.settings.cdn_source;
     const autoSel = $("#games-autosave-select");
@@ -90,7 +106,7 @@
     const cacheInfo = $("#games-cache-info");
     if (cacheInfo) {
       const c = gamesState.ejsCache || { files: 0, size: 0 };
-      cacheInfo.textContent = `${c.files || 0} 个文件 · ${fmtBytes(c.size || 0)}`;
+      cacheInfo.textContent = `内置 ${c.builtin || 0} 项 · 临时 ${Math.max(0,c.files-(c.builtin||0))} 项`;
     }
   }
 
@@ -116,6 +132,8 @@
       ...(favCnt ? [{ id: "fav", label: `★ 收藏 (${favCnt})` }] : []),
       ...(recentCnt ? [{ id: "recent", label: `🕒 最近 (${recentCnt})` }] : []),
       ...(saveCnt ? [{ id: "saved", label: `☁ 有存档 (${saveCnt})` }] : []),
+      ...Array.from(new Set(all.map(g=>g.collection).filter(Boolean)), v=>({id:'folder:'+v,label:'☆ '+v})),
+      ...Array.from(new Set(all.flatMap(g=>(g.tags||'').split(/[，,\s]+/)).filter(Boolean)), v=>({id:'tag:'+v,label:'#'+v})),
       ...Array.from(platformMap.entries())
         .sort((a, b) => b[1] - a[1])
         .map(([plat, cnt]) => ({ id: `plat:${plat}`, label: `${plat} (${cnt})` })),
@@ -144,7 +162,7 @@
   function renderGamesRecentStrip() {
     const strip = $("#games-recent-strip");
     if (!strip) return;
-    const showRecent = gamesState.filter === "all" && !gamesState.search.trim();
+    const showRecent = !gamesState.batchMode && gamesState.filter === "all" && !gamesState.search.trim();
     const recents = gamesState.all
       .filter((g) => g.last_played > 0)
       .sort((a, b) => b.last_played - a.last_played)
@@ -163,7 +181,7 @@
             const pt = fmtPlayTime(g.play_seconds);
             const meta = [g.platform, fmtRelativeTime(g.last_played), pt ? `已玩 ${pt}` : ""].filter(Boolean).join(" · ");
             return `
-              <a class="game-recent-item" href="${buildPlayUrl(g)}">
+              <a class="game-recent-item" href="${buildPlayUrl(g)}${g.has_save ? "&autoload=latest" : ""}">
                 <div class="game-recent-info">
                   <div class="game-recent-name">${escapeHtml(g.name)}</div>
                   <div class="game-recent-meta">${escapeHtml(meta)}</div>
@@ -203,8 +221,8 @@
           <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%;">${escapeHtml(rightMeta)}</span>
         </div>
         <div class="game-card-actions">
-          <a class="btn btn-xs game-play-btn" href="${playUrl}">▶ 游玩</a>
-          <button type="button" class="btn btn-xs btn-soft game-more-btn" title="管理游戏 / 封面 / 存档">⋯</button>
+          <a class="btn btn-xs game-play-btn" href="${playUrl}${g.has_save ? "&autoload=latest" : ""}">▶ ${g.has_save ? "续玩" : "游玩"}</a>
+          <button type="button" class="btn btn-xs btn-soft game-more-btn" aria-label="管理游戏" aria-haspopup="dialog" title="管理游戏 / 封面 / 存档">⋯</button>
           <button type="button" class="btn btn-xs btn-soft game-del-btn" title="删除此 ROM">🗑</button>
         </div>
       </div>
@@ -247,15 +265,16 @@
       card.querySelector(".game-more-btn")?.addEventListener("click", () => openGameManageModal(g));
       card.querySelector(".game-del-btn")?.addEventListener("click", async (ev) => {
         ev.stopPropagation();
-        if (!confirm(`确定彻底删除「${g.name}」（包括 ROM、封面、云存档与本地缓存）吗？此操作不可撤销。`)) return;
+        if (!confirm(`删除「${g.name}」的 ROM？存档和封面将保留。此操作不可撤销。`)) return;
         try {
-          await api("/api/games/delete", {
+          const result = await api("/api/games/delete", {
             method: "POST",
-            body: JSON.stringify({ id: g.id, delete_saves: true }),
+            body: JSON.stringify({ id: g.id, delete_saves: false }),
           });
+          if (!result.count) { await loadGames(true); return; }
           purgeBrowserRomCache([g.path]);
           gamesState.all = gamesState.all.filter((x) => x.id !== g.id);
-          toast(`已彻底删除 ${g.name}`);
+          toast(`已删除 ROM · ${g.name}`);
           renderGamesStatsAndSettings();
           renderGamesFilters();
           renderGamesView();
@@ -286,7 +305,7 @@
     grid.appendChild(frag);
 
     if (pager) {
-      if (totalPages <= 1) {
+      if (list.length <= 24) {
         pager.classList.add("hidden");
         pager.innerHTML = "";
       } else {
@@ -314,7 +333,7 @@
       }
     }
     if (scrollTop) {
-      $("#page-games")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      grid.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }
 
@@ -337,8 +356,10 @@
         const cat = gamesState.filter.slice(4);
         if (g.category !== cat) return false;
       }
+      if (gamesState.filter.startsWith('folder:') && g.collection !== gamesState.filter.slice(7)) return false;
+      if (gamesState.filter.startsWith('tag:') && !(g.tags||'').split(/[，,\s]+/).includes(gamesState.filter.slice(4))) return false;
       if (kw) {
-        const hay = `${g.name} ${g.raw_name || ""} ${g.filename} ${g.platform} ${g.core} ${g.category || ""}`.toLowerCase();
+        const hay = `${g.name} ${g.raw_name || ""} ${g.filename} ${g.platform} ${g.core} ${g.category || ""} ${g.tags||""} ${g.collection||""}`.toLowerCase();
         if (!hay.includes(kw)) return false;
       }
       return true;
@@ -364,6 +385,10 @@
       return a.name.localeCompare(b.name, "zh-CN");
     });
 
+    gamesState.filteredList = list;
+    const visible = new Set(list.map(g=>g.id));
+    for (const id of gamesState.selectedIds) if (!visible.has(id)) gamesState.selectedIds.delete(id);
+    updateGamesBatchUI();
     if (!gamesState.all.length) {
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">/Games 目录为空。点击上方「＋ 上传 ROM」或直接拖入 .gba / .nds / .nes / .sfc / 街机 .zip 即可网页游玩与云存档</div>`;
       pager?.classList.add("hidden");
@@ -375,23 +400,44 @@
       return;
     }
 
-    gamesState.filteredList = list;
     renderGamesPage(false);
   }
 
+  let libraryRequest=0, detailRequest=0;
+  function setListMode(enabled) {
+    $('#games-grid').classList.toggle('is-list',enabled);
+    $('#games-view-toggle').textContent=enabled ? '网格' : '列表';
+    try { localStorage.setItem('games-list-mode',String(enabled)); } catch {}
+  }
+  try { setListMode(localStorage.getItem('games-list-mode')==='true'); } catch {}
+  $('#games-view-toggle').onclick=()=>setListMode(!$('#games-grid').classList.contains('is-list'));
+  window.addEventListener('pageshow',e=>{ if(e.persisted && $('#page-games')?.classList.contains('active')) loadGames(); });
   async function loadGames(forceRefresh = false) {
+    const request=++libraryRequest;
     const grid = $("#games-grid");
     if (!grid) return;
     try {
       const data = await api(forceRefresh ? "/api/games/list?refresh=1" : "/api/games/list");
+      if (request!==libraryRequest) return;
       gamesState.all = data.games || [];
       if (data.settings) gamesState.settings = data.settings;
       if (data.cores) gamesState.cores = data.cores;
+      gamesState.engines = data.engines || {};
+      gamesState.bios = data.bios || {};
+      gamesState.biosNames = data.bios_names || {};
+      const folders = $('#games-upload-folder');
+      for (const [dir,label] of Object.entries(data.folders || {})) {
+        if (!Array.from(folders.options).some(o => o.value === dir)) folders.add(new Option(`${label} (/${dir})`,dir));
+      }
       if (data.ejs_cache) gamesState.ejsCache = data.ejs_cache;
       renderGamesStatsAndSettings();
       renderGamesFilters();
       renderGamesView();
     } catch (e) {
+      if (request!==libraryRequest) return;
+      gamesState.all = [];
+      renderGamesFilters();
+      renderGamesView();
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">加载失败：${escapeHtml(e.message)}</div>`;
     }
   }
@@ -403,7 +449,10 @@
     $("#gm-modal-title").textContent = `管理 · ${g.name}`;
     $("#gm-file-info").textContent = `路径：${g.path} · 大小：${fmtBytes(g.size)}${g.play_count ? ` · 启动 ${g.play_count} 次` : ""}`;
     $("#gm-name-input").value = g.name === g.raw_name ? "" : g.name;
-    $("#gm-del-saves").checked = true;
+    $("#gm-del-saves").checked = false;
+    $("#gm-fresh").href = buildPlayUrl(g);
+    for(const key of ['tags','collection','category']) $('#gm-'+key).value=g[key]||'';
+    $('#gm-file-info').textContent += ` · ${fmtPlayTime(g.play_seconds)||'暂无时长'} · ${fmtRelativeTime(g.last_played)||'尚未游玩'}`;
 
     const coreSel = $("#gm-core-select");
     coreSel.innerHTML = `<option value="">自动识别 (${escapeHtml(gamesState.cores[g.detected_core] || g.detected_core)})</option>`;
@@ -415,17 +464,45 @@
     }
     coreSel.value = g.core !== g.detected_core ? g.core : "";
 
-    modal.classList.remove("hidden");
+    function refreshChoices() {
+      const system = coreSel.value || g.detected_core;
+      const names = {nova_mgba:'Nostalgist · mGBA（实验版，限 .gba）',mgba:'EmulatorJS · mGBA',
+        melonds:'melonDS',desmume:'DeSmuME',desmume2015:'DeSmuME 2015',
+        fbalpha2012_cps1:'FB Alpha · CPS1',fbalpha2012_cps2:'FB Alpha · CPS2',fbneo:'FinalBurn Neo',
+        mupen64plus_next:'Mupen64Plus Next', parallel_n64:'ParaLLEl N64',pcsx_rearmed:'PCSX ReARMed'};
+      const engines = (gamesState.engines[system] || []).filter(id=>id!=='nova_mgba'||/\.gba$/i.test(g.filename));
+      const engine = $('#gm-engine');
+      engine.replaceChildren(new Option('原版 · 自动选择',''),...engines.map(id=>new Option(names[id]||id,id)));
+      if (system===g.core && engines.includes(g.engine)) engine.value=g.engine;
+      $('#gm-engine-row').classList.toggle('hidden',!engines.length);
+      const bios = $('#gm-bios');
+      const known = gamesState.biosNames[system] || [];
+      const found = gamesState.bios[system] || [];
+      bios.replaceChildren(new Option('使用模拟器默认设置',''),...found.map(name=>new Option(name,name)));
+      if (system===g.core && found.includes(g.bios)) bios.value=g.bios;
+      $('#gm-bios-note').textContent = `如需系统文件，请在上传时选择 BIOS，支持：${known.join('、')}`;
+      $('#gm-bios-row').classList.toggle('hidden', !known.length);
+    }
+    coreSel.onchange=refreshChoices;
+    refreshChoices();
+    $("#gm-status").textContent = "";
+    modal.showModal();
+    modal.querySelector(".gm-body").scrollTop = 0;
     await refreshManageSavesList(g.id);
   }
 
   async function refreshManageSavesList(gid) {
+    if(gid!==gamesState.managingId) return;
+    const request=++detailRequest;
     const box = $("#gm-saves-list");
     if (!box) return;
     box.innerHTML = `<div class="muted-text" style="font-size:12px;">正在读取云存档槽位...</div>`;
     try {
-      const data = await api(`/api/games/saves?id=${encodeURIComponent(gid)}`);
+      const saveId = gamesState.all.find(g=>g.id===gid)?.save_id || gid;
+      const data = await api(`/api/games/saves?id=${encodeURIComponent(saveId)}`);
+      if(request!==detailRequest || gid!==gamesState.managingId) return;
       const saves = data.saves || [];
+      const game = gamesState.all.find(g=>g.id===gid);
       box.innerHTML = "";
       for (const s of saves) {
         const row = document.createElement("div");
@@ -434,7 +511,7 @@
           ? `<img class="gm-save-thumb" src="${s.thumb_url}" alt="" />`
           : `<div class="gm-save-thumb">${s.exists ? "💾" : "—"}</div>`;
         const metaText = s.exists
-          ? `${fmtBytes(s.size)} · ${fmtRelativeTime(s.mtime)}`
+          ? `${fmtBytes(s.size)} · ${fmtRelativeTime(s.mtime)} · ${s.history?.length||0} 个历史版本`
           : "空槽位";
         row.innerHTML = `
           ${thumbHtml}
@@ -442,34 +519,43 @@
             <div class="gm-save-name">${escapeHtml(s.label)}</div>
             <div class="gm-save-meta">${escapeHtml(metaText)}</div>
           </div>
+          ${s.exists && game ? `<a class="btn btn-xs btn-soft" href="${buildPlayUrl(game)}&autoload=${s.slot}">续玩</a>` : ""}
           ${s.exists ? `<button type="button" class="btn btn-xs btn-ghost gm-del-slot">删除</button>` : ""}
         `;
         row.querySelector(".gm-del-slot")?.addEventListener("click", async () => {
-          if (!confirm(`确定删除「${s.label}」吗？`)) return;
+          if (!confirm(`确定删除「${s.label}」及其历史版本吗？`)) return;
           try {
             await api("/api/games/save_delete", {
               method: "POST",
-              body: JSON.stringify({ id: gid, slot: s.slot }),
+              body: JSON.stringify({ id: saveId, slot: s.slot, version:s.version }),
             });
-            toast(`已删除 ${s.label}`);
-            await refreshManageSavesList(gid);
+            manageNotice(gid, `已删除 ${s.label}`);
+            if (gamesState.managingId === gid) await refreshManageSavesList(gid);
             loadGames();
           } catch (e) {
-            toast("删除存档失败：" + e.message);
+            manageNotice(gid, "删除存档失败：" + e.message);
           }
         });
         box.appendChild(row);
       }
     } catch (e) {
+      if(request!==detailRequest || gid!==gamesState.managingId) return;
       box.innerHTML = `<div class="muted-text" style="font-size:12px;">读取失败：${escapeHtml(e.message)}</div>`;
     }
   }
 
   function closeGameManageModal() {
-    $("#game-manage-modal")?.classList.add("hidden");
+    $("#game-manage-modal").close();
+    detailRequest++;
     gamesState.managingId = "";
   }
 
+  function manageNotice(gid, message) {
+    if (gamesState.managingId === gid) $("#gm-status").textContent = message;
+    else toast(message);
+  }
+
+  $("#game-manage-modal").addEventListener("cancel", closeGameManageModal);
   $("#btn-gm-close")?.addEventListener("click", closeGameManageModal);
   $("#game-manage-modal")?.addEventListener("click", (e) => {
     if (e.target === e.currentTarget) closeGameManageModal();
@@ -483,15 +569,17 @@
         method: "POST",
         body: JSON.stringify({
           id: gid,
+          tags: $('#gm-tags').value, collection: $('#gm-collection').value, category: $('#gm-category').value,
           display_name: ($("#gm-name-input")?.value || "").trim(),
+          engine: $('#gm-engine').value, bios: $('#gm-bios').value,
           core_override: $("#gm-core-select")?.value || "",
         }),
       });
       toast("游戏信息已保存");
-      closeGameManageModal();
+      if (gamesState.managingId===gid) closeGameManageModal();
       loadGames();
     } catch (e) {
-      toast("保存失败：" + e.message);
+      manageNotice(gid, "保存失败：" + e.message);
     }
   });
 
@@ -502,7 +590,7 @@
     e.target.value = "";
     if (!file || !gid) return;
     try {
-      toast("正在上传游戏封面...");
+      manageNotice(gid, "正在上传游戏封面...");
       const res = await fetch(`/api/games/cover?id=${encodeURIComponent(gid)}`, {
         method: "POST",
         headers: { "Content-Type": file.type || "image/jpeg" },
@@ -510,10 +598,10 @@
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "上传失败");
-      toast("封面已更新");
+      manageNotice(gid, "封面已更新");
       loadGames();
     } catch (err) {
-      toast("封面上传失败：" + err.message);
+      manageNotice(gid, "封面上传失败：" + err.message);
     }
   });
 
@@ -522,18 +610,18 @@
     if (!gid) return;
     const g = gamesState.all.find((x) => x.id === gid);
     const delSaves = !!$("#gm-del-saves")?.checked;
-    if (!confirm(`确定永久删除 ROM「${g?.name || gid}」${delSaves ? "及其所有云存档" : ""}吗？`)) return;
+    if (!confirm(`确定永久删除 ROM「${g?.name || gid}」${delSaves ? "及其云存档、历史和同名独立存档" : ""}吗？`)) return;
     try {
       await api("/api/games/delete", {
         method: "POST",
         body: JSON.stringify({ id: gid, delete_saves: delSaves }),
       });
       if (g?.path) purgeBrowserRomCache([g.path]);
-      toast("已彻底删除游戏");
-      closeGameManageModal();
+      toast(delSaves ? "已删除游戏与存档" : "已删除 ROM，存档已保留");
+      if (gamesState.managingId===gid) closeGameManageModal();
       loadGames();
     } catch (e) {
-      toast("删除失败：" + e.message);
+      manageNotice(gid, "删除失败：" + e.message);
     }
   });
 
@@ -556,7 +644,9 @@
       pctEl.textContent = "0%";
       fillEl.style.width = "0%";
       try {
-        await new Promise((resolve, reject) => {
+        if (f.size >= 16*1024*1024) {
+          await window.__novanasBridge.helpers.uploadFileChunked(f,'/Games',pctEl,fillEl,null,null,folder);
+        } else await new Promise((resolve, reject) => {
           const xhr = new XMLHttpRequest();
           xhr.open("POST", `/api/games/upload?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(f.name)}`);
           xhr.upload.onprogress = (ev) => {
@@ -582,18 +672,19 @@
         });
         okCount++;
       } catch (err) {
-        toast(`上传 ${f.name} 失败：${err.message}`);
+        toast(`上传 ${f.name} 失败：${err.message}${f.size>=16*1024*1024 ? "，中断后可重选原文件续传" : ""}`);
       }
     }
     prog?.classList.add("hidden");
     if (okCount > 0) {
-      toast(`成功上传 ${okCount} 个 ROM`);
+      toast(`成功上传 ${okCount} 个${folder===".bios" ? "系统文件" : " ROM"}`);
       loadGames();
     }
   }
 
   $("#btn-games-refresh")?.addEventListener("click", () => loadGames(true));
   $("#btn-games-batch")?.addEventListener("click", () => {
+    $('#games-batch-del-saves').checked=false;
     gamesState.batchMode = !gamesState.batchMode;
     if (!gamesState.batchMode) gamesState.selectedIds.clear();
     updateGamesBatchUI();
@@ -619,7 +710,7 @@
     const ids = Array.from(gamesState.selectedIds);
     if (!ids.length) return;
     const delSaves = !!$("#games-batch-del-saves")?.checked;
-    if (!confirm(`确定永久删除已选中的 ${ids.length} 款 ROM${delSaves ? "及其所有云存档" : ""}吗？此操作不可撤销。`)) return;
+    if (!confirm(`确定永久删除已选中的 ${ids.length} 款 ROM${delSaves ? "及其云存档、历史和同名独立存档" : ""}吗？此操作不可撤销。`)) return;
     try {
       const delSet = new Set(ids);
       const delPaths = gamesState.all.filter((g) => delSet.has(g.id)).map((g) => g.path);
@@ -628,14 +719,13 @@
         body: JSON.stringify({ ids, delete_saves: delSaves }),
       });
       purgeBrowserRomCache(delPaths);
-      gamesState.all = gamesState.all.filter((g) => !delSet.has(g.id));
+      $("#games-batch-del-saves").checked=false;
       gamesState.selectedIds.clear();
-      toast(`已彻底删除 ${res.count || ids.length} 款游戏`);
+      toast(`已删除 ${res.count} / ${ids.length} 款游戏`);
       updateGamesBatchUI();
-      renderGamesStatsAndSettings();
-      renderGamesFilters();
-      renderGamesView();
+      await loadGames(true);
     } catch (err) {
+      loadGames(true);
       toast("批量删除失败：" + err.message);
     }
   });
@@ -677,18 +767,19 @@
       renderGamesView();
       toast("云游戏厅设置已保存");
     } catch (e) {
+      renderGamesStatsAndSettings();
       toast("保存设置失败：" + e.message);
     }
   }
   $("#games-cdn-select")?.addEventListener("change", saveGamesGlobalSettings);
   $("#games-autosave-select")?.addEventListener("change", saveGamesGlobalSettings);
   $("#btn-games-clear-cache")?.addEventListener("click", async () => {
-    if (!confirm("确定清空手机 NAS 上的 EmulatorJS 本地核心缓存吗？（下次游玩时会自动重新缓存）")) return;
+    if (!confirm("清理临时模拟器缓存？内置核心、游戏和存档都会保留。")) return;
     try {
       const res = await api("/api/games/ejs/clear", { method: "POST", body: "{}" });
       if (res.ejs_cache) gamesState.ejsCache = res.ejs_cache;
       renderGamesStatsAndSettings();
-      toast("本地核心缓存已清空");
+      toast("临时缓存已清理");
     } catch (e) {
       toast("清空缓存失败：" + e.message);
     }

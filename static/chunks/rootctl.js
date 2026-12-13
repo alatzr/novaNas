@@ -294,18 +294,6 @@
     $("#hwctrl-modal")?.classList.add("hidden");
   }
 
-  window.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
-    if ($("#hwctrl-modal") && !$("#hwctrl-modal").classList.contains("hidden")) {
-      closeHwctrlModal();
-    } else if ($("#storage-modal") && !$("#storage-modal").classList.contains("hidden")) {
-      closeStorageModal();
-    }
-  });
-
-  $("#card-home-cpu")?.addEventListener("click", () => openHwctrlModal("cpu"));
-  $("#card-home-battery")?.addEventListener("click", () => openHwctrlModal("battery"));
-  $("#card-home-net")?.addEventListener("click", () => openHwctrlModal("net"));
   $("#btn-hwctrl-close")?.addEventListener("click", closeHwctrlModal);
   $("#hwctrl-modal")?.addEventListener("click", (e) => {
     if (e.target === $("#hwctrl-modal")) closeHwctrlModal();
@@ -552,5 +540,6 @@
 
   __b.registerChunk("rootctl", {
     loadRootctlStatus: typeof loadRootctlStatus !== "undefined" ? loadRootctlStatus : undefined,
+    openHwctrlModal: typeof openHwctrlModal !== "undefined" ? openHwctrlModal : undefined,
   });
 })();

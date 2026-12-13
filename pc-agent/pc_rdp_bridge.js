@@ -288,18 +288,20 @@ function attachScalerToConnection(conn) {
       } catch {}
     });
 
-    function scheduleFinalFlush() {
+    // A burst's last frame only needs to wait one scaler interval.
+    const flushDelay = Math.ceil(profile.minInterval * 1000);
+    function scheduleFinalFlush(delay = flushDelay) {
       if (flushTimer) clearTimeout(flushTimer);
       flushTimer = setTimeout(() => {
         flushTimer = null;
         if (!alive || !proc.stdin.writable || conn.state === conn.STATE_CLOSED) return;
         const buffered = (conn.webSocket && conn.webSocket.bufferedAmount) || 0;
         if (buffered > 65536) {
-          scheduleFinalFlush();
+          scheduleFinalFlush(90);
           return;
         }
         try { proc.stdin.write('{"cmd":"flush"}\n'); } catch {}
-      }, 90);
+      }, delay);
     }
 
     conn.send = (message) => {

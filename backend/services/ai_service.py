@@ -457,14 +457,14 @@ def run_ai_agent_chat(session_id: str, user_msg: str, model_override: str = "") 
         if enable_tools:
             payload["tools"] = AI_TOOLS_SPEC
             payload["tool_choice"] = "auto"
-        resp = _ai_http_request("POST", "/chat/completions", payload, cfg=cfg, timeout=90)
-        choices = resp.get("choices") or []
-        if not choices:
-            raise RuntimeError("模型未返回有效回复")
-        msg = choices[0].get("message") or {}
-        tcalls = msg.get("tool_calls") or []
+        resp = get_nano_agent()._call_responses(payload, cfg=cfg, timeout=90)
+        tcalls = resp.get("tool_calls") or []
         if tcalls and enable_tools:
-            api_msgs.append(msg)
+            api_msgs.append({
+                "role": "assistant",
+                "content": resp.get("content") or None,
+                "tool_calls": tcalls,
+            })
             for tc in tcalls:
                 fn = tc.get("function") or {}
                 fname = fn.get("name") or ""
@@ -482,7 +482,7 @@ def run_ai_agent_chat(session_id: str, user_msg: str, model_override: str = "") 
                     "content": result_str,
                 })
             continue
-        final_reply = str(msg.get("content") or "").strip()
+        final_reply = str(resp.get("content") or resp.get("reasoning") or "").strip()
         break
 
     if not final_reply:

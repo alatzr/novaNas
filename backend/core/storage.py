@@ -8,6 +8,7 @@ import secrets
 import time
 from contextlib import contextmanager
 
+from ..atomic_io import save_json_file
 from .auth import make_media_token
 from .config import AUDIO_EXTS, IMAGE_EXTS, NAS_ROOT, TEXT_EXTS, VIDEO_EXTS
 
@@ -272,11 +273,3 @@ def load_json_file(path: str, default):
             return json.load(f)
     except Exception:
         return default
-
-
-def save_json_file(path: str, data):
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)

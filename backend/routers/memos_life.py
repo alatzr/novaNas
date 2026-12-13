@@ -586,9 +586,10 @@ def ytdlp_download(ctx: RequestContext):
 def hot_trends(ctx: RequestContext):
     life_tools = domain.life_tools()
     src = ctx.q("source", "bilibili")
+    reg = ctx.q("region", "zh")
     force = ctx.q("force", "0") in ("1", "true", "yes")
     try:
-        ctx.send_json(life_tools.get_hot_trends(src, force=force))
+        ctx.send_json(life_tools.get_hot_trends(src, force=force, region=reg))
     except Exception as e:
         ctx.send_json({"error": str(e)}, 502)
 

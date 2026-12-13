@@ -2,12 +2,12 @@
   "generator": "novanas/frontend/build.mjs",
   "assets": {
     "style.css": {
-      "version": "c49b3a7256",
-      "url": "/style.css?v=c49b3a7256",
-      "bytes": 365112,
-      "gzipBytes": 59973,
-      "lines": 14754,
-      "moduleCount": 33,
+      "version": "5be10794ff",
+      "url": "/style.css?v=5be10794ff",
+      "bytes": 473168,
+      "gzipBytes": 77507,
+      "lines": 19432,
+      "moduleCount": 35,
       "modules": [
         "00-tokens.css",
         "01-base-components.css",
@@ -41,15 +41,17 @@
         "35-memos.css",
         "36-hw-float-modal.css",
         "37-memos-pro-canvas.css",
-        "38-upgrades.css"
+        "38-upgrades.css",
+        "39-books.css",
+        "40-camera.css"
       ]
     },
     "app.js": {
-      "version": "757dfdd9ec",
-      "url": "/app.js?v=757dfdd9ec",
-      "bytes": 486719,
-      "gzipBytes": 118176,
-      "lines": 11639,
+      "version": "ca02c5b363",
+      "url": "/app.js?v=ca02c5b363",
+      "bytes": 538355,
+      "gzipBytes": 130651,
+      "lines": 12725,
       "moduleCount": 19,
       "modules": [
         "core/dom.js",
@@ -74,17 +76,18 @@
       ]
     },
     "index.html": {
-      "version": "e4f643e9c1",
-      "bytes": 340465,
-      "gzipBytes": 65261,
-      "lines": 5276,
-      "partialCount": 34,
+      "version": "1d20eea0f6",
+      "bytes": 420441,
+      "gzipBytes": 80939,
+      "lines": 6417,
+      "partialCount": 37,
       "partials": [
         "partials/login.html",
         "partials/mini-player.html",
         "partials/mobile-tabbar.html",
         "partials/modals/ai-artifact.html",
         "partials/modals/ai.html",
+        "partials/modals/books.html",
         "partials/modals/comics.html",
         "partials/modals/command-palette.html",
         "partials/modals/files.html",
@@ -96,6 +99,8 @@
         "partials/pages/ai.html",
         "partials/pages/anime.html",
         "partials/pages/bills.html",
+        "partials/pages/books.html",
+        "partials/pages/camera.html",
         "partials/pages/comics.html",
         "partials/pages/connect.html",
         "partials/pages/files.html",
@@ -140,10 +145,10 @@
       "gzipBytes": 262
     },
     "sw.js": {
-      "version": "f4195a4d65",
+      "version": "7f56ebdc77",
       "url": "/static/sw.js",
-      "bytes": 1939,
-      "gzipBytes": 837
+      "bytes": 1947,
+      "gzipBytes": 848
     }
   },
   "chunks": {
@@ -204,12 +209,38 @@
         "modules/comics.js"
       ]
     },
+    "books": {
+      "version": "d8f9de28cc",
+      "url": "/static/chunks/books.js?v=d8f9de28cc",
+      "file": "chunks/books.js",
+      "bytes": 139934,
+      "gzipBytes": 35419,
+      "pages": [
+        "books"
+      ],
+      "modules": [
+        "modules/books.js"
+      ]
+    },
+    "camera": {
+      "version": "321cae7cc4",
+      "url": "/static/chunks/camera.js?v=321cae7cc4",
+      "file": "chunks/camera.js",
+      "bytes": 64375,
+      "gzipBytes": 16096,
+      "pages": [
+        "camera"
+      ],
+      "modules": [
+        "modules/camera.js"
+      ]
+    },
     "games": {
-      "version": "ec1b95d44d",
-      "url": "/static/chunks/games.js?v=ec1b95d44d",
+      "version": "9b05d1e3b8",
+      "url": "/static/chunks/games.js?v=9b05d1e3b8",
       "file": "chunks/games.js",
-      "bytes": 29390,
-      "gzipBytes": 8011,
+      "bytes": 36103,
+      "gzipBytes": 10279,
       "pages": [
         "games"
       ],
@@ -231,11 +262,11 @@
       ]
     },
     "rootctl": {
-      "version": "d60960d5ef",
-      "url": "/static/chunks/rootctl.js?v=d60960d5ef",
+      "version": "a123ecfb7e",
+      "url": "/static/chunks/rootctl.js?v=a123ecfb7e",
       "file": "chunks/rootctl.js",
-      "bytes": 27520,
-      "gzipBytes": 5849,
+      "bytes": 27042,
+      "gzipBytes": 5747,
       "pages": [
         "settings"
       ],
@@ -257,11 +288,11 @@
       ]
     },
     "hot-privacy-wol": {
-      "version": "195d6a2001",
-      "url": "/static/chunks/hot-privacy-wol.js?v=195d6a2001",
+      "version": "7e8d500b97",
+      "url": "/static/chunks/hot-privacy-wol.js?v=7e8d500b97",
       "file": "chunks/hot-privacy-wol.js",
-      "bytes": 16978,
-      "gzipBytes": 5268,
+      "bytes": 17581,
+      "gzipBytes": 5413,
       "pages": [
         "hot",
         "privacy",

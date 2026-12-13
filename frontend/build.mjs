@@ -473,7 +473,7 @@ function assembleShareTemplate() {
 /**
  * Validate and prepare lightweight PWA assets from frontend/src/pwa/.
  */
-function assemblePwaAssets() {
+function assemblePwaAssets(buildHash = "v1") {
   const manifestPath = path.join(PWA_DIR, "manifest.webmanifest");
   const swPath = path.join(PWA_DIR, "sw.js");
 
@@ -491,7 +491,9 @@ function assemblePwaAssets() {
   }
 
   checkJsSyntaxFile(swPath, "pwa/sw.js");
-  const swText = readUtf8(swPath).replace(/\r\n/g, "\n");
+  const swText = readUtf8(swPath)
+    .replace(/\r\n/g, "\n")
+    .replace(/__BUILD_HASH__/g, String(buildHash || "v1"));
   if (!swText.includes("/api/") || !swText.includes("/m/") || !swText.includes("text/event-stream")) {
     throw new Error("pwa/sw.js must explicitly bypass /api/*, /m/*, and text/event-stream");
   }
@@ -513,6 +515,7 @@ function assemblePwaAssets() {
 const EXTRA_PASSTHROUGH_GZIP = [
   "tv.js",
   "pc-desktop.html",
+  "play.html",
 ];
 
 function gzipLevel9(buf) {
@@ -613,6 +616,7 @@ function writeDistMirror(emittedFiles, manifestJson, gzBuffers) {
     "hls.min.js",
     "guac.min.js",
     "pc-desktop.html",
+  "play.html",
     "play.html",
     "tv.html",
     "tv.css",
@@ -673,7 +677,7 @@ function main() {
   const jsBundle = assembleJsAndChunks();
   const htmlRes = assembleHtml(cssRes.hash, jsBundle.main.hash);
   const shareRes = assembleShareTemplate();
-  const pwaRes = assemblePwaAssets();
+  const pwaRes = assemblePwaAssets(sha256Short(`${cssRes.hash}:${jsBundle.main.hash}:${htmlRes.hash}`));
 
   const emittedFiles = {
     "style.css": cssRes.output,

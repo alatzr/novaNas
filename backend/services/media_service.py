@@ -14,6 +14,7 @@ import time
 from urllib.parse import quote
 
 from ..core.auth import make_media_token
+from ..core.db import file_generation
 from ..core.config import (
     COMICS_ROOT,
     HAS_PIL,
@@ -168,28 +169,27 @@ def _detect_subtitle_lang(stem: str, video_stem: str = ""):
     return "zh", "", 3
 
 
-def _dir_has_sub_for_video(video_fn: str, dir_files: list, dir_subdirs: list) -> bool:
-    vstem_l = os.path.splitext(video_fn)[0].lower()
-    sub_stems = []
-    vid_count = 0
+def _videos_with_subtitles(dir_files, dir_subdirs):
+    videos = {}
+    subtitles = []
     for f in dir_files:
         if f.startswith("."):
             continue
-        ext = os.path.splitext(f)[1].lower()
+        stem, ext = os.path.splitext(f)
+        ext = ext.lower()
         if ext in SUBTITLE_EXTS:
-            sub_stems.append(os.path.splitext(f)[0].lower())
+            subtitles.append(stem.lower())
         elif ext in VIDEO_EXTS:
-            vid_count += 1
-    if sub_stems:
-        if vid_count <= 1:
-            return True
-        for st in sub_stems:
-            if st == vstem_l or (st.startswith(vstem_l) and len(st) > len(vstem_l) and st[len(vstem_l)] in _SUB_SEP_CHARS):
-                return True
-    for d in dir_subdirs:
-        if d.lower() in SUBTITLE_DIR_NAMES:
-            return True
-    return False
+            videos[f] = stem.lower()
+    if (subtitles and len(videos) == 1) or any(d.lower() in SUBTITLE_DIR_NAMES for d in dir_subdirs):
+        return set(videos)
+    stems = set(videos.values())
+    matches = stems.intersection(subtitles)
+    for sub in subtitles:
+        for index, char in enumerate(sub):
+            if char in _SUB_SEP_CHARS and sub[:index] in stems:
+                matches.add(sub[:index])
+    return {name for name, stem in videos.items() if stem in matches}
 
 
 def find_video_subtitles(video_full_path: str) -> dict:
@@ -375,6 +375,12 @@ def subtitle_to_vtt(raw: bytes, ext: str, offset_sec: float = 0.0) -> str:
                 e_sec = _parse_ts_sec(right_tokens[0]) if right_tokens else None
                 settings = (" " + right_tokens[1]) if len(right_tokens) > 1 else ""
                 if s_sec is not None and e_sec is not None:
+                    if e_sec + offset_sec <= 0:
+                        if out and out[-1].strip() and not out[-1].startswith("WEBVTT"):
+                            out.pop()
+                        while i < len(lines) and lines[i].strip():
+                            i += 1
+                        continue
                     s_sec = max(0.0, s_sec + offset_sec)
                     e_sec = max(0.0, e_sec + offset_sec)
                     if e_sec <= s_sec:
@@ -468,6 +474,13 @@ def subtitle_to_vtt(raw: bytes, ext: str, offset_sec: float = 0.0) -> str:
     return "\n".join(out)
 
 
+def _media_path(full, root, prefix=""):
+    # os.walk does not follow directory symlinks. Only linked files need remapping.
+    if os.path.islink(full):
+        return to_rel_path(full)
+    return prefix.rstrip("/") + "/" + os.path.relpath(full, root).replace(os.sep, "/")
+
+
 def scan_media():
     videos = []
     photos = []
@@ -485,6 +498,7 @@ def scan_media():
             d for d in dirs
             if not d.startswith(".") and os.path.realpath(os.path.join(root, d)) != comics_root
         ]
+        with_subs = _videos_with_subtitles(files, dirs)
         for fn in files:
             if fn.startswith("."):
                 continue
@@ -496,7 +510,7 @@ def scan_media():
                 st = os.stat(full)
             except OSError:
                 continue
-            rel = to_rel_path(full)
+            rel = _media_path(full, NAS_ROOT)
             parts = rel.strip("/").split("/")
             folder = parts[0] if len(parts) > 1 else "根目录"
             videos.append({
@@ -506,8 +520,7 @@ def scan_media():
                 "size": st.st_size,
                 "mtime": int(st.st_mtime),
                 "ext": ext.lstrip("."),
-                "has_sub": _dir_has_sub_for_video(fn, files, dirs),
-                "token": make_media_token(rel, exp_ts),
+                "has_sub": fn in with_subs,
             })
 
     # 2. Scan photos ONLY inside /Photos and its subfolders
@@ -525,7 +538,7 @@ def scan_media():
                     st = os.stat(full)
                 except OSError:
                     continue
-                rel = to_rel_path(full)
+                rel = _media_path(full, photos_root, "/Photos")
                 sub_rel = os.path.relpath(root, photos_root)
                 folder = "Photos" if sub_rel == "." else sub_rel.replace(os.sep, "/")
                 photos.append({
@@ -535,7 +548,6 @@ def scan_media():
                     "size": st.st_size,
                     "mtime": int(st.st_mtime),
                     "ext": ext.lstrip("."),
-                    "token": make_media_token(rel, exp_ts),
                 })
 
     # 3. Also scan videos & photos on external SD card (excluding Comics/Games folders)
@@ -545,6 +557,7 @@ def scan_media():
         skip_sd_dirs = {"comics", "games", "android"}
         for root, dirs, files in os.walk(sd_root):
             dirs[:] = [d for d in dirs if not d.startswith(".") and d.lower() not in skip_sd_dirs]
+            with_subs = _videos_with_subtitles(files, dirs)
             sub_rel = os.path.relpath(root, sd_root)
             folder = "SDCard" if sub_rel == "." else "SDCard/" + sub_rel.replace(os.sep, "/")
             for fn in files:
@@ -558,7 +571,7 @@ def scan_media():
                     st = os.stat(full)
                 except OSError:
                     continue
-                rel = to_rel_path(full)
+                rel = _media_path(full, sd_root, "/SDCard")
                 entry_obj = {
                     "name": fn,
                     "path": rel,
@@ -566,17 +579,20 @@ def scan_media():
                     "size": st.st_size,
                     "mtime": int(st.st_mtime),
                     "ext": ext.lstrip("."),
-                    "token": make_media_token(rel, exp_ts),
                 }
                 if ext in VIDEO_EXTS:
-                    entry_obj["has_sub"] = _dir_has_sub_for_video(fn, files, dirs)
+                    entry_obj["has_sub"] = fn in with_subs
                     videos.append(entry_obj)
                 else:
                     photos.append(entry_obj)
 
     videos.sort(key=lambda x: x["mtime"], reverse=True)
     photos.sort(key=lambda x: x["mtime"], reverse=True)
-    return {"videos": videos[:300], "photos": photos[:300]}
+    result = {"videos": videos[:300], "photos": photos[:300]}
+    for page in result.values():
+        for item in page:
+            item["token"] = make_media_token(item["path"], exp_ts)
+    return result
 
 
 # ================= Pure-Python EXIF Photo Timeline & Thumb Pre-Warming =================
@@ -781,14 +797,6 @@ def _resolve_dir_in_root(nas_root: str, rel_dir: str = ""):
     return root_real, target, canon_dir
 
 
-def _rel_path_in_root(full_path: str, root_real: str) -> str:
-    if root_real == os.path.realpath(NAS_ROOT):
-        return to_rel_path(full_path)
-    real_p = os.path.realpath(full_path)
-    rel = os.path.relpath(real_p, root_real)
-    return "/" if rel == "." else "/" + rel.replace(os.sep, "/")
-
-
 def _has_cached_thumb(full_path: str, st=None) -> bool:
     """Return True if a cached WebP or JPEG thumbnail already exists on disk."""
     try:
@@ -802,7 +810,12 @@ def _has_cached_thumb(full_path: str, st=None) -> bool:
     )
 
 
-def get_photo_timeline(nas_root: str = None, rel_dir: str = "", limit: int = 200, offset: int = 0) -> dict:
+_timeline_lock = threading.Lock()
+_timeline_cache = None
+
+
+def get_photo_timeline(nas_root: str = None, rel_dir: str = "", limit: int = 200, offset: int = 0,
+                       *, query: str = "", refresh: bool = False) -> dict:
     """Walk image files under nas_root/rel_dir and group them into descending YYYY-MM-DD timeline buckets."""
     root_real, target_dir, canon_dir = _resolve_dir_in_root(nas_root or NAS_ROOT, rel_dir)
     limit = max(1, min(int(limit), 1000))
@@ -819,7 +832,24 @@ def get_photo_timeline(nas_root: str = None, rel_dir: str = "", limit: int = 200
             "groups": [],
         }
 
-    target_real = os.path.realpath(target_dir)
+    global _timeline_cache
+    with _timeline_lock:
+        key = (root_real, target_dir, file_generation(), os.stat(target_dir).st_mtime_ns)
+        if (not refresh and _timeline_cache and _timeline_cache[0] == key
+                and time.monotonic() < _timeline_cache[1]):
+            items = _timeline_cache[2]
+        else:
+            _timeline_cache = None
+            items = _scan_timeline(canon_dir, target_dir)
+            if len(items) <= 50000:
+                _timeline_cache = (key, time.monotonic() + 45, items)
+    needle = query.strip().casefold()
+    if needle:
+        items = [item for item in items if needle in item[1].casefold()]
+    return _timeline_page(items, canon_dir, limit, offset)
+
+
+def _scan_timeline(canon_dir, target_real):
     items = []
     for root, dirs, files in os.walk(target_real):
         dirs[:] = [
@@ -834,18 +864,22 @@ def get_photo_timeline(nas_root: str = None, rel_dir: str = "", limit: int = 200
                 continue
             full = os.path.join(root, fn)
             if os.path.islink(full):
-                real_f = os.path.realpath(full)
-                if real_f != target_real and not real_f.startswith(target_real + os.sep):
+                full = os.path.realpath(full)
+                if not full.startswith(target_real + os.sep):
                     continue
             try:
                 st = os.stat(full)
             except OSError:
                 continue
             taken_ts, date_source = extract_photo_taken_ts(full, _stat=st)
-            rel_path = _rel_path_in_root(full, root_real)
+            rel_path = posixpath.join(canon_dir, os.path.relpath(full, target_real))
             items.append((taken_ts, fn, rel_path, st.st_size, int(st.st_mtime), date_source))
 
     items.sort(key=lambda x: (-x[0], x[1].lower(), x[2].lower()))
+    return items
+
+
+def _timeline_page(items, canon_dir, limit, offset):
     total = len(items)
     page = items[offset : offset + limit]
     has_more = (offset + len(page)) < total

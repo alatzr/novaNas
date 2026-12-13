@@ -72,7 +72,60 @@
   $("#btn-logout-mobile")?.addEventListener("click", doLogout);
   $("#btn-logout-settings")?.addEventListener("click", doLogout);
 
-  $$("[data-nav]").forEach((el) => el.addEventListener("click", () => switchPage(el.dataset.nav)));
+  window.__novanasBooksAutoFsActive = false;
+  window.__novanasIsMobileViewport = function () {
+    return window.innerWidth <= 820 || Boolean(window.matchMedia?.("(pointer: coarse)")?.matches);
+  };
+  window.__novanasTryBooksFullscreen = function () {
+    try {
+      // Only applies to mobile devices when user explicitly opted in ("阅读自动全屏")
+      if (!window.__novanasIsMobileViewport()) return;
+      if (localStorage.getItem("novanas_books_mobile_autofull") !== "1") return;
+      const el = document.documentElement;
+      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+        const fn = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (fn) {
+          window.__novanasBooksAutoFsActive = true;
+          const p = fn.call(el);
+          if (p && typeof p.catch === "function") p.catch(() => { window.__novanasBooksAutoFsActive = false; });
+        }
+      }
+    } catch (_) {}
+  };
+  window.__novanasExitBooksAutoFullscreen = function () {
+    try {
+      if (window.__novanasBooksAutoFsActive && (document.fullscreenElement || document.webkitFullscreenElement)) {
+        window.__novanasBooksAutoFsActive = false;
+        (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
+      }
+    } catch (_) {}
+  };
+  window.__novanasToggleFullscreen = function () {
+    try {
+      const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      if (isFs) {
+        window.__novanasBooksAutoFsActive = false;
+        const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exitFn) exitFn.call(document)?.catch?.(() => {});
+      } else {
+        const el = document.documentElement;
+        const reqFn = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (reqFn) {
+          reqFn.call(el)?.catch?.(() => {});
+        } else {
+          toast("当前浏览器限制网页全屏，iPhone 请点「分享 → 添加到主屏幕」即可真全屏");
+        }
+      }
+    } catch (_) {}
+  };
+
+  $$("[data-nav]").forEach((el) => el.addEventListener("click", () => {
+    const dest = el.dataset.nav;
+    if (dest !== "books") {
+      window.__novanasExitBooksAutoFullscreen?.();
+    }
+    switchPage(dest);
+  }));
   $$(".dir-pill").forEach((el) => el.addEventListener("click", () => loadFiles(el.dataset.dir)));
 
   $("#btn-parent-dir").addEventListener("click", () => {
@@ -111,7 +164,12 @@
   $("#act-delete").addEventListener("click", () => deleteSelected());
 
   $("#btn-global-search").addEventListener("click", runGlobalFileSearch);
-  $("#file-search").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); runGlobalFileSearch(); } });
+  $("#file-search").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      runGlobalFileSearch();
+    }
+  });
 
   $("#btn-refresh-storage").addEventListener("click", loadStorageBreakdown);
   $("#note-form").addEventListener("submit", async (e) => {
@@ -225,13 +283,22 @@
       $$(".seg-btn").forEach((x) => x.classList.remove("active"));
       b.classList.add("active");
       state.mediaTab = b.dataset.mediaTab;
-      renderMedia();
+      if (state.mediaTab === "timeline") loadMediaTimeline();
+      else renderMedia();
     });
   });
 
-  $("#media-search").addEventListener("input", (e) => { state.mediaSearch = e.target.value; renderMedia(); });
+  $("#media-search").addEventListener("input", (e) => {
+    state.mediaSearch = e.target.value;
+    clearTimeout(mediaSearchTimer);
+    if (state.mediaTab !== "timeline") return renderMedia();
+    ++mediaTimelineRequest;
+    mediaSearchTimer = setTimeout(() => {
+      if (state.mediaTab === "timeline") loadMediaTimeline();
+    }, 180);
+  });
   $("#btn-refresh-media").addEventListener("click", () => {
-    if (state.mediaTab === "timeline" && typeof loadMediaTimeline === "function") loadMediaTimeline();
+    if (state.mediaTab === "timeline") loadMediaTimeline(0, true);
     else loadMedia();
   });
 
@@ -741,6 +808,9 @@
 
   // Keyboard Shortcuts
   document.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+    if ($("#cmdk-modal") && !$("#cmdk-modal").classList.contains("hidden")) return;
+    if ($("#book-reader-overlay") && !$("#book-reader-overlay").classList.contains("hidden")) return;
     if (state.reader.open) {
       const comicsChunk = window.__novanasBridge?.chunks?.comics;
       if (e.key === "Escape") {
@@ -769,6 +839,10 @@
     }
     if (e.key === "Escape") {
       hideContextMenu();
+      if ($("#diag-modal") && !$("#diag-modal").classList.contains("hidden")) { $("#diag-modal").classList.add("hidden"); return; }
+      if ($("#hwctrl-modal") && !$("#hwctrl-modal").classList.contains("hidden")) { $("#hwctrl-modal").classList.add("hidden"); return; }
+      if ($("#storage-modal") && !$("#storage-modal").classList.contains("hidden")) { closeStorageModal(); return; }
+      if ($("#memo-history-modal") && !$("#memo-history-modal").classList.contains("hidden")) { $("#memo-history-modal").classList.add("hidden"); return; }
       if ($("#fit-player-modal") && !$("#fit-player-modal").classList.contains("hidden")) { window.__novanasBridge?.chunks?.fitness?.closeFitGuidedPlayer?.(); return; }
       if ($("#ai-artifact-modal") && !$("#ai-artifact-modal").classList.contains("hidden")) { closeAiArtifactModal(); return; }
       if ($("#ai-settings-modal") && !$("#ai-settings-modal").classList.contains("hidden")) { closeAiSettingsModal(); return; }

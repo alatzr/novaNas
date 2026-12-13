@@ -137,6 +137,7 @@
   let systemSse = null;
   let systemSseActive = false;
   let systemSseRetryTimer = null;
+  let systemSseWatchdog = null;
   let systemSseBackoff = 2500;
 
   function _ensureOverviewHeaderTools() {
@@ -147,7 +148,7 @@
       sseBadge.id = "home-sse-badge";
       sseBadge.className = "home-sse-badge";
       sseBadge.title = "实时系统遥测连接状态";
-      sseBadge.innerHTML = `<span class="sse-dot" aria-hidden="true"></span><span class="sse-label">实时</span>`;
+      sseBadge.innerHTML = `<span class="sse-dot" aria-hidden="true"></span><span class="sse-label">连接中</span>`;
       headMeta.prepend(sseBadge);
     }
     if (!$("#btn-home-diag")) {
@@ -292,6 +293,7 @@
   }
 
   function stopSystemSse() {
+    clearTimeout(systemSseWatchdog);
     clearTimeout(systemSseRetryTimer);
     systemSseRetryTimer = null;
     if (systemSse) {
@@ -320,11 +322,16 @@
       const es = new EventSource("/api/system/stream", { withCredentials: true });
       systemSse = es;
 
+      const armWatchdog = () => {
+        clearTimeout(systemSseWatchdog);
+        systemSseWatchdog = setTimeout(() => es.onerror(), 15000);
+      };
       const handlePayload = (ev) => {
-        if (!ev || !ev.data) return;
+        if (systemSse !== es || !ev?.data) return;
         try {
           const parsed = JSON.parse(ev.data);
           applySystemData(parsed);
+          armWatchdog();
           if (!systemSseActive) {
             systemSseActive = true;
             systemSseBackoff = 2500;
@@ -335,22 +342,12 @@
         } catch (_) {}
       };
 
-      es.addEventListener("open", () => {
-        systemSseActive = true;
-        systemSseBackoff = 2500;
-        clearInterval(state.pollTimer);
-        state.pollTimer = null;
-        _setSseBadgeState("live");
-      });
       es.addEventListener("system", handlePayload);
       es.onmessage = handlePayload;
 
       es.onerror = () => {
         if (systemSse !== es) return;
-        try { es.close(); } catch (_) {}
-        systemSse = null;
-        systemSseActive = false;
-        _setSseBadgeState("fallback");
+        stopSystemSse();
 
         // Graceful fallback to HTTP polling while visible
         if (!document.hidden && !$("#app-view")?.classList.contains("hidden")) {
@@ -369,6 +366,7 @@
           }
         }
       };
+      armWatchdog();
     } catch (_) {
       systemSse = null;
       systemSseActive = false;
@@ -398,4 +396,62 @@
     }
   }
 
-  window.addEventListener("pagehide", stopSystemSse);
+  window.addEventListener("pagehide", () => {
+    clearInterval(state.pollTimer);
+    state.pollTimer = null;
+    stopSystemSse();
+  });
+  window.addEventListener("pageshow", (ev) => {
+    if (ev.persisted) syncSystemTelemetry();
+  });
+
+  async function openHomeHwctrl(tab) {
+    try {
+      const mod = await window.__novanasLoadChunk?.("rootctl");
+      if (mod && typeof mod.openHwctrlModal === "function") {
+        mod.openHwctrlModal(tab);
+      }
+    } catch (_) {}
+  }
+  window.__novanasOpenHwctrl = openHomeHwctrl;
+  $("#card-home-cpu")?.addEventListener("click", () => openHomeHwctrl("cpu"));
+  $("#card-home-battery")?.addEventListener("click", () => openHomeHwctrl("battery"));
+  $("#card-home-net")?.addEventListener("click", () => openHomeHwctrl("net"));
+
+  // Smart idle prefetch for rootctl + pinned Launchpad app chunks (0ms click latency without hurting first paint)
+  let _idlePrefetched = false;
+  function scheduleIdleChunkPrefetch() {
+    if (_idlePrefetched) return;
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (conn && (conn.saveData || /2g/i.test(conn.effectiveType || ""))) return;
+    _idlePrefetched = true;
+    const run = () => {
+      if (document.hidden || $("#app-view")?.classList.contains("hidden")) return;
+      const prefetchUrls = window.__novanasChunkUrls || {};
+      const pageMap = window.__novanasPageToChunk || {};
+      const keys = new Set(["rootctl"]);
+      (pinnedApps || []).slice(0, 6).forEach((id) => {
+        const ck = pageMap[id] || (id === "wol" ? "hot-privacy-wol" : null);
+        if (ck) keys.add(ck);
+      });
+      let delay = 0;
+      keys.forEach((k) => {
+        const url = prefetchUrls[k];
+        if (!url || document.head.querySelector(`link[rel="prefetch"][href="${url}"]`)) return;
+        setTimeout(() => {
+          if (document.hidden) return;
+          const lk = document.createElement("link");
+          lk.rel = "prefetch";
+          lk.as = "script";
+          lk.href = url;
+          document.head.appendChild(lk);
+        }, delay);
+        delay += 220;
+      });
+    };
+    setTimeout(() => {
+      if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 3000 });
+      else run();
+    }, 2400);
+  }
+  window.addEventListener("load", scheduleIdleChunkPrefetch, { once: true });

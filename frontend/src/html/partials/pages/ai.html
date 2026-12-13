@@ -1,15 +1,18 @@
         <!-- 3.9 AI 智能助手 (NovaNAS Agent Core Workbench — Claude/Cursor 风格双栏) -->
         <section id="page-ai" class="page page-ai-wide">
           <div class="surface-card ai-shell ai-shell-clean ai-workbench">
-            <!-- 桌面端左侧会话边栏（可折叠，移动端自动隐藏走顶部抽屉） -->
+            <!-- 桌面端左侧项目工作区边栏（Antigravity / Codex 风格：项目文件夹 → 项目内对话） -->
             <aside id="ai-rail" class="ai-rail">
-              <div class="ai-rail-head">
-                <button id="btn-ai-rail-new" type="button" class="ai-rail-new-btn">
-                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                  <span>开启新对话</span>
+              <div class="ai-rail-head ai-rail-head-dual">
+                <button id="btn-ai-rail-new-proj" type="button" class="ai-rail-new-btn" title="新建项目文件夹工作区">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+                  <span>新建项目</span>
+                </button>
+                <button id="btn-ai-rail-new" type="button" class="ai-rail-ico-btn" title="在当前项目内新建对话">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                 </button>
               </div>
-              <div class="ai-rail-label">近期会话</div>
+              <div class="ai-rail-label">项目工作区</div>
               <div id="ai-rail-sessions" class="ai-rail-sessions"></div>
               <div class="ai-rail-dock">
                 <button type="button" class="ai-rail-dock-btn" data-rail-tab="skills" title="按需技能库">🧩 按需技能</button>
@@ -21,22 +24,22 @@
 
             <!-- 右侧主工作台 -->
             <div class="ai-main-pane">
-              <!-- 极简单行顶栏：左折叠/历史 + 会话标题 + 模型胶囊 | 右通知/新建/设置 -->
+              <!-- 极简单行顶栏：左折叠/项目树 + 项目工作区徽章 + 会话标题 + 模型胶囊 | 右通知/新建/设置 -->
               <div class="ai-topbar-clean">
                 <div class="ai-topbar-l">
-                  <button id="btn-ai-rail-toggle" class="ai-icon-btn ai-desktop-only" title="收起 / 展开会话列表">
+                  <button id="btn-ai-rail-toggle" class="ai-icon-btn ai-desktop-only" title="收起 / 展开项目工作区">
                     <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
                   </button>
-                  <button id="btn-ai-history" class="ai-icon-btn ai-mobile-only" title="历史对话">
+                  <button id="btn-ai-history" class="ai-icon-btn ai-mobile-only" title="项目与历史对话">
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="15" y2="12"/><line x1="4" y1="17" x2="18" y2="17"/></svg>
                   </button>
-                  <button id="ai-current-title-btn" class="ai-title-trigger" title="点击切换历史对话">
+                  <button id="ai-active-proj-btn" type="button" class="ai-proj-badge" title="当前绑定的项目工作区目录（点击管理或切换项目）">
+                    <span id="ai-active-proj-icon">⚡</span>
+                    <span id="ai-active-proj-name">NovaNAS 源码</span>
+                  </button>
+                  <button id="ai-current-title-btn" class="ai-title-trigger" title="点击切换项目或历史对话">
                     <span id="ai-current-title">新对话</span>
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
-                  </button>
-                  <button id="ai-header-model-btn" type="button" class="ai-model-pill" title="点击切换模型或 API 配置">
-                    <span class="ai-model-dot"></span>
-                    <span id="ai-header-model-name">Agent Core</span>
                   </button>
                   <button id="ai-topbar-live-pill" type="button" class="ai-topbar-live hidden" title="任务正在执行中，点击定位到最新输出">
                     <span class="ai-live-orb sm"></span>
@@ -64,19 +67,141 @@
                 <div id="ai-messages" class="ai-messages ai-messages-clean"></div>
                 <div class="ai-composer-wrap">
                   <div id="ai-slash-menu" class="ai-slash-menu hidden"></div>
+
+                  <!-- 模型快捷切换浮层（支持切换 API 方案 + 搜索过滤 + 刷新模型） -->
+                  <div id="ai-model-popover" class="ai-quick-popover hidden" role="dialog" aria-label="快捷切换模型">
+                    <div class="ai-qp-head">
+                      <span class="ai-qp-title">切换模型</span>
+                      <div class="ai-qp-head-acts">
+                        <button id="btn-ai-qp-refresh" type="button" class="ai-qp-mini" title="从上游重新拉取模型列表">↻ 刷新</button>
+                        <button id="btn-ai-qp-settings" type="button" class="ai-qp-mini" title="打开完整 API 与模型设置">⚙ 设置</button>
+                      </div>
+                    </div>
+                    <div id="ai-qp-profiles" class="ai-qp-profiles"></div>
+                    <div class="ai-qp-search-wrap">
+                      <input id="ai-qp-search" type="text" class="ai-qp-search" placeholder="搜索或输入模型名后回车…" autocomplete="off" />
+                    </div>
+                    <div id="ai-qp-models" class="ai-qp-list"></div>
+                  </div>
+
+                  <!-- 思考强度快捷切换浮层（5 档推理强度） -->
+                  <div id="ai-effort-popover" class="ai-quick-popover ai-effort-popover hidden" role="dialog" aria-label="切换思考强度">
+                    <div class="ai-qp-head">
+                      <span class="ai-qp-title">思考强度</span>
+                      <span class="ai-qp-hint">自动保存</span>
+                    </div>
+                    <div class="ai-qp-list">
+                      <button type="button" class="ai-effort-opt active" data-effort="auto">
+                        <span class="ai-effort-ico">✨</span>
+                        <span class="ai-effort-body"><strong>自动 (auto)</strong><small>遵循模型默认思考策略</small></span>
+                      </button>
+                      <button type="button" class="ai-effort-opt" data-effort="off">
+                        <span class="ai-effort-ico">⚡</span>
+                        <span class="ai-effort-body"><strong>关闭 (off)</strong><small>极速直答，最低延迟</small></span>
+                      </button>
+                      <button type="button" class="ai-effort-opt" data-effort="low">
+                        <span class="ai-effort-ico">🪶</span>
+                        <span class="ai-effort-body"><strong>低 (low)</strong><small>轻量推理，兼顾速度与准确</small></span>
+                      </button>
+                      <button type="button" class="ai-effort-opt" data-effort="medium">
+                        <span class="ai-effort-ico">🧠</span>
+                        <span class="ai-effort-body"><strong>中 (medium)</strong><small>均衡推理深度与响应速度</small></span>
+                      </button>
+                      <button type="button" class="ai-effort-opt" data-effort="high">
+                        <span class="ai-effort-ico">🔥</span>
+                        <span class="ai-effort-body"><strong>高 (high)</strong><small>深度推理，适合复杂任务</small></span>
+                      </button>
+                      <button type="button" class="ai-effort-opt" data-effort="xhigh">
+                        <span class="ai-effort-ico">🚀</span>
+                        <span class="ai-effort-body"><strong>极高 (xhigh)</strong><small>超高强度多步推演</small></span>
+                      </button>
+                      <button type="button" class="ai-effort-opt" data-effort="max">
+                        <span class="ai-effort-ico">💎</span>
+                        <span class="ai-effort-body"><strong>极限 (max)</strong><small>拉满思考上限，攻克最难问题</small></span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- 权限系统快捷切换浮层（只读 / 询问审批 / 自动编辑 / 完全自主） -->
+                  <div id="ai-perm-popover" class="ai-quick-popover ai-effort-popover hidden" role="dialog" aria-label="切换 Agent 权限级别">
+                    <div class="ai-qp-head">
+                      <span class="ai-qp-title">执行权限策略</span>
+                      <span class="ai-qp-hint">实时生效</span>
+                    </div>
+                    <div class="ai-qp-list">
+                      <button type="button" class="ai-perm-opt" data-perm="readonly">
+                        <span class="ai-effort-ico">🔒</span>
+                        <span class="ai-effort-body"><strong>只读模式 (Read-Only)</strong><small>仅允许读取与检索，拦截一切写入与命令</small></span>
+                      </button>
+                      <button type="button" class="ai-perm-opt active" data-perm="ask">
+                        <span class="ai-effort-ico">🛡️</span>
+                        <span class="ai-effort-body"><strong>询问审批 (Ask)</strong><small>写文件、终端命令与系统操作前弹窗确认</small></span>
+                      </button>
+                      <button type="button" class="ai-perm-opt" data-perm="auto_edit">
+                        <span class="ai-effort-ico">✏️</span>
+                        <span class="ai-effort-body"><strong>自动编辑 (Auto Edit)</strong><small>项目内改码自动放行，Shell/部署/越界需审批</small></span>
+                      </button>
+                      <button type="button" class="ai-perm-opt" data-perm="full_access">
+                        <span class="ai-effort-ico">⚡</span>
+                        <span class="ai-effort-body"><strong>完全自主 (Full Access)</strong><small>全自动执行工具（保留防毁灭命令拦截）</small></span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- 工作模式快捷切换浮层（自动 / 闲聊 / 开发 / 运维） -->
+                  <div id="ai-mode-popover" class="ai-quick-popover ai-effort-popover hidden" role="dialog" aria-label="切换工作模式">
+                    <div class="ai-qp-head">
+                      <span class="ai-qp-title">工作模式</span>
+                      <span class="ai-qp-hint">按需加载技能</span>
+                    </div>
+                    <div class="ai-qp-list" id="ai-mode-bar">
+                      <button type="button" class="ai-perm-opt ai-mode-pill active" data-amode="auto">
+                        <span class="ai-effort-ico">⚡</span>
+                        <span class="ai-effort-body"><strong>自动模式</strong><small>自动路由工具并按需加载技能</small></span>
+                      </button>
+                      <button type="button" class="ai-perm-opt ai-mode-pill" data-amode="chat">
+                        <span class="ai-effort-ico">💬</span>
+                        <span class="ai-effort-body"><strong>纯净闲聊</strong><small>纯对话不调用工具，省 Token 更快</small></span>
+                      </button>
+                      <button type="button" class="ai-perm-opt ai-mode-pill" data-amode="dev">
+                        <span class="ai-effort-ico">🛠️</span>
+                        <span class="ai-effort-body"><strong>开发协同</strong><small>预加载开发规范，支持改码热部署</small></span>
+                      </button>
+                      <button type="button" class="ai-perm-opt ai-mode-pill" data-amode="ops">
+                        <span class="ai-effort-ico">📡</span>
+                        <span class="ai-effort-body"><strong>运维巡检</strong><small>预加载运维手册，排查服务与代理</small></span>
+                      </button>
+                    </div>
+                  </div>
+
                   <form id="ai-chat-form" class="ai-composer-card">
                     <textarea id="ai-input" class="field-input ai-textarea" rows="1" placeholder="给 Agent 下达任务，或输入 / 唤起命令..."></textarea>
-                    <div class="ai-composer-foot">
-                      <div class="ai-mode-bar" id="ai-mode-bar">
-                        <button type="button" class="ai-mode-pill active" data-amode="auto" title="自动路由工具并按需加载技能">⚡ 自动</button>
-                        <button type="button" class="ai-mode-pill" data-amode="chat" title="纯对话不调工具，省 Token 更快">💬 闲聊</button>
-                        <button type="button" class="ai-mode-pill" data-amode="dev" title="预加载开发协同规范，直接改码热部署">🛠️ 开发</button>
-                        <button type="button" class="ai-mode-pill" data-amode="ops" title="预加载运维巡检技能，排查服务与代理">📡 运维</button>
-                        <button type="button" class="ai-mode-pill ai-slash-trigger" id="btn-ai-slash" title="查看全部斜杠命令">/</button>
+                    <!-- 单行一体化 Codex 风格底部工具栏：左(模型/思考/权限/模式) | 右(/ · 上下文压缩 · 发送) -->
+                    <div class="ai-composer-foot ai-composer-foot-unified">
+                      <div class="ai-quick-bar">
+                        <button id="btn-ai-quick-model" type="button" class="ai-quick-pill is-model" title="随时切换当前对话模型与 API 方案">
+                          <span class="ai-model-dot"></span>
+                          <span id="ai-quick-model-label" class="ai-qp-lbl">模型</span>
+                          <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+                        </button>
+                        <button id="btn-ai-quick-effort" type="button" class="ai-quick-pill is-effort" title="随时切换 AI 思考强度挡位">
+                          <span id="ai-quick-effort-label">✨ 自动</span>
+                          <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+                        </button>
+                        <button id="btn-ai-quick-perm" type="button" class="ai-quick-pill is-perm" title="随时切换 Agent 工具执行权限">
+                          <span id="ai-quick-perm-label">🛡️ 询问</span>
+                          <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+                        </button>
+                        <button id="btn-ai-quick-mode" type="button" class="ai-quick-pill is-mode" title="切换工作模式（自动/闲聊/开发/运维）">
+                          <span id="ai-quick-mode-label">⚡ 自动</span>
+                          <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+                        </button>
                       </div>
                       <div class="ai-composer-right">
-                        <span id="ai-ctx-meter" class="ai-ctx-meter" title="当前会话上下文大小 / 256 KB 上限（不限条数）">0 / 256 KB</span>
-                        <button type="button" class="ai-foot-act" id="btn-ai-compact" title="压缩当前长对话为摘要">📦 压缩</button>
+                        <button type="button" class="ai-foot-ico" id="btn-ai-slash" title="斜杠命令">/</button>
+                        <button type="button" class="ai-foot-ctx" id="btn-ai-compact" title="点击压缩当前长对话为摘要">
+                          <span id="ai-ctx-meter">0 KB</span>
+                        </button>
                         <button id="ai-stop-btn" type="button" class="ai-stop-btn hidden" title="中断当前 Agent 任务">⏹ 停止</button>
                         <button id="ai-send-btn" type="submit" class="ai-send-circle" title="发送 (Enter)">
                           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
