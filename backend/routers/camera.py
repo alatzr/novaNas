@@ -1,6 +1,11 @@
-"""Home Security Camera (家庭监控) v3 HTTP routes: Hardware H.264 fMP4 stream, live audio, voice talkback & controls."""
+"""Home Security Camera (家庭监控) v3 HTTP & WebSocket routes: Hardware H.264 fMP4 stream, full-duplex WS audio/talkback & controls."""
 
+import base64
+import hashlib
+import json
 import socket
+import struct
+import threading
 
 from ..core.config import NAS_ROOT
 from ..core.http import RequestContext
@@ -8,6 +13,76 @@ from ..core.router import Router
 from ..services import camera_service
 
 router = Router()
+
+_WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+
+def _recv_exact(sock: socket.socket, n: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            return b""
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def _ws_send(sock: socket.socket, lock: threading.Lock, opcode: int, payload: bytes) -> bool:
+    n = len(payload)
+    if n < 126:
+        hdr = bytes([0x80 | (opcode & 0x0F), n])
+    elif n < 65536:
+        hdr = struct.pack("!BBH", 0x80 | (opcode & 0x0F), 126, n)
+    else:
+        hdr = struct.pack("!BBQ", 0x80 | (opcode & 0x0F), 127, n)
+    with lock:
+        try:
+            sock.sendall(hdr + payload)
+            return True
+        except OSError:
+            return False
+
+
+def _ws_recv_frame(sock: socket.socket):
+    """Read one RFC 6455 frame -> (fin, opcode, payload) or (None, None, None) on EOF/error."""
+    hdr = _recv_exact(sock, 2)
+    if len(hdr) < 2:
+        return None, None, None
+    b0, b1 = hdr[0], hdr[1]
+    fin = bool(b0 & 0x80)
+    opcode = b0 & 0x0F
+    masked = bool(b1 & 0x80)
+    length = b1 & 0x7F
+    if length == 126:
+        ext = _recv_exact(sock, 2)
+        if len(ext) < 2:
+            return None, None, None
+        length = struct.unpack("!H", ext)[0]
+    elif length == 127:
+        ext = _recv_exact(sock, 8)
+        if len(ext) < 8:
+            return None, None, None
+        length = struct.unpack("!Q", ext)[0]
+    if length > 256 * 1024:
+        return None, None, None
+    mask = _recv_exact(sock, 4) if masked else b""
+    if masked and len(mask) < 4:
+        return None, None, None
+    data = _recv_exact(sock, length) if length > 0 else b""
+    if length > 0 and len(data) < length:
+        return None, None, None
+    if masked and length > 0:
+        unmasked = bytearray(length)
+        m0, m1, m2, m3 = mask[0], mask[1], mask[2], mask[3]
+        for i in range(0, length - 3, 4):
+            unmasked[i] = data[i] ^ m0
+            unmasked[i + 1] = data[i + 1] ^ m1
+            unmasked[i + 2] = data[i + 2] ^ m2
+            unmasked[i + 3] = data[i + 3] ^ m3
+        for i in range((length // 4) * 4, length):
+            unmasked[i] = data[i] ^ mask[i & 3]
+        data = bytes(unmasked)
+    return fin, opcode, data
 
 
 def _tune_stream_socket(ctx: RequestContext, sndbuf: int = 32768, timeout_sec: float = 5.0) -> None:
@@ -70,6 +145,187 @@ def camera_audio_stream(ctx: RequestContext):
             ctx.handler.wfile.flush()
     except (BrokenPipeError, ConnectionResetError, TimeoutError, socket.timeout, OSError):
         pass
+
+
+@router.get("/api/camera/audio/ws")
+def camera_audio_ws(ctx: RequestContext):
+    """Full-duplex low-latency binary WebSocket for live mic listen + voice talkback (16 kHz G.711 u-law)."""
+    h = ctx.handler
+    if (h.headers.get("Upgrade") or "").lower() != "websocket":
+        ctx.send_json({"ok": False, "error": "WebSocket upgrade required"}, 426)
+        return
+    ws_key = (h.headers.get("Sec-WebSocket-Key") or "").strip()
+    if not ws_key:
+        ctx.send_json({"ok": False, "error": "Missing Sec-WebSocket-Key"}, 400)
+        return
+
+    accept = base64.b64encode(hashlib.sha1((ws_key + _WS_GUID).encode("ascii")).digest()).decode("ascii")
+    sock = h.connection
+    h.close_connection = True
+    try:
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    except Exception:
+        pass
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 16384)
+    except Exception:
+        pass
+    try:
+        sock.settimeout(45.0)
+    except Exception:
+        pass
+
+    handshake = (
+        "HTTP/1.1 101 Switching Protocols\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        f"Sec-WebSocket-Accept: {accept}\r\n"
+        "X-Accel-Buffering: no\r\n"
+        "\r\n"
+    ).encode("ascii")
+    try:
+        sock.sendall(handshake)
+    except OSError:
+        return
+
+    send_lock = threading.Lock()
+    listen_stop: list[threading.Event | None] = [None]
+    listen_thread: list[threading.Thread | None] = [None]
+    talk_started_here = [False]
+
+    def _stop_listen():
+        ev = listen_stop[0]
+        if ev is not None:
+            ev.set()
+            listen_stop[0] = None
+
+    def _start_listen():
+        _stop_listen()
+        ev = threading.Event()
+        listen_stop[0] = ev
+
+        def _pump():
+            try:
+                for chunk in camera_service.audio_ulaw_generator(stop_event=ev, keepalive=False):
+                    if ev.is_set():
+                        break
+                    if chunk and not _ws_send(sock, send_lock, 0x2, chunk):
+                        ev.set()
+                        break
+            except Exception:
+                pass
+
+        t = threading.Thread(target=_pump, name="novanas-audio-ws-tx", daemon=True)
+        listen_thread[0] = t
+        t.start()
+
+    _ws_send(sock, send_lock, 0x1, json.dumps({"type": "ready", "format": "ulaw-16000-mono"}).encode("utf-8"))
+
+    frag_opcode = 0
+    frag_buf = bytearray()
+    try:
+        while True:
+            try:
+                fin, opcode, payload = _ws_recv_frame(sock)
+            except socket.timeout:
+                # Send RFC 6455 ping keepalive so idle sockets stay alive through proxies/NAT
+                if not _ws_send(sock, send_lock, 0x9, b"hb"):
+                    break
+                continue
+            if opcode is None:
+                break
+            if opcode == 0x8:  # Close
+                _ws_send(sock, send_lock, 0x8, b"")
+                break
+            if opcode == 0x9:  # Ping
+                _ws_send(sock, send_lock, 0xA, payload[:125])
+                continue
+            if opcode == 0xA:  # Pong
+                continue
+
+            if opcode == 0x0:  # Continuation
+                if not frag_opcode:
+                    continue
+                frag_buf.extend(payload)
+                if not fin:
+                    continue
+                opcode = frag_opcode
+                payload = bytes(frag_buf)
+                frag_opcode = 0
+                frag_buf.clear()
+            elif not fin:
+                frag_opcode = opcode
+                frag_buf = bytearray(payload)
+                continue
+
+            if opcode == 0x2:  # Binary: raw 16 kHz G.711 u-law talkback audio
+                if payload:
+                    talk_started_here[0] = True
+                    try:
+                        camera_service.push_talk_ulaw(payload)
+                    except Exception:
+                        pass
+            elif opcode == 0x1:  # Text: JSON control command
+                try:
+                    msg = json.loads(payload.decode("utf-8", "ignore"))
+                except Exception:
+                    continue
+                cmd = str(msg.get("cmd") or "").strip().lower()
+                if cmd == "listen":
+                    if msg.get("on"):
+                        _start_listen()
+                    else:
+                        _stop_listen()
+                elif cmd == "talk_start":
+                    talk_started_here[0] = True
+
+                    def _warm():
+                        try:
+                            camera_service.start_talk()
+                            _ws_send(sock, send_lock, 0x1, b'{"type":"talk_ready"}')
+                        except Exception as exc:
+                            _ws_send(sock, send_lock, 0x1, json.dumps({"type": "talk_error", "error": str(exc)}, ensure_ascii=False).encode("utf-8"))
+
+                    threading.Thread(target=_warm, daemon=True).start()
+                elif cmd == "talk_stop":
+                    talk_started_here[0] = False
+                    try:
+                        camera_service.stop_talk()
+                    except Exception:
+                        pass
+                elif cmd == "ping":
+                    _ws_send(sock, send_lock, 0x1, json.dumps({"type": "pong", "t": msg.get("t", 0)}).encode("utf-8"))
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        pass
+    finally:
+        _stop_listen()
+        if talk_started_here[0]:
+            try:
+                camera_service.stop_talk()
+            except Exception:
+                pass
+
+
+@router.post("/api/camera/talk/start")
+def camera_talk_start(ctx: RequestContext):
+    try:
+        ctx.send_json(camera_service.start_talk())
+    except Exception as exc:
+        ctx.send_json({"ok": False, "error": str(exc)}, 400)
+
+
+@router.post("/api/camera/talk/ulaw")
+def camera_talk_ulaw(ctx: RequestContext):
+    """Ingest raw 16 kHz G.711 u-law voice chunk (fallback when WebSocket unavailable)."""
+    try:
+        length = int(ctx.handler.headers.get("Content-Length", "0"))
+        if length <= 0 or length > 128 * 1024:
+            ctx.send_json({"ok": False, "error": "语音分片长度异常"}, 400)
+            return
+        raw = ctx.handler.rfile.read(length)
+        ctx.send_json(camera_service.push_talk_ulaw(raw))
+    except Exception as exc:
+        ctx.send_json({"ok": False, "error": str(exc)}, 400)
 
 
 @router.post("/api/camera/talk/pcm")

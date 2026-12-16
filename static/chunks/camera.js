@@ -25,6 +25,24 @@
     return t;
   })();
 
+  // Fast ITU-T G.711 u-law encoder (Float32 [-1, 1] -> uint8)
+  const _ULAW_SEG_END = [0xff, 0x1ff, 0x3ff, 0x7ff, 0xfff, 0x1fff, 0x3fff, 0x7fff];
+  function _floatToUlawByte(f) {
+    let s = Math.max(-1, Math.min(1, f));
+    let sample = s < 0 ? Math.round(s * 32768) : Math.round(s * 32767);
+    let sign = 0;
+    if (sample < 0) {
+      sample = -sample;
+      sign = 0x80;
+    }
+    if (sample > 32635) sample = 32635;
+    sample += 0x84;
+    let seg = 0;
+    while (seg < 8 && sample > _ULAW_SEG_END[seg]) seg++;
+    if (seg >= 8) return (0x7f ^ sign) & 0xff;
+    return (~((seg << 4) | ((sample >> (seg + 3)) & 0x0f) | sign)) & 0xff;
+  }
+
   const camState = {
     watching: false,
     pausedByHidden: false,
@@ -56,24 +74,35 @@
     dragOriginX: 0,
     dragOriginY: 0,
 
-    // Real-time audio listen
+    // Full-duplex audio WebSocket
+    audioWs: null,
+    audioWsReady: false,
+    audioWsFails: 0,
+    audioWsRetryTimer: null,
+    audioWsPingTimer: null,
+    audioRttMs: 0,
+
+    // Real-time audio listen (pull-based adaptive jitter ring buffer)
     audioOn: false,
     audioAbort: null,
     audioGen: 0,
     audioCtx: null,
     audioGain: null,
-    audioNextTime: 0,
+    audioPlayerNode: null,
+    audioWorkletLoaded: false,
+    audioRing: null,
     audioVol: 1.0,
 
-    // Two-way voice talkback
+    // Two-way voice talkback (AudioWorklet u-law -> binary WS)
     talking: false,
     talkStream: null,
     talkCtx: null,
     talkProc: null,
     talkQueue: [],
     talkSending: false,
-    talkPcmBuf: [],
-    talkPcmLen: 0,
+    talkUlawBuf: [],
+    talkUlawLen: 0,
+    talkSilentGain: null,
 
     // Lifecycle & UI
     pollTimer: null,
@@ -107,9 +136,16 @@
     const canMic = _isSecureForMic();
     if (lbl) lbl.textContent = camState.talking ? "结束" : (canMic ? "对讲" : "喊话");
     if (hint) {
-      hint.textContent = canMic
-        ? "安全连接：支持麦克风实时对讲与文字喊话"
-        : "HTTP 连接：可用文字喊话，请用 HTTPS 打开 NovaNAS 后再开麦";
+      if (camState.talking) {
+        const rttTxt = camState.audioRttMs > 0 ? ` · 往返 ${camState.audioRttMs}ms` : "";
+        hint.textContent = camState.audioWsReady
+          ? `实时低延迟对讲通道已连接（G.711 μ-law）${rttTxt}`
+          : "正在建立低延迟对讲通道…";
+      } else {
+        hint.textContent = canMic
+          ? "安全连接：支持低延迟实时语音对讲与文字喊话"
+          : "HTTP 连接：可用文字喊话，请用 HTTPS 打开 NovaNAS 后再开麦";
+      }
     }
   }
 
@@ -640,8 +676,167 @@
   }
 
   // =========================================================================
-  // On-Demand Real-Time Audio Listen (16 kHz G.711 u-law -> Web Audio API)
+  // Full-Duplex Low-Latency Audio WebSocket + Adaptive Jitter Ring Buffer
   // =========================================================================
+  const _PLAYER_WORKLET_CODE = `
+    class NovaUlawPlayer extends AudioWorkletProcessor {
+      constructor() {
+        super();
+        this.cap = 16384;
+        this.mask = 16383;
+        this.ring = new Float32Array(this.cap);
+        this.rPos = 0;
+        this.wPos = 0;
+        this.frac = 0;
+        this.primed = false;
+        this.target = 1280; // 80ms @ 16kHz initial jitter cushion
+        this.lastOut = 0;
+        this.stableTicks = 0;
+        this.vuAcc = 0;
+        this.vuCnt = 0;
+        this.lut = new Float32Array(256);
+        for (let i = 0; i < 256; i++) {
+          let u = ~i & 0xff;
+          const sign = u & 0x80;
+          const exp = (u >> 4) & 0x07;
+          const man = u & 0x0f;
+          let s = (((man << 3) + 0x84) << exp) - 0x84;
+          if (sign) s = -s;
+          this.lut[i] = s / 32768.0;
+        }
+        this.port.onmessage = (ev) => {
+          const d = ev.data;
+          if (d === "reset") {
+            this.rPos = 0; this.wPos = 0; this.frac = 0;
+            this.primed = false; this.target = 1280; this.lastOut = 0;
+            return;
+          }
+          if (!(d instanceof Uint8Array)) return;
+          const n = d.length;
+          for (let i = 0; i < n; i++) {
+            this.ring[this.wPos & this.mask] = this.lut[d[i]];
+            this.wPos++;
+          }
+          const avail = this.wPos - this.rPos;
+          if (avail > 6400) { // >400ms burst -> skip stale audio cleanly
+            this.rPos = this.wPos - this.target;
+            this.frac = 0;
+          }
+        };
+      }
+      process(inputs, outputs) {
+        const out = outputs[0] && outputs[0][0];
+        if (!out) return true;
+        let avail = this.wPos - this.rPos;
+        if (!this.primed) {
+          if (avail < this.target) {
+            out.fill(0);
+            return true;
+          }
+          this.primed = true;
+        }
+        const baseRatio = 16000 / sampleRate;
+        let step = baseRatio;
+        if (avail > this.target + 1600) {
+          step = baseRatio * 1.028; // Gentle inaudible catch-up
+        } else if (avail < Math.max(320, this.target - 640)) {
+          step = baseRatio * 0.985; // Gentle cushion recovery
+        }
+        let underrun = false;
+        for (let i = 0; i < out.length; i++) {
+          avail = this.wPos - this.rPos;
+          if (avail < 2) {
+            underrun = true;
+            this.lastOut *= 0.92;
+            out[i] = this.lastOut;
+            continue;
+          }
+          const s0 = this.ring[this.rPos & this.mask];
+          const s1 = this.ring[(this.rPos + 1) & this.mask];
+          const val = s0 + (s1 - s0) * this.frac;
+          out[i] = val;
+          this.lastOut = val;
+          this.vuAcc += val * val;
+          this.vuCnt++;
+          this.frac += step;
+          const adv = Math.floor(this.frac);
+          if (adv > 0) {
+            this.rPos += adv;
+            this.frac -= adv;
+          }
+        }
+        if (underrun) {
+          this.primed = false;
+          this.stableTicks = 0;
+          this.target = Math.min(3200, this.target + 240); // Adapt up to 200ms on jittery WAN
+        } else {
+          this.stableTicks++;
+          if (this.stableTicks > 1800 && this.target > 1120) {
+            this.target = Math.max(1120, this.target - 160);
+            this.stableTicks = 0;
+          }
+        }
+        if (this.vuCnt >= 3840) {
+          this.port.postMessage(Math.sqrt(this.vuAcc / this.vuCnt));
+          this.vuAcc = 0;
+          this.vuCnt = 0;
+        }
+        return true;
+      }
+    }
+    registerProcessor("nova-ulaw-player", NovaUlawPlayer);
+  `;
+
+  const _MIC_WORKLET_CODE = `
+    class NovaMicUlawEnc extends AudioWorkletProcessor {
+      constructor() {
+        super();
+        this.segEnd = [0xff, 0x1ff, 0x3ff, 0x7ff, 0xfff, 0x1fff, 0x3fff, 0x7fff];
+        this.ratio = sampleRate / 16000;
+        this.phase = 0;
+        this.prev = 0;
+        this.outBuf = new Uint8Array(640); // 40ms @ 16kHz u-law
+        this.outPos = 0;
+      }
+      enc(f) {
+        let s = f > 1 ? 1 : (f < -1 ? -1 : f);
+        let sample = s < 0 ? Math.round(s * 32768) : Math.round(s * 32767);
+        let sign = 0;
+        if (sample < 0) { sample = -sample; sign = 0x80; }
+        if (sample > 32635) sample = 32635;
+        sample += 0x84;
+        let seg = 0;
+        while (seg < 8 && sample > this.segEnd[seg]) seg++;
+        if (seg >= 8) return (0x7f ^ sign) & 0xff;
+        return (~((seg << 4) | ((sample >> (seg + 3)) & 0x0f) | sign)) & 0xff;
+      }
+      process(inputs) {
+        const inp = inputs[0] && inputs[0][0];
+        if (!inp || !inp.length) return true;
+        const r = this.ratio;
+        let pos = this.phase;
+        while (pos < inp.length) {
+          const idx = Math.floor(pos);
+          const frac = pos - idx;
+          const s0 = idx === 0 ? this.prev : inp[idx - 1];
+          const s1 = inp[idx];
+          const val = s0 + (s1 - s0) * frac;
+          this.outBuf[this.outPos++] = this.enc(val);
+          if (this.outPos >= 640) {
+            const pkt = this.outBuf.slice(0, 640);
+            this.port.postMessage(pkt, [pkt.buffer]);
+            this.outPos = 0;
+          }
+          pos += r;
+        }
+        this.prev = inp[inp.length - 1];
+        this.phase = pos - inp.length;
+        return true;
+      }
+    }
+    registerProcessor("nova-mic-ulaw-enc", NovaMicUlawEnc);
+  `;
+
   function _setAudioUi(on) {
     $("#btn-cam-audio")?.classList.toggle("active", on);
     $("#cam-audio-ico-off")?.classList.toggle("hidden", on);
@@ -662,9 +857,240 @@
     bars.forEach((b, idx) => { b.style.height = `${heights[idx]}px`; });
   }
 
-  async function _runAudioListenLoop(gen) {
-    let retryDelay = 200;
-    while (camState.audioOn && camState.audioGen === gen) {
+  function _pushListenUlaw(bytes) {
+    if (!camState.audioOn || !bytes || !bytes.length) return;
+    if (camState.audioCtx && camState.audioCtx.state === "suspended") {
+      camState.audioCtx.resume().catch(() => {});
+    }
+    if (camState.audioPlayerNode && camState.audioPlayerNode.port) {
+      camState.audioPlayerNode.port.postMessage(bytes);
+      return;
+    }
+    // Fallback pull-based ring buffer (for non-secure HTTP contexts without AudioWorklet)
+    const st = camState.audioRing;
+    if (!st) return;
+    for (let i = 0; i < bytes.length; i++) {
+      st.buf[st.wPos & st.mask] = _ULAW_LUT[bytes[i]];
+      st.wPos++;
+    }
+    if (st.wPos - st.rPos > 6400) {
+      st.rPos = st.wPos - st.target;
+      st.frac = 0;
+    }
+  }
+
+  async function _ensureListenAudioGraph() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) throw new Error("当前浏览器不支持 Web Audio 播放");
+    if (!camState.audioCtx) {
+      camState.audioCtx = new AC();
+      camState.audioGain = camState.audioCtx.createGain();
+      camState.audioGain.gain.value = camState.talking ? camState.audioVol * 0.06 : camState.audioVol;
+      camState.audioGain.connect(camState.audioCtx.destination);
+    }
+    const ctx = camState.audioCtx;
+    ctx.resume().catch(() => {});
+
+    if (camState.audioPlayerNode) {
+      if (camState.audioPlayerNode.port) {
+        camState.audioPlayerNode.port.postMessage("reset");
+      } else if (camState.audioRing) {
+        camState.audioRing.rPos = 0;
+        camState.audioRing.wPos = 0;
+        camState.audioRing.frac = 0;
+        camState.audioRing.primed = false;
+        camState.audioRing.target = 1280;
+      }
+      return;
+    }
+
+    // Prefer real-time AudioWorkletNode on HTTPS / localhost
+    if (ctx.audioWorklet && typeof AudioWorkletNode === "function") {
+      try {
+        if (!camState.audioWorkletLoaded) {
+          const url = URL.createObjectURL(new Blob([_PLAYER_WORKLET_CODE], { type: "application/javascript" }));
+          try {
+            await ctx.audioWorklet.addModule(url);
+            camState.audioWorkletLoaded = true;
+          } finally {
+            URL.revokeObjectURL(url);
+          }
+        }
+        const node = new AudioWorkletNode(ctx, "nova-ulaw-player", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] });
+        node.port.onmessage = (ev) => {
+          if (typeof ev.data === "number") _animateVu(ev.data);
+        };
+        node.connect(camState.audioGain);
+        camState.audioPlayerNode = node;
+        return;
+      } catch (_) {}
+    }
+
+    // Pull-based ScriptProcessorNode fallback (HTTP LAN / JD Cloud) — zero clicks, smooth catch-up
+    const st = {
+      cap: 16384, mask: 16383, buf: new Float32Array(16384),
+      rPos: 0, wPos: 0, frac: 0, primed: false, target: 1440,
+      lastOut: 0, stableTicks: 0,
+    };
+    camState.audioRing = st;
+    const sp = ctx.createScriptProcessor(1024, 0, 1);
+    sp.onaudioprocess = (ev) => {
+      const out = ev.outputBuffer.getChannelData(0);
+      if (!camState.audioOn) {
+        out.fill(0);
+        return;
+      }
+      let avail = st.wPos - st.rPos;
+      if (!st.primed) {
+        if (avail < st.target) { out.fill(0); return; }
+        st.primed = true;
+      }
+      const baseRatio = 16000 / ctx.sampleRate;
+      let step = baseRatio;
+      if (avail > st.target + 1600) step = baseRatio * 1.028;
+      else if (avail < Math.max(320, st.target - 640)) step = baseRatio * 0.985;
+      let sumSq = 0;
+      let underrun = false;
+      for (let i = 0; i < out.length; i++) {
+        avail = st.wPos - st.rPos;
+        if (avail < 2) {
+          underrun = true;
+          st.lastOut *= 0.92;
+          out[i] = st.lastOut;
+          continue;
+        }
+        const s0 = st.buf[st.rPos & st.mask];
+        const s1 = st.buf[(st.rPos + 1) & st.mask];
+        const val = s0 + (s1 - s0) * st.frac;
+        out[i] = val;
+        st.lastOut = val;
+        sumSq += val * val;
+        st.frac += step;
+        const adv = Math.floor(st.frac);
+        if (adv > 0) { st.rPos += adv; st.frac -= adv; }
+      }
+      if (underrun) {
+        st.primed = false;
+        st.stableTicks = 0;
+        st.target = Math.min(3200, st.target + 240);
+      } else {
+        st.stableTicks++;
+        if (st.stableTicks > 220 && st.target > 1280) {
+          st.target = Math.max(1280, st.target - 160);
+          st.stableTicks = 0;
+        }
+      }
+      _animateVu(Math.sqrt(sumSq / out.length));
+    };
+    sp.connect(camState.audioGain);
+    camState.audioPlayerNode = sp;
+  }
+
+  function _wsSendJson(obj) {
+    const ws = camState.audioWs;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      try { ws.send(JSON.stringify(obj)); return true; } catch (_) {}
+    }
+    return false;
+  }
+
+  function _closeAudioWs() {
+    clearTimeout(camState.audioWsRetryTimer);
+    camState.audioWsRetryTimer = null;
+    clearInterval(camState.audioWsPingTimer);
+    camState.audioWsPingTimer = null;
+    camState.audioWsReady = false;
+    camState.audioRttMs = 0;
+    const ws = camState.audioWs;
+    camState.audioWs = null;
+    if (ws) {
+      try { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; ws.close(); } catch (_) {}
+    }
+  }
+
+  function _maybeCloseAudioWs() {
+    if (!camState.audioOn && !camState.talking) {
+      _closeAudioWs();
+    }
+  }
+
+  function _ensureAudioWs() {
+    if (camState.audioWs && (camState.audioWs.readyState === WebSocket.OPEN || camState.audioWs.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    clearTimeout(camState.audioWsRetryTimer);
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const url = `${proto}//${location.host}/api/camera/audio/ws`;
+    let ws;
+    try {
+      ws = new WebSocket(url);
+    } catch (_) {
+      camState.audioWsFails++;
+      if (camState.audioOn) _runAudioListenHttpFallback(camState.audioGen);
+      return;
+    }
+    ws.binaryType = "arraybuffer";
+    camState.audioWs = ws;
+    camState.audioWsReady = false;
+
+    ws.onopen = () => {
+      if (camState.audioWs !== ws) return;
+      camState.audioWsReady = true;
+      camState.audioWsFails = 0;
+      if (camState.audioOn) _wsSendJson({ cmd: "listen", on: true });
+      if (camState.talking) _wsSendJson({ cmd: "talk_start" });
+      _wsSendJson({ cmd: "ping", t: Date.now() });
+      clearInterval(camState.audioWsPingTimer);
+      camState.audioWsPingTimer = setInterval(() => {
+        if (camState.audioWs === ws && ws.readyState === WebSocket.OPEN) {
+          _wsSendJson({ cmd: "ping", t: Date.now() });
+        }
+      }, 4000);
+      _updateTalkHint();
+    };
+
+    ws.onmessage = (ev) => {
+      if (camState.audioWs !== ws) return;
+      if (ev.data instanceof ArrayBuffer) {
+        if (camState.audioOn) _pushListenUlaw(new Uint8Array(ev.data));
+        return;
+      }
+      if (typeof ev.data === "string") {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "pong" && msg.t) {
+            camState.audioRttMs = Math.max(1, Math.round(Date.now() - Number(msg.t)));
+            if (camState.talking) _updateTalkHint();
+          } else if (msg.type === "talk_error" && msg.error) {
+            toast(`对讲异常：${msg.error}`);
+          }
+        } catch (_) {}
+      }
+    };
+
+    ws.onerror = () => {};
+
+    ws.onclose = () => {
+      if (camState.audioWs !== ws) return;
+      camState.audioWs = null;
+      camState.audioWsReady = false;
+      clearInterval(camState.audioWsPingTimer);
+      camState.audioWsPingTimer = null;
+      if (!camState.audioOn && !camState.talking) return;
+      camState.audioWsFails++;
+      if (camState.audioWsFails >= 3 && camState.audioOn && !camState.audioAbort) {
+        _runAudioListenHttpFallback(camState.audioGen);
+      }
+      const delay = Math.min(2000, 250 * camState.audioWsFails);
+      camState.audioWsRetryTimer = setTimeout(() => {
+        if (camState.audioOn || camState.talking) _ensureAudioWs();
+      }, delay);
+    };
+  }
+
+  async function _runAudioListenHttpFallback(gen) {
+    let retryDelay = 250;
+    while (camState.audioOn && camState.audioGen === gen && !camState.audioWsReady) {
       const ctrl = new AbortController();
       camState.audioAbort = ctrl;
       try {
@@ -674,61 +1100,40 @@
           signal: ctrl.signal,
         });
         if (!resp.ok || !resp.body) throw new Error(`HTTP ${resp.status}`);
-        retryDelay = 200;
+        retryDelay = 250;
         const reader = resp.body.getReader();
-        while (camState.audioOn && camState.audioGen === gen) {
+        while (camState.audioOn && camState.audioGen === gen && !camState.audioWsReady) {
           const { value, done } = await reader.read();
           if (done) break;
-          if (!value || !value.length || !camState.audioCtx) continue;
-
-          const ctx = camState.audioCtx;
-          if (ctx.state === "suspended") ctx.resume().catch(() => {});
-          const n = value.length;
-          const abuf = ctx.createBuffer(1, n, 16000);
-          const ch = abuf.getChannelData(0);
-          let sumSq = 0;
-          for (let i = 0; i < n; i++) {
-            const s = _ULAW_LUT[value[i]];
-            ch[i] = s;
-            sumSq += s * s;
-          }
-          _animateVu(Math.sqrt(sumSq / n));
-
-          const now = ctx.currentTime;
-          if (camState.audioNextTime < now + 0.015 || camState.audioNextTime > now + 0.28) {
-            camState.audioNextTime = now + 0.06;
-          }
-          const src = ctx.createBufferSource();
-          src.buffer = abuf;
-          src.connect(camState.audioGain);
-          src.start(camState.audioNextTime);
-          camState.audioNextTime += abuf.duration;
+          if (value && value.length) _pushListenUlaw(value);
         }
         try { reader.releaseLock(); } catch (_) {}
       } catch (_) {}
-      if (!camState.audioOn || camState.audioGen !== gen) break;
+      if (!camState.audioOn || camState.audioGen !== gen || camState.audioWsReady) break;
       await new Promise((r) => setTimeout(r, retryDelay));
       retryDelay = Math.min(1800, retryDelay + 300);
     }
+    camState.audioAbort = null;
   }
 
-  function startAudioListen() {
+  async function startAudioListen() {
     _touchCamActivity();
     if (camState.audioOn) return;
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return toast("当前浏览器不支持 Web Audio 播放");
-    if (!camState.audioCtx) {
-      camState.audioCtx = new AC();
-      camState.audioGain = camState.audioCtx.createGain();
-      camState.audioGain.gain.value = camState.audioVol;
-      camState.audioGain.connect(camState.audioCtx.destination);
-    }
-    camState.audioCtx.resume().catch(() => {});
     camState.audioOn = true;
-    camState.audioGen++;
-    camState.audioNextTime = 0;
+    const gen = ++camState.audioGen;
     _setAudioUi(true);
-    _runAudioListenLoop(camState.audioGen);
+    try {
+      await _ensureListenAudioGraph();
+    } catch (err) {
+      if (camState.audioGen === gen) {
+        camState.audioOn = false;
+        _setAudioUi(false);
+      }
+      return toast(err.message || "当前浏览器不支持 Web Audio 播放");
+    }
+    if (!camState.audioOn || camState.audioGen !== gen) return;
+    _ensureAudioWs();
+    if (camState.audioWsReady) _wsSendJson({ cmd: "listen", on: true });
   }
 
   function stopAudioListen() {
@@ -738,46 +1143,51 @@
       try { camState.audioAbort.abort(); } catch (_) {}
       camState.audioAbort = null;
     }
+    _wsSendJson({ cmd: "listen", on: false });
+    if (camState.audioPlayerNode && camState.audioPlayerNode.port) {
+      try { camState.audioPlayerNode.port.postMessage("reset"); } catch (_) {}
+    } else if (camState.audioRing) {
+      camState.audioRing.rPos = 0;
+      camState.audioRing.wPos = 0;
+      camState.audioRing.primed = false;
+    }
     _setAudioUi(false);
+    _maybeCloseAudioWs();
   }
 
   // =========================================================================
-  // Two-Way Voice Talkback & TTS Broadcast
+  // Two-Way Voice Talkback (Real-Time AudioWorklet u-law -> Binary WebSocket)
   // =========================================================================
-  function _downsampleTo16kInt16(floatSamples, inRate) {
-    const outRate = 16000;
-    if (inRate === outRate) {
-      const out = new Int16Array(floatSamples.length);
-      for (let i = 0; i < floatSamples.length; i++) {
-        const s = Math.max(-1, Math.min(1, floatSamples[i]));
-        out[i] = s < 0 ? s * 32768 : s * 32767;
+  function _sendTalkUlawPacket(ulawBytes) {
+    if (!camState.talking || !ulawBytes || !ulawBytes.length) return;
+    const ws = camState.audioWs;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      // Backpressure guard: skip stale packet if TCP send buffer > ~800ms (12.8 KB)
+      if (ws.bufferedAmount < 12800) {
+        try { ws.send(ulawBytes); } catch (_) {}
       }
-      return out;
+      return;
     }
-    const ratio = inRate / outRate;
-    const outLen = Math.max(1, Math.floor(floatSamples.length / ratio));
-    const out = new Int16Array(outLen);
-    for (let i = 0; i < outLen; i++) {
-      const pos = i * ratio;
-      const idx = Math.floor(pos);
-      const frac = pos - idx;
-      const s0 = floatSamples[idx] || 0;
-      const s1 = floatSamples[Math.min(floatSamples.length - 1, idx + 1)] || s0;
-      const s = Math.max(-1, Math.min(1, s0 + (s1 - s0) * frac));
-      out[i] = s < 0 ? s * 32768 : s * 32767;
-    }
-    return out;
+    // HTTP u-law fallback if WS is temporarily reconnecting
+    camState.talkQueue.push(ulawBytes.buffer.slice(ulawBytes.byteOffset, ulawBytes.byteOffset + ulawBytes.byteLength));
+    _drainTalkQueueFallback();
   }
 
-  async function _drainTalkQueue() {
+  async function _drainTalkQueueFallback() {
     if (camState.talkSending) return;
     camState.talkSending = true;
     try {
-      while (camState.talkQueue.length) {
-        if (camState.talkQueue.length > 4) camState.talkQueue.splice(0, camState.talkQueue.length - 2);
+      while (camState.talkQueue.length && camState.talking) {
+        if (camState.audioWs && camState.audioWs.readyState === WebSocket.OPEN) {
+          camState.talkQueue = [];
+          break;
+        }
+        if (camState.talkQueue.length > 3) {
+          camState.talkQueue.splice(0, camState.talkQueue.length - 1);
+        }
         const buf = camState.talkQueue.shift();
         if (!buf) continue;
-        await fetch("/api/camera/talk/pcm", {
+        await fetch("/api/camera/talk/ulaw", {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/octet-stream" },
@@ -800,48 +1210,110 @@
     }
     if (camState.talking) return;
     const request = ++micRequest;
+
+    // Pre-warm full-duplex WebSocket & phone speaker daemon in parallel with mic permission!
+    camState.talking = true;
+    _ensureAudioWs();
+    if (camState.audioWsReady) {
+      _wsSendJson({ cmd: "talk_start" });
+    } else {
+      fetch("/api/camera/talk/start", { method: "POST", credentials: "same-origin", body: "{}" }).catch(() => {});
+    }
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
         video: false,
       });
-      if (request !== micRequest || document.hidden || state.activePage !== "camera") {
+      if (request !== micRequest || !camState.talking || document.hidden || state.activePage !== "camera") {
         stream.getTracks().forEach((track) => track.stop());
+        if (camState.talking) stopMicTalk();
         return;
       }
       camState.talkStream = stream;
       const AC = window.AudioContext || window.webkitAudioContext;
-      const tCtx = new AC();
+      const tCtx = new AC({ latencyHint: "interactive" });
       camState.talkCtx = tCtx;
+      tCtx.resume().catch(() => {});
       const src = tCtx.createMediaStreamSource(stream);
-      const proc = tCtx.createScriptProcessor(2048, 1, 1);
 
-      camState.talkProc = proc;
+      // Zero-gain sink so AudioWorklet/ScriptProcessor runs without playing mic back to user's own speaker
+      const silentGain = tCtx.createGain();
+      silentGain.gain.value = 0;
+      silentGain.connect(tCtx.destination);
+      camState.talkSilentGain = silentGain;
+
       camState.talkQueue = [];
-      camState.talkPcmBuf = [];
-      camState.talkPcmLen = 0;
-      camState.talking = true;
-      if (camState.audioGain) camState.audioGain.gain.value = camState.audioVol * 0.12;
+      camState.talkUlawBuf = [];
+      camState.talkUlawLen = 0;
 
-      proc.onaudioprocess = (ev) => {
-        if (!camState.talking) return;
-        const inp = ev.inputBuffer.getChannelData(0);
-        const pcm16 = _downsampleTo16kInt16(inp, tCtx.sampleRate);
-        camState.talkPcmBuf.push(pcm16);
-        camState.talkPcmLen += pcm16.length;
-        if (camState.talkPcmLen >= 1920) {
-          const merged = new Int16Array(camState.talkPcmLen);
-          let off = 0;
-          for (const c of camState.talkPcmBuf) { merged.set(c, off); off += c.length; }
-          camState.talkPcmBuf = [];
-          camState.talkPcmLen = 0;
-          camState.talkQueue.push(merged.buffer);
-          _drainTalkQueue();
-        }
-      };
+      // Smoothly duck listen volume while speaking to prevent acoustic howling
+      if (camState.audioGain && camState.audioCtx) {
+        camState.audioGain.gain.setTargetAtTime(camState.audioVol * 0.06, camState.audioCtx.currentTime, 0.04);
+      }
 
-      src.connect(proc);
-      proc.connect(tCtx.destination);
+      let attachedWorklet = false;
+      if (tCtx.audioWorklet && typeof AudioWorkletNode === "function") {
+        try {
+          const url = URL.createObjectURL(new Blob([_MIC_WORKLET_CODE], { type: "application/javascript" }));
+          try {
+            await tCtx.audioWorklet.addModule(url);
+          } finally {
+            URL.revokeObjectURL(url);
+          }
+          if (request !== micRequest || !camState.talking) {
+            stream.getTracks().forEach((track) => track.stop());
+            return;
+          }
+          const node = new AudioWorkletNode(tCtx, "nova-mic-ulaw-enc", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+          node.port.onmessage = (ev) => {
+            if (!camState.talking) return;
+            if (ev.data instanceof Uint8Array) _sendTalkUlawPacket(ev.data);
+          };
+          src.connect(node);
+          node.connect(silentGain);
+          camState.talkProc = node;
+          attachedWorklet = true;
+        } catch (_) {}
+      }
+
+      if (!attachedWorklet) {
+        // Fallback ScriptProcessorNode (1024 samples ~21ms @ 48kHz) -> 40ms (640B) u-law packets
+        const proc = tCtx.createScriptProcessor(1024, 1, 1);
+        const ratio = tCtx.sampleRate / 16000;
+        let phase = 0;
+        let prev = 0;
+        const pkt = new Uint8Array(640);
+        let pktPos = 0;
+        proc.onaudioprocess = (ev) => {
+          if (!camState.talking) return;
+          const inp = ev.inputBuffer.getChannelData(0);
+          let pos = phase;
+          while (pos < inp.length) {
+            const idx = Math.floor(pos);
+            const frac = pos - idx;
+            const s0 = idx === 0 ? prev : inp[idx - 1];
+            const s1 = inp[idx];
+            pkt[pktPos++] = _floatToUlawByte(s0 + (s1 - s0) * frac);
+            if (pktPos >= 640) {
+              _sendTalkUlawPacket(pkt.slice(0, 640));
+              pktPos = 0;
+            }
+            pos += ratio;
+          }
+          prev = inp[inp.length - 1];
+          phase = pos - inp.length;
+        };
+        src.connect(proc);
+        proc.connect(silentGain);
+        camState.talkProc = proc;
+      }
+
       $("#btn-cam-talk")?.classList.add("is-talking");
       $("#cam-talk-badge")?.classList.remove("hidden");
       _updateTalkHint();
@@ -854,19 +1326,28 @@
   }
 
   function stopMicTalk() {
+    ++micRequest;
     const wasTalking = camState.talking;
     camState.talking = false;
     if (camState.talkProc) { try { camState.talkProc.disconnect(); } catch (_) {} camState.talkProc = null; }
+    if (camState.talkSilentGain) { try { camState.talkSilentGain.disconnect(); } catch (_) {} camState.talkSilentGain = null; }
     if (camState.talkCtx) { try { camState.talkCtx.close(); } catch (_) {} camState.talkCtx = null; }
     if (camState.talkStream) { try { camState.talkStream.getTracks().forEach((t) => t.stop()); } catch (_) {} camState.talkStream = null; }
     camState.talkQueue = [];
-    camState.talkPcmBuf = [];
-    camState.talkPcmLen = 0;
-    if (camState.audioGain) camState.audioGain.gain.value = camState.audioVol;
+    camState.talkUlawBuf = [];
+    camState.talkUlawLen = 0;
+    if (camState.audioGain && camState.audioCtx) {
+      camState.audioGain.gain.setTargetAtTime(camState.audioVol, camState.audioCtx.currentTime, 0.05);
+    }
     $("#btn-cam-talk")?.classList.remove("is-talking");
     $("#cam-talk-badge")?.classList.add("hidden");
     _updateTalkHint();
-    if (wasTalking) api("/api/camera/talk/stop", { method: "POST", body: "{}" }).catch(() => {});
+    if (wasTalking) {
+      if (!_wsSendJson({ cmd: "talk_stop" })) {
+        api("/api/camera/talk/stop", { method: "POST", body: "{}" }).catch(() => {});
+      }
+    }
+    _maybeCloseAudioWs();
   }
 
   async function sendTtsBroadcast(text) {

@@ -146,6 +146,20 @@
     @keyframes spin { to { transform: rotate(360deg); } }
     .ld-title { font-size: 14px; font-weight: 600; color: var(--text); }
     .ld-sub { font-size: 12px; color: var(--muted); max-width: 340px; line-height: 1.5; }
+    .ld-prog-wrap {
+      display: none; flex-direction: column; align-items: center; gap: 6px;
+      width: min(280px, 78vw); margin-top: 2px;
+    }
+    .ld-prog-track {
+      width: 100%; height: 5px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1); overflow: hidden;
+    }
+    .ld-prog-bar {
+      width: 0%; height: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, #d4b483, #f3dcaf);
+      transition: width 0.16s ease;
+    }
+    .ld-prog-meta { font-size: 11px; color: #ebd4a8; font-variant-numeric: tabular-nums; }
     .ld-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
 
     /* Resume Prompt Banner */
@@ -289,6 +303,10 @@
       <div class="ld-spinner"></div>
       <div id="ld-title" class="ld-title">正在加载模拟器内核...</div>
       <div id="ld-sub" class="ld-sub">正在准备游戏和存档…</div>
+      <div id="ld-prog-wrap" class="ld-prog-wrap">
+        <div class="ld-prog-track"><div id="ld-prog-bar" class="ld-prog-bar"></div></div>
+        <div id="ld-prog-meta" class="ld-prog-meta"></div>
+      </div>
       <div id="ld-actions" class="ld-actions" style="display:none;">
         <button class="pbtn primary" onclick="switchCdnAndReload('jsdelivr')">切换 jsDelivr 镜像</button>
         <button class="pbtn" onclick="switchCdnAndReload('official')">切换官方 CDN</button>
@@ -1177,11 +1195,11 @@
     if (/^[a-zA-Z0-9_-]+\.(bin|rom|img)$/.test(biosName)) {
       window.EJS_biosUrl='/api/games/bios/'+biosName;
     }
-    // The cached loader takes the filename before '?' for arcade sets and disc images.
-    const needName = /\.(zip|iso|chd|cso|pbp|bin|dosz)$/i.test(gamePath) ||
-      !['gba','gb','nds','nes','snes','n64','segaMD','segaMS','segaGG','atari2600','pce'].includes(gameCore);
-    window.EJS_gameUrl = needName ? `/api/games/rom/${encodeURIComponent(gamePath.split('/').pop())}?id=${encodeURIComponent(libraryId)}`
-                                  : `/api/files/raw?path=${encodeURIComponent(gamePath)}`;
+    // Route all library games through /api/games/rom/<filename> so edge SSD cache & 6-lane striped download apply uniformly.
+    const romFileName = encodeURIComponent((gamePath.split('/').pop() || 'game.rom'));
+    window.EJS_gameUrl = libraryId
+      ? `/api/games/rom/${romFileName}?id=${encodeURIComponent(libraryId)}`
+      : `/api/files/raw?path=${encodeURIComponent(gamePath)}`;
     if (romRev) window.EJS_gameUrl += '&rev=' + romRev;
     // Avoid writing large disc images into mobile storage alongside save backups.
     window.EJS_CacheLimit = isTouchEnv ? 256 * 1024 * 1024 : 1024 * 1024 * 1024;
@@ -1372,13 +1390,54 @@
       }
     }, 15000);
 
+    // Live download progress & speed feedback for core/ROM loading before game starts
+    (function hookStartupDownloadProgress() {
+      const wrap = document.getElementById("ld-prog-wrap");
+      const bar = document.getElementById("ld-prog-bar");
+      const meta = document.getElementById("ld-prog-meta");
+      const sub = document.getElementById("ld-sub");
+      if (!wrap || !bar || !meta || !window.XMLHttpRequest) return;
+      const origOpen = XMLHttpRequest.prototype.open;
+      const origSend = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function(method, url) {
+        this._novaTrackUrl = typeof url === "string" ? url : String(url || "");
+        return origOpen.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function() {
+        const u = this._novaTrackUrl || "";
+        if (!gameStarted && (u.includes("/api/games/rom/") || u.includes("/api/games/ejs/"))) {
+          const isRom = u.includes("/api/games/rom/");
+          const startedAt = performance.now();
+          this.addEventListener("progress", (e) => {
+            if (gameStarted || !e.loaded) return;
+            const elapsed = Math.max(0.05, (performance.now() - startedAt) / 1000);
+            const kbps = e.loaded / 1024 / elapsed;
+            const spd = kbps >= 1024 ? `${(kbps / 1024).toFixed(2)} MB/s` : `${Math.round(kbps)} KB/s`;
+            wrap.style.display = "flex";
+            if (isRom && sub) sub.textContent = "正在下载游戏卡带…";
+            else if (u.includes(".data") || u.includes(".wasm")) {
+              if (sub) sub.textContent = "正在拉取模拟器核心…";
+            }
+            if (e.lengthComputable && e.total > 0) {
+              const pct = Math.min(100, Math.round((e.loaded / e.total) * 100));
+              bar.style.width = `${pct}%`;
+              meta.textContent = `${pct}% · ${fmtBytes(e.loaded)} / ${fmtBytes(e.total)} · ${spd}`;
+            } else {
+              bar.style.width = "65%";
+              meta.textContent = `已下载 ${fmtBytes(e.loaded)} · ${spd}`;
+            }
+          });
+        }
+        return origSend.apply(this, arguments);
+      };
+    })();
+
     // Load EmulatorJS loader script
     function loadEngine(attempt=0) {
       if (!attempt && cdnMode === 'local') {
         for (const [file, as] of [['emulator.min.js','script'], ['emulator.min.css','style'], ['localization/zh-CN.json','fetch']]) {
           const hint = document.createElement('link');
           hint.rel = 'preload'; hint.as = as; hint.href = dataBase + file;
-          if (as === 'fetch') hint.crossOrigin = 'anonymous';
           document.head.append(hint);
         }
       }

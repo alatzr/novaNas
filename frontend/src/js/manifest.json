@@ -85,7 +85,7 @@
     "bills": {
       "files": ["modules/bills.js"],
       "pages": ["bills"],
-      "exports": ["loadBills"]
+      "exports": ["loadBills", "lockBillsPage"]
     },
     "rootctl": {
       "files": ["modules/rootctl.js"],

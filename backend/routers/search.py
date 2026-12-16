@@ -1,6 +1,7 @@
 """Global search (Command Palette) & SQLite WAL/FTS5 status routes."""
 
 from ..core import db
+from ..core.auth import is_bills_unlocked_headers
 from ..core.http import RequestContext
 from ..core.router import Router
 
@@ -13,7 +14,16 @@ def api_search(ctx: RequestContext):
     except (TypeError, ValueError):
         limit = 30
     try:
+        bills_unlocked = is_bills_unlocked_headers(ctx.handler.headers)
         res = db.search_all(q, scope=scope, limit=limit)
+        if not bills_unlocked and isinstance(res, dict):
+            if isinstance(res.get("results"), list):
+                res["results"] = [r for r in res["results"] if r.get("scope") != "bills"]
+                res["total"] = len(res["results"])
+            if isinstance(res.get("counts"), dict) and "bills" in res["counts"]:
+                res["counts"]["bills"] = 0
+            if scope == "bills":
+                res["bills_locked"] = True
         ctx.send_json(res)
     except Exception as e:
         ctx.send_json({"ok": False, "error": f"搜索失败: {e}"}, 500)

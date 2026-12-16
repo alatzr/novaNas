@@ -2,11 +2,11 @@
   "generator": "novanas/frontend/build.mjs",
   "assets": {
     "style.css": {
-      "version": "5be10794ff",
-      "url": "/style.css?v=5be10794ff",
-      "bytes": 473168,
-      "gzipBytes": 77507,
-      "lines": 19432,
+      "version": "7745e952fa",
+      "url": "/style.css?v=7745e952fa",
+      "bytes": 478504,
+      "gzipBytes": 78413,
+      "lines": 19657,
       "moduleCount": 35,
       "modules": [
         "00-tokens.css",
@@ -47,11 +47,11 @@
       ]
     },
     "app.js": {
-      "version": "ca02c5b363",
-      "url": "/app.js?v=ca02c5b363",
-      "bytes": 538355,
-      "gzipBytes": 130651,
-      "lines": 12725,
+      "version": "7268a882df",
+      "url": "/app.js?v=7268a882df",
+      "bytes": 538471,
+      "gzipBytes": 130686,
+      "lines": 12728,
       "moduleCount": 19,
       "modules": [
         "core/dom.js",
@@ -76,10 +76,10 @@
       ]
     },
     "index.html": {
-      "version": "1d20eea0f6",
-      "bytes": 420441,
-      "gzipBytes": 80939,
-      "lines": 6417,
+      "version": "779718f4f3",
+      "bytes": 423623,
+      "gzipBytes": 81602,
+      "lines": 6455,
       "partialCount": 37,
       "partials": [
         "partials/login.html",
@@ -145,10 +145,10 @@
       "gzipBytes": 262
     },
     "sw.js": {
-      "version": "7f56ebdc77",
+      "version": "a9d22f80a3",
       "url": "/static/sw.js",
       "bytes": 1947,
-      "gzipBytes": 848
+      "gzipBytes": 845
     }
   },
   "chunks": {
@@ -223,11 +223,11 @@
       ]
     },
     "camera": {
-      "version": "321cae7cc4",
-      "url": "/static/chunks/camera.js?v=321cae7cc4",
+      "version": "ec0406a09b",
+      "url": "/static/chunks/camera.js?v=ec0406a09b",
       "file": "chunks/camera.js",
-      "bytes": 64375,
-      "gzipBytes": 16096,
+      "bytes": 81116,
+      "gzipBytes": 20163,
       "pages": [
         "camera"
       ],
@@ -236,11 +236,11 @@
       ]
     },
     "games": {
-      "version": "9b05d1e3b8",
-      "url": "/static/chunks/games.js?v=9b05d1e3b8",
+      "version": "18bb05cf0a",
+      "url": "/static/chunks/games.js?v=18bb05cf0a",
       "file": "chunks/games.js",
-      "bytes": 36103,
-      "gzipBytes": 10279,
+      "bytes": 38109,
+      "gzipBytes": 10824,
       "pages": [
         "games"
       ],
@@ -249,11 +249,11 @@
       ]
     },
     "bills": {
-      "version": "9956cda795",
-      "url": "/static/chunks/bills.js?v=9956cda795",
+      "version": "0f9e506fd7",
+      "url": "/static/chunks/bills.js?v=0f9e506fd7",
       "file": "chunks/bills.js",
-      "bytes": 31047,
-      "gzipBytes": 9111,
+      "bytes": 39147,
+      "gzipBytes": 10655,
       "pages": [
         "bills"
       ],

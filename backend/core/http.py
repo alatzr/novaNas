@@ -394,7 +394,9 @@ class NovaNASHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
 
-        file_size = os.path.getsize(full)
+        st = os.stat(full)
+        file_size = st.st_size
+        etag = f'W/"{file_size:x}-{st.st_mtime_ns:x}"'
         ctype, _ = mimetypes.guess_type(full)
         ext = os.path.splitext(full)[1].lower()
         if ext == ".pdf":
@@ -408,6 +410,18 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 ctype = "application/octet-stream"
 
         range_hdr = self.headers.get("Range")
+        is_game_rom = self.path.startswith("/api/games/rom/") or ("rev=" in self.path)
+        cache_ctrl = "private, max-age=604800" if (is_game_rom and not force_download) else ""
+
+        inm = (self.headers.get("If-None-Match") or "").strip()
+        if not range_hdr and not force_download and inm and (inm == etag or etag in inm):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            if cache_ctrl:
+                self.send_header("Cache-Control", cache_ctrl)
+            self.end_headers()
+            return
+
         start = 0
         end = file_size - 1
         status = 200
@@ -441,6 +455,9 @@ class NovaNASHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(length))
+        self.send_header("ETag", etag)
+        if cache_ctrl:
+            self.send_header("Cache-Control", cache_ctrl)
         if status == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
         fname = quote(os.path.basename(full))

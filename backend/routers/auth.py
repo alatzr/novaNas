@@ -13,6 +13,15 @@ from ..core.telemetry import get_lan_ip
 router = Router()
 
 
+@router.get("/api/auth/verify", auth="session")
+def auth_verify(ctx: RequestContext):
+    """Lightweight session verification endpoint for edge caches / reverse proxies."""
+    ctx.handler.send_response(204)
+    ctx.handler.send_header("Cache-Control", "no-store")
+    ctx.handler.send_header("Content-Length", "0")
+    ctx.handler.end_headers()
+
+
 @router.get("/api/auth/status", auth="public")
 def auth_status(ctx: RequestContext):
     h = ctx.handler

@@ -193,7 +193,7 @@ def game_locked(fn):
             return fn(*args, **kwargs)
     return locked
 
-_games_scan_cache = {"root": "", "ts": 0.0, "items": None}
+_games_scan_cache = {"root": "", "ts": 0.0, "items": None, "rev": 0}
 _ejs_locks_guard = threading.Lock()
 _ejs_file_locks = {}
 _wol_lock = threading.Lock()
@@ -345,6 +345,7 @@ def patch_game(root, gid, changes):
         for i, item in enumerate(items):
             if item['id'] == gid:
                 items[i] = {**item, **changes}
+                _games_scan_cache['rev'] += 1
                 break
 
 
@@ -356,6 +357,7 @@ def refresh_save_cache(root, gid):
             saves = [v for v in list_game_saves(root, gid) if v['exists']]
             item.update(has_save=bool(saves), save_count=len(saves),
                         save_mtime=max((v['mtime'] for v in saves), default=0))
+            _games_scan_cache['rev'] += 1
             break
 
 
@@ -417,6 +419,14 @@ def invalidate_games_cache():
     with _games_lock:
         _games_scan_cache["items"] = None
         _games_scan_cache["ts"] = 0.0
+        _games_scan_cache["rev"] += 1
+
+
+def get_games_cache_rev(nas_root: str) -> int:
+    with _games_lock:
+        if _games_scan_cache["items"] is not None and _games_scan_cache["root"] == nas_root and (time.time() - _games_scan_cache["ts"]) < 300.0:
+            return int(_games_scan_cache["rev"])
+        return 0
 
 
 @game_locked
@@ -427,7 +437,7 @@ def scan_games(nas_root: str, force_refresh: bool = False) -> list:
             if (
                 _games_scan_cache["items"] is not None
                 and _games_scan_cache["root"] == nas_root
-                and (now - _games_scan_cache["ts"]) < 60.0
+                and (now - _games_scan_cache["ts"]) < 300.0
             ):
                 return _games_scan_cache["items"]
     games_root = _games_root(nas_root)
@@ -587,6 +597,7 @@ def scan_games(nas_root: str, force_refresh: bool = False) -> list:
         _games_scan_cache["root"] = nas_root
         _games_scan_cache["ts"] = time.time()
         _games_scan_cache["items"] = items
+        _games_scan_cache["rev"] += 1
     return items
 
 
@@ -617,6 +628,7 @@ def update_game_meta(nas_root: str, payload: dict) -> dict:
                 except (ValueError, TypeError):
                     pass
             _save_json(_games_meta_path(nas_root), meta)
+            _games_scan_cache["rev"] += 1
             return {"ok": True, "settings": st}
 
         gid = re.sub(r"[^a-zA-Z0-9_-]+", "", str(payload.get("id") or ""))[:32]

@@ -1,7 +1,9 @@
 """Domain routes for Retro Games / Fun Features (/api/games/*)."""
 
+import gzip
 import os
 import tempfile
+import threading
 from urllib.parse import unquote
 
 from ..core.config import NAS_ROOT
@@ -12,22 +14,42 @@ from ..services import comics_service, domain
 
 router = Router()
 
+_EJS_GZIP_EXTS = {".js", ".mjs", ".css", ".json", ".svg", ".wasm", ".html"}
+_EJS_GZ_CACHE: dict[tuple[str, int, int], bytes] = {}
+_EJS_GZ_LOCK = threading.Lock()
+
 
 @router.get("/api/games/list")
 def games_list(ctx: RequestContext):
     fun_features = domain.fun_features()
     force = ctx.q("refresh", "0") == "1"
+    games = fun_features.scan_games(NAS_ROOT, force_refresh=force)
+    ejs_stats = fun_features.get_ejs_cache_stats(NAS_ROOT)
+    bios = fun_features.game_bios(NAS_ROOT)
+    rev = fun_features.get_games_cache_rev(NAS_ROOT)
+    bios_cnt = sum(len(v) for v in bios.values())
+    etag = f'W/"games-{rev}-{len(games)}-{ejs_stats.get("files", 0)}-{ejs_stats.get("size", 0)}-{bios_cnt}"'
+    inm = (ctx.handler.headers.get("If-None-Match") or "").strip()
+    if not force and inm and (inm == etag or etag in inm):
+        ctx.handler.send_response(304)
+        ctx.handler.send_header("ETag", etag)
+        ctx.handler.send_header("Cache-Control", "private, no-cache")
+        ctx.handler.end_headers()
+        return
     meta = fun_features.load_games_meta(NAS_ROOT)
-    ctx.send_json({
-        "games": fun_features.scan_games(NAS_ROOT, force_refresh=force),
-        "settings": meta.get("settings", {}),
-        "ejs_cache": fun_features.get_ejs_cache_stats(NAS_ROOT),
-        "cores": fun_features.CORE_LABELS,
-        'engines': fun_features.GAME_ENGINES,
-        'folders': {v[1]: v[0] for v in fun_features.PLATFORM_FORMATS.values()},
-        'bios': fun_features.game_bios(NAS_ROOT),
-        'bios_names': fun_features.BIOS_FILES,
-    })
+    ctx.send_json(
+        {
+            "games": games,
+            "settings": meta.get("settings", {}),
+            "ejs_cache": ejs_stats,
+            "cores": fun_features.CORE_LABELS,
+            'engines': fun_features.GAME_ENGINES,
+            'folders': {v[1]: v[0] for v in fun_features.PLATFORM_FORMATS.values()},
+            'bios': bios,
+            'bios_names': fun_features.BIOS_FILES,
+        },
+        extra_headers=[("ETag", etag), ("Cache-Control", "private, no-cache")],
+    )
 
 
 @router.get("/api/games/saves")
@@ -272,10 +294,53 @@ def games_ejs_asset(ctx: RequestContext):
         def proxy_url():
             return (comics_service.load_pica_config().get("proxy") or "").strip()
         fp, ctype, hit = domain.fun_features().fetch_ejs_asset(NAS_ROOT, rel_asset, proxy_url=proxy_url)
-        fsize = os.path.getsize(fp)
+        st = os.stat(fp)
+        fsize = st.st_size
+        etag = f'W/"{fsize:x}-{st.st_mtime_ns:x}"'
+        inm = (h.headers.get("If-None-Match") or "").strip()
+        if inm and (inm == etag or etag in inm):
+            h.send_response(304)
+            h.send_header("ETag", etag)
+            h.send_header("Cache-Control", "public, max-age=2592000")
+            h.send_header("X-EJS-Cache", "HIT" if hit else "MISS")
+            h.end_headers()
+            return
+
+        ext = os.path.splitext(fp)[1].lower()
+        ae = (h.headers.get("Accept-Encoding") or "").lower()
+        can_gzip = (ext in _EJS_GZIP_EXTS) and (1024 <= fsize <= 6 * 1024 * 1024)
+        use_gzip = can_gzip and ("gzip" in ae)
+
+        if use_gzip:
+            ckey = (fp, fsize, st.st_mtime_ns)
+            with _EJS_GZ_LOCK:
+                gz_bytes = _EJS_GZ_CACHE.get(ckey)
+            if gz_bytes is None:
+                with open(fp, "rb") as f:
+                    gz_bytes = gzip.compress(f.read(), compresslevel=5)
+                with _EJS_GZ_LOCK:
+                    if len(_EJS_GZ_CACHE) >= 24:
+                        _EJS_GZ_CACHE.clear()
+                    _EJS_GZ_CACHE[ckey] = gz_bytes
+            h.send_response(200)
+            h.send_header("Content-Type", ctype)
+            h.send_header("Content-Encoding", "gzip")
+            h.send_header("Vary", "Accept-Encoding")
+            h.send_header("Content-Length", str(len(gz_bytes)))
+            h.send_header("ETag", etag)
+            h.send_header("Cache-Control", "public, max-age=2592000")
+            h.send_header("X-EJS-Cache", "HIT" if hit else "MISS")
+            h.end_headers()
+            if h.command != "HEAD":
+                h.wfile.write(gz_bytes)
+            return
+
         h.send_response(200)
         h.send_header("Content-Type", ctype)
+        if can_gzip:
+            h.send_header("Vary", "Accept-Encoding")
         h.send_header("Content-Length", str(fsize))
+        h.send_header("ETag", etag)
         h.send_header("Cache-Control", "public, max-age=2592000")
         h.send_header("X-EJS-Cache", "HIT" if hit else "MISS")
         h.end_headers()

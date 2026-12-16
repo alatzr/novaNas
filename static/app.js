@@ -5218,7 +5218,7 @@
 
   /* ====== [module: core/router.js] ====== */
   // ================= Lazy Chunk Loader & Bridge =================
-  const CHUNK_URLS = {"fitness":"/static/chunks/fitness.js?v=30f434ecc1","imgstudio":"/static/chunks/imgstudio.js?v=6c3f7bb885","anime":"/static/chunks/anime.js?v=d232f03ced","comics":"/static/chunks/comics.js?v=28426188b9","books":"/static/chunks/books.js?v=d8f9de28cc","camera":"/static/chunks/camera.js?v=321cae7cc4","games":"/static/chunks/games.js?v=9b05d1e3b8","bills":"/static/chunks/bills.js?v=9956cda795","rootctl":"/static/chunks/rootctl.js?v=a123ecfb7e","ytdlp":"/static/chunks/ytdlp.js?v=5c20874d88","hot-privacy-wol":"/static/chunks/hot-privacy-wol.js?v=7e8d500b97"};
+  const CHUNK_URLS = {"fitness":"/static/chunks/fitness.js?v=30f434ecc1","imgstudio":"/static/chunks/imgstudio.js?v=6c3f7bb885","anime":"/static/chunks/anime.js?v=d232f03ced","comics":"/static/chunks/comics.js?v=28426188b9","books":"/static/chunks/books.js?v=d8f9de28cc","camera":"/static/chunks/camera.js?v=ec0406a09b","games":"/static/chunks/games.js?v=18bb05cf0a","bills":"/static/chunks/bills.js?v=0f9e506fd7","rootctl":"/static/chunks/rootctl.js?v=a123ecfb7e","ytdlp":"/static/chunks/ytdlp.js?v=5c20874d88","hot-privacy-wol":"/static/chunks/hot-privacy-wol.js?v=7e8d500b97"};
   const PAGE_TO_CHUNK = {
     fitness: "fitness",
     imgstudio: "imgstudio",
@@ -5406,6 +5406,9 @@
     }
     if (name !== "camera" && loadedChunks.camera) {
       loadedChunks.camera.stopCameraPage?.();
+    }
+    if (name !== "bills" && loadedChunks.bills) {
+      loadedChunks.bills.lockBillsPage?.({ silent: true });
     }
     syncSystemPolling();
     if (typeof syncNotesLive === "function") syncNotesLive();

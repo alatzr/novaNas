@@ -180,11 +180,15 @@
           .map((g) => {
             const pt = fmtPlayTime(g.play_seconds);
             const meta = [g.platform, fmtRelativeTime(g.last_played), pt ? `已玩 ${pt}` : ""].filter(Boolean).join(" · ");
+            const thumb = g.cover ? `<img src="${g.cover}" alt="" loading="lazy" />` : `🕹️`;
             return `
               <a class="game-recent-item" href="${buildPlayUrl(g)}${g.has_save ? "&autoload=latest" : ""}">
-                <div class="game-recent-info">
-                  <div class="game-recent-name">${escapeHtml(g.name)}</div>
-                  <div class="game-recent-meta">${escapeHtml(meta)}</div>
+                <div class="game-recent-left">
+                  <div class="game-recent-thumb">${thumb}</div>
+                  <div class="game-recent-info">
+                    <div class="game-recent-name">${escapeHtml(g.name)}</div>
+                    <div class="game-recent-meta">${escapeHtml(meta)}</div>
+                  </div>
                 </div>
                 <span class="game-recent-play">▶ 继续</span>
               </a>
@@ -412,12 +416,32 @@
   try { setListMode(localStorage.getItem('games-list-mode')==='true'); } catch {}
   $('#games-view-toggle').onclick=()=>setListMode(!$('#games-grid').classList.contains('is-list'));
   window.addEventListener('pageshow',e=>{ if(e.persisted && $('#page-games')?.classList.contains('active')) loadGames(); });
+  let gamesListEtag = "";
   async function loadGames(forceRefresh = false) {
     const request=++libraryRequest;
     const grid = $("#games-grid");
     if (!grid) return;
     try {
-      const data = await api(forceRefresh ? "/api/games/list?refresh=1" : "/api/games/list");
+      const url = forceRefresh ? "/api/games/list?refresh=1" : "/api/games/list";
+      const headers = {};
+      if (!forceRefresh && gamesListEtag && gamesState.all.length) {
+        headers["If-None-Match"] = gamesListEtag;
+      }
+      const resp = await fetch(url, { credentials: "same-origin", headers });
+      if (request !== libraryRequest) return;
+      if (resp.status === 304 && gamesState.all.length) {
+        renderGamesStatsAndSettings();
+        renderGamesFilters();
+        renderGamesView();
+        return;
+      }
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err.error || `HTTP ${resp.status}`);
+      }
+      const nextEtag = resp.headers.get("ETag") || "";
+      if (nextEtag) gamesListEtag = nextEtag;
+      const data = await resp.json();
       if (request!==libraryRequest) return;
       gamesState.all = data.games || [];
       if (data.settings) gamesState.settings = data.settings;
@@ -744,10 +768,32 @@
     e.target.value = "";
   });
 
+  let _gamesSearchTimer = null;
   $("#games-search-input")?.addEventListener("input", (e) => {
     gamesState.search = e.target.value || "";
     gamesState.page = 1;
-    renderGamesView();
+    clearTimeout(_gamesSearchTimer);
+    _gamesSearchTimer = setTimeout(() => renderGamesView(), 110);
+  });
+  $("#btn-games-random")?.addEventListener("click", () => {
+    const pool = gamesState.filteredList.length ? gamesState.filteredList : gamesState.all;
+    if (!pool.length) return toast("当前筛选下暂无游戏");
+    const idx = Math.floor(Math.random() * pool.length);
+    const pick = pool[idx];
+    const targetPage = Math.floor(idx / gamesState.pageSize) + 1;
+    if (gamesState.page !== targetPage) {
+      gamesState.page = targetPage;
+      renderGamesView();
+    }
+    const card = $(`#games-grid .game-card[data-gid="${CSS.escape(pick.id)}"]`);
+    if (card) {
+      card.scrollIntoView({ behavior: "smooth", block: "center" });
+      card.classList.remove("is-picked");
+      void card.offsetWidth;
+      card.classList.add("is-picked");
+      setTimeout(() => card.classList.remove("is-picked"), 2400);
+    }
+    toast(`🎲 为你挑中：${pick.name} (${pick.platform})`);
   });
   $("#games-sort-select")?.addEventListener("change", (e) => {
     gamesState.sort = e.target.value || "recent";

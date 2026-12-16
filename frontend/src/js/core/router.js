@@ -188,6 +188,9 @@
     if (name !== "camera" && loadedChunks.camera) {
       loadedChunks.camera.stopCameraPage?.();
     }
+    if (name !== "bills" && loadedChunks.bills) {
+      loadedChunks.bills.lockBillsPage?.({ silent: true });
+    }
     syncSystemPolling();
     if (typeof syncNotesLive === "function") syncNotesLive();
     else if (name === "home") loadNotes();

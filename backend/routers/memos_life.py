@@ -11,6 +11,15 @@ import time
 from urllib.parse import quote
 
 from ..core import db
+from ..core.auth import (
+    BILLS_UNLOCK_COOKIE,
+    BILLS_UNLOCK_TTL,
+    change_bills_pin,
+    is_bills_default_pin_changed,
+    is_bills_unlocked_headers,
+    make_bills_unlock_token,
+    verify_bills_pin,
+)
 from ..core.config import CONFIG, DATA_DIR, NAS_ROOT
 from ..core.http import RequestContext
 from ..core.router import Router
@@ -399,9 +408,83 @@ def memos_ai(ctx: RequestContext):
         ctx.send_json({"error": f"AI 助手调用失败: {e}"}, 502)
 
 
-# ---- Bills ----
+# ---- Bills (Protected by independent PIN lock; default PIN: 0000) ----
+def _bills_unlock_cookie_header(max_age: int = BILLS_UNLOCK_TTL) -> str:
+    if max_age <= 0:
+        return f"{BILLS_UNLOCK_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
+    tok = make_bills_unlock_token()
+    return f"{BILLS_UNLOCK_COOKIE}={tok}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}"
+
+
+def _require_bills_unlocked(ctx: RequestContext) -> bool:
+    if is_bills_unlocked_headers(ctx.handler.headers):
+        return True
+    ctx.send_json({"error": "账单已锁定，请先输入密码解锁", "bills_locked": True}, 403)
+    return False
+
+
+@router.get("/api/bills/lock/status")
+def bills_lock_status(ctx: RequestContext):
+    unlocked = is_bills_unlocked_headers(ctx.handler.headers)
+    ctx.send_json({
+        "ok": True,
+        "locked": not unlocked,
+        "unlocked": unlocked,
+        "default_pin_changed": is_bills_default_pin_changed(),
+    })
+
+
+@router.post("/api/bills/unlock")
+def bills_unlock(ctx: RequestContext):
+    body = ctx.read_json()
+    pin = str(body.get("password") or "")
+    ok, retry_after = verify_bills_pin(pin)
+    if retry_after > 0:
+        ctx.send_json({"ok": False, "error": f"密码错误次数过多，请 {retry_after} 秒后再试", "retry_after": retry_after}, 429)
+        return
+    if not ok:
+        ctx.send_json({"ok": False, "error": "账单密码错误"}, 401)
+        return
+    ctx.send_json(
+        {"ok": True, "unlocked": True, "default_pin_changed": is_bills_default_pin_changed()},
+        200,
+        extra_headers=[("Set-Cookie", _bills_unlock_cookie_header())],
+    )
+
+
+@router.post("/api/bills/lock")
+def bills_lock(ctx: RequestContext):
+    ctx.send_json(
+        {"ok": True, "locked": True},
+        200,
+        extra_headers=[("Set-Cookie", _bills_unlock_cookie_header(0))],
+    )
+
+
+@router.post("/api/bills/password")
+def bills_change_password(ctx: RequestContext):
+    body = ctx.read_json()
+    old_pin = str(body.get("old_password") or "")
+    new_pin = str(body.get("new_password") or "")
+    try:
+        change_bills_pin(old_pin, new_pin)
+    except PermissionError as e:
+        ctx.send_json({"ok": False, "error": str(e)}, 429)
+        return
+    except ValueError as e:
+        ctx.send_json({"ok": False, "error": str(e)}, 400)
+        return
+    ctx.send_json(
+        {"ok": True, "default_pin_changed": True},
+        200,
+        extra_headers=[("Set-Cookie", _bills_unlock_cookie_header())],
+    )
+
+
 @router.get("/api/bills")
 def bills_summary(ctx: RequestContext):
+    if not _require_bills_unlocked(ctx):
+        return
     life_tools = domain.life_tools()
     month = ctx.q("month", "")
     ctx.send_json(life_tools.get_bills_summary(DATA_DIR, month=month))
@@ -409,6 +492,8 @@ def bills_summary(ctx: RequestContext):
 
 @router.get("/api/bills/export")
 def bills_export(ctx: RequestContext):
+    if not _require_bills_unlocked(ctx):
+        return
     life_tools = domain.life_tools()
     month = ctx.q("month", "")
     csv_txt = life_tools.export_bills_csv(DATA_DIR, month=month).encode("utf-8")
@@ -423,6 +508,8 @@ def bills_export(ctx: RequestContext):
 
 @router.post("/api/bills/add")
 def bills_add(ctx: RequestContext):
+    if not _require_bills_unlocked(ctx):
+        return
     life_tools = domain.life_tools()
     body = ctx.read_json()
     try:
@@ -440,6 +527,8 @@ def bills_add(ctx: RequestContext):
 
 @router.post("/api/bills/ai-parse")
 def bills_ai_parse(ctx: RequestContext):
+    if not _require_bills_unlocked(ctx):
+        return
     life_tools = domain.life_tools()
     body = ctx.read_json()
     txt = str(body.get("text") or "").strip()
@@ -467,6 +556,8 @@ def bills_ai_parse(ctx: RequestContext):
 
 @router.post("/api/bills/update")
 def bills_update(ctx: RequestContext):
+    if not _require_bills_unlocked(ctx):
+        return
     life_tools = domain.life_tools()
     body = ctx.read_json()
     bid = str(body.get("id") or "")
@@ -492,6 +583,8 @@ def bills_update(ctx: RequestContext):
 
 @router.post("/api/bills/ai-insight")
 def bills_ai_insight(ctx: RequestContext):
+    if not _require_bills_unlocked(ctx):
+        return
     life_tools = domain.life_tools()
     body = ctx.read_json()
     month = str(body.get("month") or "")
@@ -515,6 +608,8 @@ def bills_ai_insight(ctx: RequestContext):
 
 @router.post("/api/bills/delete")
 def bills_delete(ctx: RequestContext):
+    if not _require_bills_unlocked(ctx):
+        return
     life_tools = domain.life_tools()
     body = ctx.read_json()
     bid = str(body.get("id") or "").strip()
@@ -533,6 +628,8 @@ def bills_delete(ctx: RequestContext):
 
 @router.post("/api/bills/budget")
 def bills_budget(ctx: RequestContext):
+    if not _require_bills_unlocked(ctx):
+        return
     life_tools = domain.life_tools()
     body = ctx.read_json()
     try:

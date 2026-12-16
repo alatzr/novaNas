@@ -69,7 +69,7 @@ DEFAULT_CAMERA_CONFIG: Dict[str, Any] = {
 
 _VIEWER_IDLE_GRACE = 4.0
 _AUDIO_IDLE_GRACE = 2.0
-_TALK_IDLE_GRACE = 1.6
+_TALK_IDLE_GRACE = 8.0
 _THERMAL_THROTTLE_C = 43.0
 
 _lock = threading.RLock()
@@ -112,23 +112,29 @@ _worker_stop = threading.Event()
 _worker_generation: int = 0
 _native_proc: Optional[subprocess.Popen] = None
 
-# Live audio listen hub (on-demand NovaAudioDaemon capture)
+# Live audio listen hub (on-demand NovaAudioDaemon capture, 20ms / 320B u-law chunks)
 _audio_lock = threading.RLock()
 _audio_cond = threading.Condition(_audio_lock)
 _audio_listeners: int = 0
 _audio_last_listener_ts: float = 0.0
 _audio_seq: int = 0
-_audio_ring: Deque[Tuple[int, bytes]] = collections.deque(maxlen=40)
+_audio_ring: Deque[Tuple[int, bytes]] = collections.deque(maxlen=60)
 _audio_thread: Optional[threading.Thread] = None
 _audio_proc: Optional[subprocess.Popen] = None
 _audio_error: str = ""
 
-# Talkback speaker state (on-demand NovaAudioDaemon play)
+# Talkback speaker state (on-demand NovaAudioDaemon play_ulaw / play with bounded non-blocking queue)
 _talk_lock = threading.Lock()
+_talk_cond = threading.Condition(_talk_lock)
 _talk_proc: Optional[subprocess.Popen] = None
+_talk_proc_mode: str = "ulaw"
 _talk_last_ts: float = 0.0
 _talk_active: bool = False
-_talk_reaper_started: bool = False
+_talk_queue: Deque[bytes] = collections.deque()
+_talk_queued_bytes: int = 0
+_talk_writer_thread: Optional[threading.Thread] = None
+_TALK_MAX_QUEUE_BYTES = 5760   # 360ms cap @ 16 kHz u-law (prevents latency snowballing!)
+_TALK_TRIM_TO_BYTES = 2560     # Trim to freshest 160ms on network burst
 
 # Battery telemetry cache
 _batt_cache: Dict[str, Any] = {}
@@ -800,7 +806,7 @@ def _audio_capture_loop() -> None:
             with _audio_lock:
                 _audio_error = ""
             while _should_audio_run():
-                chunk = stdout.read(640) if stdout else b""
+                chunk = stdout.read(320) if stdout else b""
                 if not chunk:
                     break
                 with _audio_cond:
@@ -825,7 +831,7 @@ def _ensure_audio_worker() -> None:
         _audio_thread.start()
 
 
-def audio_ulaw_generator() -> Iterator[bytes]:
+def audio_ulaw_generator(stop_event: Optional[threading.Event] = None, keepalive: bool = True) -> Iterator[bytes]:
     global _audio_listeners, _audio_last_listener_ts
     with _audio_lock:
         _audio_listeners += 1
@@ -833,21 +839,24 @@ def audio_ulaw_generator() -> Iterator[bytes]:
         last_seq = _audio_seq
     _ensure_audio_worker()
     try:
-        while True:
+        while stop_event is None or not stop_event.is_set():
             chunks: List[bytes] = []
             with _audio_cond:
                 if _audio_seq <= last_seq:
-                    _audio_cond.wait(timeout=1.5)
+                    _audio_cond.wait(timeout=0.4 if stop_event is not None else 1.5)
+                if stop_event is not None and stop_event.is_set():
+                    break
                 if _audio_ring:
-                    if _audio_seq - last_seq > 12:
-                        last_seq = _audio_seq - 2
+                    # 20ms per seq: if >360ms behind, jump smoothly to freshest 60ms
+                    if _audio_seq - last_seq > 18:
+                        last_seq = _audio_seq - 3
                     for seq, data in _audio_ring:
                         if seq > last_seq:
                             chunks.append(data)
                             last_seq = seq
             if chunks:
                 yield b"".join(chunks)
-            else:
+            elif keepalive and stop_event is None:
                 yield b"\xff" * 64
     finally:
         with _audio_lock:
@@ -862,14 +871,46 @@ def audio_ulaw_generator() -> Iterator[bytes]:
 
 
 # =========================================================================
-# Two-Way Voice Talkback & TTS Broadcast
+# Two-Way Voice Talkback (Non-Blocking Bounded Queue + u-law) & TTS Broadcast
 # =========================================================================
 
+_ULAW_SEG_END = (0xFF, 0x1FF, 0x3FF, 0x7FF, 0xFFF, 0x1FFF, 0x3FFF, 0x7FFF)
+
+
+def _pcm16_to_ulaw(pcm_bytes: bytes) -> bytes:
+    """Convert 16-bit little-endian mono PCM to 8-bit G.711 u-law."""
+    n = len(pcm_bytes) // 2
+    if n <= 0:
+        return b""
+    samples = struct.unpack(f"<{n}h", pcm_bytes[: n * 2])
+    out = bytearray(n)
+    seg_end = _ULAW_SEG_END
+    for i, s in enumerate(samples):
+        if s < 0:
+            s = -s
+            sign = 0x80
+        else:
+            sign = 0
+        if s > 32635:
+            s = 32635
+        s += 0x84
+        seg = 0
+        while seg < 8 and s > seg_end[seg]:
+            seg += 1
+        if seg >= 8:
+            out[i] = (0x7F ^ sign) & 0xFF
+        else:
+            out[i] = (~((seg << 4) | ((s >> (seg + 3)) & 0x0F) | sign)) & 0xFF
+    return bytes(out)
+
+
 def _close_talk_proc_locked() -> None:
-    global _talk_proc, _talk_active
+    global _talk_proc, _talk_active, _talk_queued_bytes
     proc = _talk_proc
     _talk_proc = None
     _talk_active = False
+    _talk_queue.clear()
+    _talk_queued_bytes = 0
     if proc is not None:
         try:
             if proc.stdin:
@@ -877,7 +918,7 @@ def _close_talk_proc_locked() -> None:
         except OSError:
             pass
         try:
-            proc.wait(timeout=2.0)
+            proc.wait(timeout=1.5)
         except Exception:
             try:
                 proc.kill()
@@ -885,71 +926,171 @@ def _close_talk_proc_locked() -> None:
                 pass
 
 
-def _talk_reaper_loop() -> None:
-    global _talk_reaper_started
-    while True:
-        with _talk_lock:
-            remaining = _TALK_IDLE_GRACE - (time.monotonic() - _talk_last_ts)
-            if _talk_proc is None or remaining <= 0:
-                _talk_reaper_started = False
-                if _talk_proc is not None:
-                    _close_talk_proc_locked()
-                return
-        time.sleep(remaining)
-
-
-def _ensure_talk_proc_locked() -> subprocess.Popen:
-    global _talk_proc, _talk_active, _talk_reaper_started
-    if not _talk_reaper_started:
-        _talk_reaper_started = True
-        threading.Thread(target=_talk_reaper_loop, name="novanas-talk-reaper", daemon=True).start()
-    if _talk_proc is not None and _talk_proc.poll() is None and _talk_proc.stdin is not None:
-        return _talk_proc
+def _spawn_talk_proc(mode: str = "ulaw") -> subprocess.Popen:
     if not _has_native_daemon():
         raise RuntimeError("当前设备不支持原生扬声器对讲")
+    java_mode = "play_ulaw" if mode == "ulaw" else "play"
     shell_cmd = (
         f"{_stage_dex_cmd()} && "
-        f"exec env CLASSPATH='{_STAGE_DEX_PATH}' /system/bin/app_process64 /system/bin NovaAudioDaemon play 16000"
+        f"exec env CLASSPATH='{_STAGE_DEX_PATH}' /system/bin/app_process64 /system/bin NovaAudioDaemon {java_mode} 16000"
     )
-    _talk_proc = subprocess.Popen(
+    return subprocess.Popen(
         ["su", "-c", shell_cmd],
         stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         bufsize=0,
     )
-    _talk_active = True
-    return _talk_proc
+
+
+def _talk_writer_loop() -> None:
+    global _talk_proc, _talk_proc_mode, _talk_active, _talk_queued_bytes, _talk_writer_thread
+    try:
+        while True:
+            payload = b""
+            with _talk_cond:
+                while _talk_active and not _talk_queue:
+                    remaining = _TALK_IDLE_GRACE - (time.monotonic() - _talk_last_ts)
+                    if remaining <= 0:
+                        _close_talk_proc_locked()
+                        return
+                    _talk_cond.wait(timeout=min(remaining, 1.0))
+                if not _talk_active and not _talk_queue:
+                    _close_talk_proc_locked()
+                    return
+                # Batch up to ~60ms (960B) if available to keep writes crisp
+                parts: List[bytes] = []
+                batch_len = 0
+                while _talk_queue and batch_len < 960:
+                    chunk = _talk_queue.popleft()
+                    _talk_queued_bytes = max(0, _talk_queued_bytes - len(chunk))
+                    parts.append(chunk)
+                    batch_len += len(chunk)
+                payload = b"".join(parts)
+                proc = _talk_proc
+                if proc is None or proc.poll() is not None or proc.stdin is None or _talk_proc_mode != "ulaw":
+                    _talk_proc = None
+                    try:
+                        proc = _spawn_talk_proc("ulaw")
+                        _talk_proc = proc
+                        _talk_proc_mode = "ulaw"
+                    except Exception:
+                        _close_talk_proc_locked()
+                        return
+
+            if not payload:
+                continue
+            try:
+                assert proc.stdin is not None
+                proc.stdin.write(payload)
+                proc.stdin.flush()
+            except (BrokenPipeError, OSError):
+                with _talk_lock:
+                    if not _talk_active:
+                        _close_talk_proc_locked()
+                        return
+                    old = _talk_proc
+                    _talk_proc = None
+                if old is not None:
+                    try:
+                        old.kill()
+                    except Exception:
+                        pass
+                try:
+                    new_proc = _spawn_talk_proc("ulaw")
+                    with _talk_lock:
+                        _talk_proc = new_proc
+                        _talk_proc_mode = "ulaw"
+                    assert new_proc.stdin is not None
+                    new_proc.stdin.write(payload)
+                    new_proc.stdin.flush()
+                except Exception:
+                    with _talk_lock:
+                        _close_talk_proc_locked()
+                    return
+    finally:
+        with _talk_lock:
+            _talk_writer_thread = None
+
+
+def _ensure_talk_writer_locked() -> None:
+    global _talk_writer_thread
+    if _talk_writer_thread is not None and _talk_writer_thread.is_alive():
+        return
+    _talk_writer_thread = threading.Thread(target=_talk_writer_loop, name="novanas-talk-writer", daemon=True)
+    _talk_writer_thread.start()
+
+
+def start_talk() -> Dict[str, Any]:
+    """Pre-warm NovaAudioDaemon play_ulaw immediately when user activates talkback."""
+    global _talk_proc, _talk_proc_mode, _talk_active, _talk_last_ts
+    if not _has_native_daemon():
+        raise RuntimeError("当前设备不支持原生扬声器对讲")
+    need_spawn = False
+    with _talk_lock:
+        _talk_active = True
+        _talk_last_ts = time.monotonic()
+        if _talk_proc is None or _talk_proc.poll() is not None or _talk_proc_mode != "ulaw":
+            need_spawn = True
+        _ensure_talk_writer_locked()
+    if need_spawn:
+        proc = _spawn_talk_proc("ulaw")
+        with _talk_lock:
+            if _talk_active and (_talk_proc is None or _talk_proc.poll() is not None):
+                _talk_proc = proc
+                _talk_proc_mode = "ulaw"
+            else:
+                try:
+                    if proc.stdin:
+                        proc.stdin.close()
+                    proc.terminate()
+                except Exception:
+                    pass
+    return {"ok": True}
+
+
+def push_talk_ulaw(ulaw_bytes: bytes) -> Dict[str, Any]:
+    """Non-blocking ingestion of 16 kHz G.711 u-law voice frames into bounded speaker queue."""
+    global _talk_active, _talk_last_ts, _talk_queued_bytes
+    if not ulaw_bytes:
+        return {"ok": True, "bytes": 0}
+    if len(ulaw_bytes) > 128 * 1024:
+        raise ValueError("单次语音分片过大")
+    dropped = 0
+    with _talk_cond:
+        _talk_active = True
+        _talk_last_ts = time.monotonic()
+        _talk_queue.append(ulaw_bytes)
+        _talk_queued_bytes += len(ulaw_bytes)
+        # Hard freshness cap: drop oldest stale audio so latency never snowballs on WAN bursts
+        if _talk_queued_bytes > _TALK_MAX_QUEUE_BYTES:
+            while len(_talk_queue) > 1 and _talk_queued_bytes > _TALK_TRIM_TO_BYTES:
+                old = _talk_queue.popleft()
+                _talk_queued_bytes = max(0, _talk_queued_bytes - len(old))
+                dropped += len(old)
+        _ensure_talk_writer_locked()
+        _talk_cond.notify()
+    return {"ok": True, "bytes": len(ulaw_bytes), "dropped": dropped}
 
 
 def push_talk_pcm(pcm_bytes: bytes) -> Dict[str, Any]:
-    global _talk_last_ts
+    """Backward-compatible 16 kHz 16-bit mono PCM ingestion (converts to u-law & queues non-blockingly)."""
     if not pcm_bytes or len(pcm_bytes) < 2:
         return {"ok": True, "bytes": 0}
     if len(pcm_bytes) > 512 * 1024:
         raise ValueError("单次语音分片过大")
-    even_len = len(pcm_bytes) & ~1
-    payload = pcm_bytes[:even_len]
-    with _talk_lock:
-        proc = _ensure_talk_proc_locked()
-        _talk_last_ts = time.monotonic()
-        try:
-            assert proc.stdin is not None
-            proc.stdin.write(payload)
-            proc.stdin.flush()
-        except (BrokenPipeError, OSError):
-            _close_talk_proc_locked()
-            proc = _ensure_talk_proc_locked()
-            _talk_last_ts = time.monotonic()
-            assert proc.stdin is not None
-            proc.stdin.write(payload)
-            proc.stdin.flush()
-    return {"ok": True, "bytes": even_len}
+    ulaw = _pcm16_to_ulaw(pcm_bytes)
+    res = push_talk_ulaw(ulaw)
+    res["bytes"] = len(pcm_bytes) & ~1
+    return res
 
 
 def stop_talk() -> Dict[str, Any]:
-    with _talk_lock:
+    global _talk_active
+    with _talk_cond:
+        _talk_active = False
         _close_talk_proc_locked()
+        _talk_cond.notify_all()
     return {"ok": True}
 
 
@@ -997,10 +1138,19 @@ def speak_tts(text: str, voice: str = "zh-CN-XiaoxiaoNeural") -> Dict[str, Any]:
                     capture_output=True, timeout=15,
                 )
                 if cp.returncode == 0 and len(cp.stdout) > 64:
-                    pcm = cp.stdout
-                    for off in range(0, len(pcm), 16000):
-                        push_talk_pcm(pcm[off : off + 16000])
                     stop_talk()
+                    proc = _spawn_talk_proc("pcm")
+                    try:
+                        assert proc.stdin is not None
+                        proc.stdin.write(cp.stdout)
+                        proc.stdin.flush()
+                        proc.stdin.close()
+                        proc.wait(timeout=30)
+                    except Exception:
+                        try:
+                            proc.kill()
+                        except Exception:
+                            pass
                     return
         except Exception:
             pass

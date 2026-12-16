@@ -10,6 +10,9 @@
   // ============================================================
   let billsCurrentMonth = "";
   const billsState = {
+    unlocked: false,
+    defaultPinChanged: false,
+    unlocking: false,
     data: null,
     viz: "trend",
     filterDay: "",
@@ -110,7 +113,7 @@
         close();
         renderBills(res.summary);
         toast("账单已更新");
-      } catch (err) { toast(err.message || "更新失败"); }
+      } catch (err) { _handleBillsApiError(err, "更新失败"); }
     };
     box.appendChild(panel);
     document.body.appendChild(box);
@@ -502,15 +505,210 @@
     renderBillsLedger();
   }
 
+  function _setBillsLockError(msg = "") {
+    const errEl = $("#bills-lock-err");
+    if (!errEl) return;
+    if (msg) {
+      errEl.textContent = msg;
+      errEl.classList.remove("hidden");
+      const card = $("#bills-lock-card");
+      if (card) {
+        card.classList.remove("shake");
+        void card.offsetWidth;
+        card.classList.add("shake");
+      }
+    } else {
+      errEl.textContent = "";
+      errEl.classList.add("hidden");
+    }
+  }
+
+  function _clearBillsDomSensitive() {
+    billsState.data = null;
+    if ($("#bills-list")) $("#bills-list").innerHTML = "";
+    if ($("#bills-cat-chart")) $("#bills-cat-chart").innerHTML = "";
+    if ($("#bills-donut-wrap")) $("#bills-donut-wrap").innerHTML = "";
+    if ($("#bills-insight-box")) {
+      $("#bills-insight-box").textContent = "";
+      $("#bills-insight-box").classList.add("hidden");
+    }
+  }
+
+  function showBillsLockGate({ focus = true, error = "" } = {}) {
+    billsState.unlocked = false;
+    $("#bills-content-shell")?.classList.add("hidden");
+    $("#bills-lock-gate")?.classList.remove("hidden");
+    _clearBillsDomSensitive();
+    const inp = $("#bills-pin-input");
+    if (inp) {
+      inp.value = "";
+      inp.type = "password";
+      if (focus && window.matchMedia && window.matchMedia("(pointer: fine)").matches) {
+        setTimeout(() => inp.focus(), 40);
+      }
+    }
+    _setBillsLockError(error);
+  }
+
+  function _handleBillsApiError(err, fallbackMsg = "操作失败") {
+    const msg = err?.message || fallbackMsg;
+    if (err?.status === 403 || msg.includes("账单已锁定")) {
+      showBillsLockGate({ error: "账单访问已锁定，请重新输入密码" });
+      return;
+    }
+    toast(msg);
+  }
+
+  function lockBillsPage({ silent = false } = {}) {
+    const wasUnlocked = billsState.unlocked;
+    showBillsLockGate({ focus: !silent, error: "" });
+    if (wasUnlocked || !silent) {
+      fetch("/api/bills/lock", { method: "POST", credentials: "same-origin", body: "{}" }).catch(() => {});
+    }
+    if (!silent) toast("账单已锁定");
+  }
+
+  async function unlockBillsWithPin(pin) {
+    if (billsState.unlocking) return;
+    const raw = String(pin || "");
+    if (!raw) {
+      _setBillsLockError("请输入账单密码");
+      return;
+    }
+    billsState.unlocking = true;
+    const btn = $("#btn-bills-unlock");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "验证中...";
+    }
+    _setBillsLockError("");
+    try {
+      const res = await api("/api/bills/unlock", {
+        method: "POST",
+        body: JSON.stringify({ password: raw }),
+      });
+      billsState.unlocked = true;
+      billsState.defaultPinChanged = !!res.default_pin_changed;
+      if ($("#bills-pin-input")) $("#bills-pin-input").value = "";
+      $("#bills-lock-gate")?.classList.add("hidden");
+      $("#bills-content-shell")?.classList.remove("hidden");
+      await loadBills(billsCurrentMonth);
+    } catch (err) {
+      _setBillsLockError(err?.message || "账单密码错误");
+      const inp = $("#bills-pin-input");
+      if (inp) {
+        inp.value = "";
+        if (window.matchMedia && window.matchMedia("(pointer: fine)").matches) inp.focus();
+      }
+    } finally {
+      billsState.unlocking = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "解锁进入账单";
+      }
+    }
+  }
+
+  function openBillsPasswordModal() {
+    const box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.64);backdrop-filter:blur(8px);padding:18px";
+    const panel = document.createElement("div");
+    panel.style.cssText = "width:min(390px,94vw);border-radius:18px;background:rgba(18,20,27,.97);border:1px solid rgba(212,180,131,.32);box-shadow:0 24px 70px rgba(0,0,0,.72);color:#f5f2eb;padding:18px 20px;display:flex;flex-direction:column;gap:12px";
+    panel.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <div style="font-size:15px;font-weight:600;color:#f0d9ab;">修改账单独立密码</div>
+        <button type="button" class="icon-btn bp-close">✕</button>
+      </div>
+      <div style="font-size:12px;color:rgba(245,242,235,.62);">支持 4～32 位数字或字符；修改后其他设备需重新输入新密码。</div>
+      <div style="display:flex;flex-direction:column;gap:5px;">
+        <label style="font-size:12px;color:rgba(245,242,235,.72);">当前密码</label>
+        <input type="password" class="input-field bp-old" autocomplete="off" placeholder="请输入当前账单密码" />
+      </div>
+      <div style="display:flex;flex-direction:column;gap:5px;">
+        <label style="font-size:12px;color:rgba(245,242,235,.72);">新密码（4～32 位）</label>
+        <input type="password" class="input-field bp-new" autocomplete="off" placeholder="请输入新密码" />
+      </div>
+      <div style="display:flex;flex-direction:column;gap:5px;">
+        <label style="font-size:12px;color:rgba(245,242,235,.72);">确认新密码</label>
+        <input type="password" class="input-field bp-cfm" autocomplete="off" placeholder="请再次输入新密码" />
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:4px;">
+        <button type="button" class="btn btn-sm btn-soft bp-cancel">取消</button>
+        <button type="button" class="btn btn-sm btn-primary bp-save">保存密码</button>
+      </div>`;
+    const close = () => box.remove();
+    panel.querySelector(".bp-close").onclick = close;
+    panel.querySelector(".bp-cancel").onclick = close;
+    box.onclick = (e) => { if (e.target === box) close(); };
+    panel.querySelector(".bp-save").onclick = async () => {
+      const oldPw = panel.querySelector(".bp-old").value;
+      const newPw = panel.querySelector(".bp-new").value.trim();
+      const cfmPw = panel.querySelector(".bp-cfm").value.trim();
+      if (!oldPw) return toast("请输入当前密码");
+      if (newPw.length < 4 || newPw.length > 32) return toast("新密码长度需为 4～32 位");
+      if (newPw !== cfmPw) return toast("两次输入的新密码不一致");
+      try {
+        await api("/api/bills/password", {
+          method: "POST",
+          body: JSON.stringify({ old_password: oldPw, new_password: newPw }),
+        });
+        billsState.defaultPinChanged = true;
+        close();
+        toast("账单独立密码已修改");
+      } catch (err) {
+        toast(err.message || "修改密码失败");
+      }
+    };
+    box.appendChild(panel);
+    document.body.appendChild(box);
+    setTimeout(() => panel.querySelector(".bp-old")?.focus(), 40);
+  }
+
   async function loadBills(month = "") {
+    if (!billsState.unlocked) {
+      showBillsLockGate({ focus: true, error: "" });
+      return;
+    }
     const dt = $("#bill-date");
     if (dt && !dt.value) dt.value = new Date().toISOString().slice(0, 10);
     try {
       const q = month || billsCurrentMonth;
       const data = await api("/api/bills" + (q ? "?month=" + encodeURIComponent(q) : ""));
+      $("#bills-lock-gate")?.classList.add("hidden");
+      $("#bills-content-shell")?.classList.remove("hidden");
       renderBills(data);
-    } catch (err) { toast(err.message || "加载账单失败"); }
+    } catch (err) {
+      _handleBillsApiError(err, "加载账单失败");
+    }
   }
+
+  // Bills PIN Lock Event Bindings
+  $("#bills-pin-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    unlockBillsWithPin($("#bills-pin-input")?.value || "");
+  });
+  $("#btn-bills-pin-eye")?.addEventListener("click", () => {
+    const inp = $("#bills-pin-input");
+    if (!inp) return;
+    inp.type = inp.type === "password" ? "text" : "password";
+  });
+  $("#bills-keypad")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-bkey]");
+    if (!btn) return;
+    const inp = $("#bills-pin-input");
+    if (!inp) return;
+    const k = btn.dataset.bkey;
+    _setBillsLockError("");
+    if (k === "clear") {
+      inp.value = "";
+    } else if (k === "back") {
+      inp.value = inp.value.slice(0, -1);
+    } else if (inp.value.length < 32) {
+      inp.value += k;
+    }
+  });
+  $("#btn-bills-lock")?.addEventListener("click", () => lockBillsPage({ silent: false }));
+  $("#btn-bills-change-pin")?.addEventListener("click", () => openBillsPasswordModal());
 
   // Bills v2 Event Bindings
   $("#bills-month-select")?.addEventListener("change", (e) => {
@@ -588,7 +786,7 @@
         box.classList.remove("hidden");
       }
     } catch (err) {
-      toast(err.message || "AI 消费分析失败");
+      _handleBillsApiError(err, "AI 消费分析失败");
     } finally {
       btn.disabled = false;
       btn.textContent = "AI 消费分析";
@@ -628,7 +826,7 @@
       $("#bill-note").value = "";
       renderBills(res.summary);
       toast("记账成功");
-    } catch (err) { toast(err.message || "记账失败"); }
+    } catch (err) { _handleBillsApiError(err, "记账失败"); }
   });
   $("#btn-bills-ai-submit")?.addEventListener("click", async () => {
     const inp = $("#bills-ai-input");
@@ -651,7 +849,7 @@
       renderBills(res.summary);
       toast("AI 已整理并写入账单");
     } catch (err) {
-      toast(err.message || "AI 整理失败，请检查 AI 助手配置");
+      _handleBillsApiError(err, "AI 整理失败，请检查 AI 助手配置");
     } finally {
       btn.disabled = false;
       btn.textContent = "AI 整理入账";
@@ -660,5 +858,6 @@
 
   __b.registerChunk("bills", {
     loadBills: typeof loadBills !== "undefined" ? loadBills : undefined,
+    lockBillsPage: typeof lockBillsPage !== "undefined" ? lockBillsPage : undefined,
   });
 })();

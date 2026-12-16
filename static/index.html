@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="/icon.svg?v=20261127gm11" />
   <link rel="apple-touch-icon" href="/icon.svg?v=20261127gm11" />
   <title>NovaNAS</title>
-  <link rel="stylesheet" href="/style.css?v=5be10794ff" />
+  <link rel="stylesheet" href="/style.css?v=7745e952fa" />
 </head>
 <body>
   <div class="ambient-glow"></div>
@@ -2148,11 +2148,12 @@
               </div>
             </div>
 
-            <!-- 搜索与排序 -->
+            <!-- 搜索、排序与随机推荐 -->
             <div class="games-toolbar">
               <div class="games-search-wrap">
                 <input id="games-search-input" class="field-input games-search-input" type="search" placeholder="搜索游戏、标签、收藏夹或平台…" autocomplete="off" />
               </div>
+              <button id="btn-games-random" type="button" class="btn btn-xs btn-soft games-random-btn" title="从当前筛选中随机挑一款游戏">🎲 随便玩</button>
               <select id="games-sort-select" class="select-pill">
                 <option value="recent">最近游玩优先</option>
                 <option value="favorite">收藏优先</option>
@@ -2512,9 +2513,44 @@
           </div>
         </section>
 
-        <!-- 3.7b 账单统计系统 v2 (旗舰账本 + 今日汇总 + 日历热力 + 默认折叠明细) -->
+        <!-- 3.7b 账单统计系统 v2 (独立密码锁 + 旗舰账本 + 今日汇总 + 日历热力 + 默认折叠明细) -->
         <section id="page-bills" class="page">
-          <div class="surface-card bills-shell">
+          <!-- 独立密码锁屏门禁（未解锁时默认显示，严防财务数据闪现） -->
+          <div id="bills-lock-gate" class="bills-lock-gate">
+            <div id="bills-lock-card" class="surface-card bills-lock-card">
+              <div class="bills-lock-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#d4b483" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/><circle cx="12" cy="16" r="1.35" fill="#d4b483" stroke="none"/></svg>
+              </div>
+              <h2 class="bills-lock-title">账单私密锁</h2>
+              <p class="bills-lock-sub">请输入独立访问密码后查看账单与消费统计</p>
+
+              <form id="bills-pin-form" class="bills-pin-form" autocomplete="off">
+                <div class="bills-pin-input-wrap">
+                  <input id="bills-pin-input" type="password" class="field-input bills-pin-input" placeholder="请输入账单密码" autocomplete="off" spellcheck="false" />
+                  <button type="button" id="btn-bills-pin-eye" class="bills-pin-eye" title="显示/隐藏密码" aria-label="显示或隐藏密码">👁</button>
+                </div>
+                <div id="bills-lock-err" class="bills-lock-err hidden"></div>
+                <button type="submit" id="btn-bills-unlock" class="btn btn-primary bills-unlock-btn">解锁进入账单</button>
+              </form>
+
+              <div id="bills-keypad" class="bills-keypad" aria-label="数字快捷键盘">
+                <button type="button" class="bills-key" data-bkey="1">1</button>
+                <button type="button" class="bills-key" data-bkey="2">2</button>
+                <button type="button" class="bills-key" data-bkey="3">3</button>
+                <button type="button" class="bills-key" data-bkey="4">4</button>
+                <button type="button" class="bills-key" data-bkey="5">5</button>
+                <button type="button" class="bills-key" data-bkey="6">6</button>
+                <button type="button" class="bills-key" data-bkey="7">7</button>
+                <button type="button" class="bills-key" data-bkey="8">8</button>
+                <button type="button" class="bills-key" data-bkey="9">9</button>
+                <button type="button" class="bills-key bills-key-fn" data-bkey="clear">清空</button>
+                <button type="button" class="bills-key" data-bkey="0">0</button>
+                <button type="button" class="bills-key bills-key-fn" data-bkey="back">⌫</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="bills-content-shell" class="surface-card bills-shell hidden">
             <!-- 顶栏 -->
             <div class="card-title-row bills-head-row">
               <div class="bills-title-block">
@@ -2528,6 +2564,8 @@
                 <select id="bills-month-select" class="select-pill"></select>
                 <button type="button" id="btn-bills-insight" class="btn btn-xs btn-soft">AI 消费分析</button>
                 <button type="button" id="btn-bills-export" class="btn btn-xs btn-soft">导出 CSV</button>
+                <button type="button" id="btn-bills-change-pin" class="btn btn-xs btn-soft">修改密码</button>
+                <button type="button" id="btn-bills-lock" class="btn btn-xs btn-soft" title="立即锁定账单">🔒 锁定</button>
               </div>
             </div>
 
@@ -6405,7 +6443,7 @@
   <div id="context-menu" class="context-menu hidden"></div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js?v=ca02c5b363"></script>
+  <script src="/app.js?v=7268a882df"></script>
   <script>
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
       window.addEventListener("load", () => {

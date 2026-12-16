@@ -6,25 +6,29 @@ import android.media.MediaRecorder;
 import android.media.audiofx.AutomaticGainControl;
 import android.media.audiofx.NoiseSuppressor;
 import android.os.Looper;
+import android.os.Process;
 
-import java.io.BufferedOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 
 /**
  * NovaAudioDaemon — Ultra-low-latency native Android Audio Capture & Speaker Playback daemon.
  * Compiled alongside NovaCamDaemon into nova_cam.dex (zero third-party APK).
  *
  * Modes:
- *   1) capture [sampleRate=16000] [gainPercent=200]
+ *   1) capture [sampleRate=16000] [gainPercent=220]
  *      Captures mono 16-bit PCM from phone microphone, applies soft-clipped gain,
- *      encodes to G.711 u-law (8-bit, 16 KB/s at 16 kHz!), and streams raw u-law chunks
- *      directly to stdout (40ms / 640-byte packets) for sub-150ms live monitoring.
- *      Runs on-demand ONLY when a viewer clicks Listen (0% battery when muted).
+ *      encodes to G.711 u-law (8-bit, 16 KB/s at 16 kHz), and streams raw u-law
+ *      20ms packets (320 bytes @ 16 kHz) directly to stdout with zero extra buffering.
  *
- *   2) play [sampleRate=16000]
- *      Reads raw mono 16-bit little-endian PCM from stdin and plays immediately through
- *      the phone's loudspeaker via AudioTrack (STREAM_MUSIC, MODE_STREAM).
- *      Exits cleanly on stdin EOF.
+ *   2) play_ulaw [sampleRate=16000]
+ *      Reads raw mono 8-bit G.711 u-law from stdin (immune to byte-alignment drift
+ *      and 50% smaller than PCM16), decodes via fast 256-entry LUT, and plays
+ *      immediately through the phone loudspeaker via low-latency AudioTrack.
+ *
+ *   3) play [sampleRate=16000]
+ *      Reads raw mono 16-bit little-endian PCM from stdin (with odd-byte carry
+ *      protection) and plays through the phone loudspeaker (used by TTS).
  */
 public class NovaAudioDaemon {
     private static final int BIAS = 0x84;
@@ -32,6 +36,19 @@ public class NovaAudioDaemon {
     private static final int[] SEG_END = new int[]{
             0xFF, 0x1FF, 0x3FF, 0x7FF, 0xFFF, 0x1FFF, 0x3FFF, 0x7FFF
     };
+    private static final short[] ULAW_DECODE_LUT = new short[256];
+
+    static {
+        for (int i = 0; i < 256; i++) {
+            int u = (~i) & 0xFF;
+            int sign = u & 0x80;
+            int exp = (u >> 4) & 0x07;
+            int mant = u & 0x0F;
+            int val = ((mant << 3) + BIAS) << exp;
+            val -= BIAS;
+            ULAW_DECODE_LUT[i] = (short) (sign != 0 ? -val : val);
+        }
+    }
 
     private static byte linearToUlaw(int sample) {
         int sign = 0;
@@ -58,11 +75,15 @@ public class NovaAudioDaemon {
     }
 
     private static void runCapture(int sampleRate, int gainPct) throws Exception {
+        try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
+        } catch (Throwable ignore) {}
+
         int minBuf = AudioRecord.getMinBufferSize(
                 sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-        int bufBytes = Math.max(minBuf * 2, sampleRate / 5 * 2); // >= 200ms ring
+        // Tight ~100ms hardware ring for low capture latency without drops
+        int bufBytes = Math.max(minBuf * 2, (sampleRate / 10) * 2);
 
-        // Prefer CAMCORDER or MIC for clear ambient room monitoring
         AudioRecord rec = null;
         int[] sources = new int[]{
                 MediaRecorder.AudioSource.MIC,
@@ -87,7 +108,6 @@ public class NovaAudioDaemon {
             return;
         }
 
-        // Optional hardware AGC & Noise Suppressor for clear voice pickup
         int sid = rec.getAudioSessionId();
         try {
             if (AutomaticGainControl.isAvailable()) {
@@ -103,7 +123,6 @@ public class NovaAudioDaemon {
         } catch (Throwable ignore) {}
 
         final AudioRecord activeRec = rec;
-        // Watch stdin EOF / QUIT so stopping the daemon is immediate
         Thread stopThread = new Thread(new Runnable() {
             public void run() {
                 try {
@@ -126,11 +145,12 @@ public class NovaAudioDaemon {
         System.err.println("AUDIO_READY mode=capture sr=" + sampleRate + " gain=" + gainPct);
         System.err.flush();
 
-        final int chunkSamples = Math.max(320, sampleRate / 25); // 40ms chunks (640 samples @ 16kHz)
+        // 20ms chunks (320 samples @ 16kHz = 320 bytes u-law) for sub-80ms capture latency
+        final int chunkSamples = Math.max(160, sampleRate / 50);
         final short[] pcm = new short[chunkSamples];
         final byte[] ulaw = new byte[chunkSamples];
         final float gain = Math.max(0.5f, Math.min(6.0f, gainPct / 100.0f));
-        final BufferedOutputStream out = new BufferedOutputStream(System.out, 4096);
+        final OutputStream out = System.out;
 
         try {
             while (true) {
@@ -153,15 +173,61 @@ public class NovaAudioDaemon {
         }
     }
 
-    private static void runPlay(int sampleRate) throws Exception {
+    private static AudioTrack openLowLatencyTrack(int sampleRate) {
         int minBuf = AudioTrack.getMinBufferSize(
                 sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
-        int bufBytes = Math.max(minBuf * 2, sampleRate / 5 * 2);
+        // Keep AudioTrack hardware buffer tight (~100-120ms) to minimize talkback lag
+        int targetBuf = Math.max(minBuf, (sampleRate / 10) * 2);
         AudioTrack trk = new AudioTrack(
                 AudioManager.STREAM_MUSIC, sampleRate,
                 AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
-                bufBytes, AudioTrack.MODE_STREAM);
+                targetBuf, AudioTrack.MODE_STREAM);
         if (trk.getState() != AudioTrack.STATE_INITIALIZED) {
+            try { trk.release(); } catch (Throwable ignore) {}
+            return null;
+        }
+        return trk;
+    }
+
+    private static void runPlayUlaw(int sampleRate) throws Exception {
+        try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
+        } catch (Throwable ignore) {}
+
+        AudioTrack trk = openLowLatencyTrack(sampleRate);
+        if (trk == null) {
+            System.err.println("AUDIO_PLAY_INIT_FAILED");
+            System.exit(2);
+            return;
+        }
+        trk.play();
+        System.err.println("AUDIO_READY mode=play_ulaw sr=" + sampleRate);
+        System.err.flush();
+
+        InputStream in = System.in;
+        byte[] ubuf = new byte[640]; // 40ms @ 16kHz u-law
+        short[] pcm = new short[640];
+        try {
+            int n;
+            while ((n = in.read(ubuf)) > 0) {
+                for (int i = 0; i < n; i++) {
+                    pcm[i] = ULAW_DECODE_LUT[ubuf[i] & 0xFF];
+                }
+                trk.write(pcm, 0, n);
+            }
+            try { Thread.sleep(80); } catch (Throwable ignore) {}
+        } finally {
+            try { trk.stop(); trk.release(); } catch (Throwable ignore) {}
+        }
+    }
+
+    private static void runPlayPcm(int sampleRate) throws Exception {
+        try {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
+        } catch (Throwable ignore) {}
+
+        AudioTrack trk = openLowLatencyTrack(sampleRate);
+        if (trk == null) {
             System.err.println("AUDIO_PLAY_INIT_FAILED");
             System.exit(2);
             return;
@@ -171,18 +237,27 @@ public class NovaAudioDaemon {
         System.err.flush();
 
         InputStream in = System.in;
-        byte[] buf = new byte[3200]; // 100ms @ 16kHz 16-bit mono
+        byte[] buf = new byte[1281]; // +1 byte slot for odd-byte carry
+        boolean hasCarry = false;
+        byte carry = 0;
         try {
             int n;
-            while ((n = in.read(buf)) > 0) {
-                // Ensure even byte count for 16-bit PCM frames
-                int even = n & ~1;
+            while ((n = in.read(buf, hasCarry ? 1 : 0, 1280)) > 0) {
+                int total = n + (hasCarry ? 1 : 0);
+                if (hasCarry) {
+                    buf[0] = carry;
+                    hasCarry = false;
+                }
+                int even = total & ~1;
                 if (even > 0) {
                     trk.write(buf, 0, even);
                 }
+                if ((total & 1) != 0) {
+                    carry = buf[total - 1];
+                    hasCarry = true;
+                }
             }
-            // Brief drain so last syllable isn't clipped
-            try { Thread.sleep(120); } catch (Throwable ignore) {}
+            try { Thread.sleep(80); } catch (Throwable ignore) {}
         } finally {
             try { trk.stop(); trk.release(); } catch (Throwable ignore) {}
         }
@@ -197,8 +272,10 @@ public class NovaAudioDaemon {
 
             String mode = (args.length > 0) ? args[0].trim().toLowerCase() : "capture";
             int sr = parseIntArg(args, 1, 16000);
-            if ("play".equals(mode)) {
-                runPlay(sr);
+            if ("play_ulaw".equals(mode)) {
+                runPlayUlaw(sr);
+            } else if ("play".equals(mode)) {
+                runPlayPcm(sr);
             } else {
                 int gainPct = parseIntArg(args, 2, 220);
                 runCapture(sr, gainPct);
