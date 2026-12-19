@@ -77,12 +77,16 @@ DEFAULT_SOURCES = [
     {"key": "zuida", "name": "最大资源", "kind": "maccms", "api": "https://api.zuidapi.com/api.php/provide/vod/", "anime_only": False, "enabled": True},
 ]
 
+from collections import OrderedDict
 _lock = threading.Lock()
 _bgm_cal_cache = {"ts": 0.0, "data": None}
 _bgm_trend_cache = {"ts": 0.0, "data": None}
 _shop_cache = {"ts": 0.0, "data": None}
-_latest_cache = {}
-_dm_cache = {}
+_latest_cache: "OrderedDict[str, dict]" = OrderedDict()
+_dm_cache: "OrderedDict[str, dict]" = OrderedDict()
+_LATEST_CACHE_MAX = 64
+_DM_CACHE_MAX = 32
+_cache_lock = threading.Lock()
 
 
 def _load_json(path: str, default):
@@ -94,10 +98,8 @@ def _load_json(path: str, default):
 
 
 def _save_json(path: str, data):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
+    from backend.atomic_io import save_json_file
+    save_json_file(path, data)
 
 
 def _http_open(url: str, proxy_url: str = "", timeout: int = 9, headers: dict = None, method: str = "GET", body: bytes = None, prefer_direct: bool = False):
@@ -935,9 +937,11 @@ def get_latest_anime(base_dir: str, source_key: str = "modu", page: int = 1, pro
         return {"source": None, "page": 1, "pagecount": 1, "items": []}
     cache_key = f"{src['key']}:{page}"
     now = time.time()
-    cached = _latest_cache.get(cache_key)
-    if cached and (now - cached["ts"]) < 300:
-        return cached["data"]
+    with _cache_lock:
+        cached = _latest_cache.get(cache_key)
+        if cached and (now - cached["ts"]) < 300:
+            _latest_cache.move_to_end(cache_key)
+            return cached["data"]
     sep = "&" if "?" in src["api"] else "?"
     url = f"{src['api']}{sep}ac=detail&pg={max(1, int(page))}"
     raw = _fetch_json(url, proxy_url=proxy_url, timeout=9)
@@ -952,7 +956,11 @@ def get_latest_anime(base_dir: str, source_key: str = "modu", page: int = 1, pro
         "pagecount": int(raw.get("pagecount") or 1),
         "items": items,
     }
-    _latest_cache[cache_key] = {"ts": now, "data": result}
+    with _cache_lock:
+        _latest_cache[cache_key] = {"ts": now, "data": result}
+        _latest_cache.move_to_end(cache_key)
+        while len(_latest_cache) > _LATEST_CACHE_MAX:
+            _latest_cache.popitem(last=False)
     return result
 
 
@@ -1107,9 +1115,11 @@ def get_danmaku(base_dir: str, title: str, ep_num: int = 1, proxy_url: str = "")
     ep_i = max(1, int(ep_num or 1))
     ck = f"{clean_kw}::{ep_i}"
     now = time.time()
-    cached = _dm_cache.get(ck)
-    if cached and (now - cached["ts"]) < 1800:
-        return cached["data"]
+    with _cache_lock:
+        cached = _dm_cache.get(ck)
+        if cached and (now - cached["ts"]) < 1800:
+            _dm_cache.move_to_end(ck)
+            return cached["data"]
 
     cfg = load_anime_config(base_dir)
     # 1. Optional user-configured DanDanPlay
@@ -1117,7 +1127,11 @@ def get_danmaku(base_dir: str, title: str, ep_num: int = 1, proxy_url: str = "")
         try:
             dd = _fetch_dandan_danmaku(clean_kw, ep_i, cfg["dandan_appid"], cfg["dandan_secret"], proxy_url=proxy_url)
             if dd.get("comments"):
-                _dm_cache[ck] = {"ts": now, "data": dd}
+                with _cache_lock:
+                    _dm_cache[ck] = {"ts": now, "data": dd}
+                    _dm_cache.move_to_end(ck)
+                    while len(_dm_cache) > _DM_CACHE_MAX:
+                        _dm_cache.popitem(last=False)
                 return dd
         except Exception:
             pass
@@ -1166,7 +1180,11 @@ def get_danmaku(base_dir: str, title: str, ep_num: int = 1, proxy_url: str = "")
             comments = _parse_bili_xml_danmaku(xml_bytes)
             btitle = _strip_html(top.get("title") or clean_kw)
             res = {"source": f"B站弹幕 · {btitle} 第{chosen.get('title') or ep_i}话", "count": len(comments), "comments": comments}
-            _dm_cache[ck] = {"ts": now, "data": res}
+            with _cache_lock:
+                _dm_cache[ck] = {"ts": now, "data": res}
+                _dm_cache.move_to_end(ck)
+                while len(_dm_cache) > _DM_CACHE_MAX:
+                    _dm_cache.popitem(last=False)
             return res
         except Exception:
             continue

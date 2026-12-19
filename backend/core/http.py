@@ -10,6 +10,7 @@ import select
 import shutil
 import socket
 import subprocess
+import threading
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler
 from typing import Any, Dict, Optional
@@ -34,6 +35,7 @@ from ..services import domain as _domain
 from ..services.media_service import find_video_subtitles, subtitle_to_vtt
 
 _static_gzip: Dict[str, Any] = {}
+_static_gzip_lock = threading.Lock()
 _COMPRESSIBLE_STATIC_NAMES = {
     "index.html",
     "style.css",
@@ -41,6 +43,7 @@ _COMPRESSIBLE_STATIC_NAMES = {
     "tv.js",
     "pc-desktop.html",
     "hls.min.js",
+    "guac.min.js",
 }
 _COMPRESSIBLE_STATIC_EXTS = {
     ".css",
@@ -97,7 +100,7 @@ def accepts_gzip(header: str) -> bool:
 
 
 def prepare_static_gzip():
-    for name in ("index.html", "style.css", "app.js", "tv.js", "pc-desktop.html", "hls.min.js"):
+    for name in ("index.html", "style.css", "app.js", "tv.js", "pc-desktop.html", "hls.min.js", "guac.min.js"):
         full = os.path.join(STATIC_DIR, name)
         if not os.path.isfile(full):
             continue
@@ -157,13 +160,15 @@ class RequestContext:
     def send_redirect(self, location: str, status: int = 302):
         self.handler.send_response(status)
         self.handler.send_header("Location", location)
+        self.handler.send_header("Content-Length", "0")
         self.handler.end_headers()
 
     def start_sse(self):
+        self.handler.close_connection = True
         self.handler.send_response(200)
         self.handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.handler.send_header("Cache-Control", "no-cache, no-store")
-        self.handler.send_header("Connection", "keep-alive")
+        self.handler.send_header("Connection", "close")
         self.handler.send_header("X-Accel-Buffering", "no")
         self.handler.end_headers()
 
@@ -193,11 +198,12 @@ def wan_guard_middleware(ctx: RequestContext, next_fn):
 
 class NovaNASHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    timeout = 30.0
     router = None  # Bound by backend.app.create_handler_class()
 
     _AI_ARTIFACT_SECRET_FILES = {
         "config.json", "ai_config.json", "pc_agent_config.json", "mihomo_meta.json",
-        "pica_config.json", "vault_data.json", "ncm_cookie.txt", "ai_mcp.json", "zlib_config.json", ".env",
+        "pica_config.json", "vault_data.json", "ncm_cookie.txt", "ai_mcp.json", "zlib_config.json", "pet_config.json", ".env",
     }
 
     def log_message(self, fmt, *args):
@@ -253,8 +259,15 @@ class NovaNASHandler(BaseHTTPRequestHandler):
             self.wfile.write(payload)
 
     def _read_json(self, max_bytes: int = 2 * 1024 * 1024):
-        length = int(self.headers.get("Content-Length", "0"))
-        if length <= 0 or length > max_bytes:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self.close_connection = True
+            return {}
+        if length <= 0:
+            return {}
+        if length > max_bytes:
+            self.close_connection = True
             return {}
         raw = self.rfile.read(length)
         return json.loads(raw.decode("utf-8"))
@@ -285,8 +298,11 @@ class NovaNASHandler(BaseHTTPRequestHandler):
         stat = os.stat(full)
         etag = f'W/"{stat.st_size}-{stat.st_mtime_ns}"'
         has_v = "v" in parse_qs(urlparse(self.path).query)
+        is_sw = (rel == "sw.js")
         if rel == "index.html":
-            cache_control = "no-store, no-cache, must-revalidate, max-age=0"
+            cache_control = "no-cache, must-revalidate"
+        elif is_sw:
+            cache_control = "no-cache"
         elif has_v or (rel.startswith("wallpapers/") and rel.endswith(".webp")) or rel == "login-bg.webp":
             cache_control = "public, max-age=31536000, immutable"
         else:
@@ -299,6 +315,8 @@ class NovaNASHandler(BaseHTTPRequestHandler):
             self.send_response(304)
             self.send_header("ETag", etag)
             self.send_header("Cache-Control", cache_control)
+            if is_sw:
+                self.send_header("Service-Worker-Allowed", "/")
             if compressible:
                 self.send_header("Vary", "Accept-Encoding")
             self.end_headers()
@@ -334,7 +352,8 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                     pass
             # 2. Fall back to in-memory cache or on-the-fly gzip for compressible text assets
             if not compressed:
-                cached = _static_gzip.get(rel)
+                with _static_gzip_lock:
+                    cached = _static_gzip.get(rel)
                 if cached and cached[0] == (stat.st_mtime_ns, stat.st_size):
                     data = cached[1]
                     content_length = len(data)
@@ -344,7 +363,8 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                         raw = f.read()
                     gz_bytes = gzip.compress(raw, compresslevel=5, mtime=0)
                     if stat.st_size <= 4 * 1024 * 1024:
-                        _static_gzip[rel] = ((stat.st_mtime_ns, stat.st_size), gz_bytes)
+                        with _static_gzip_lock:
+                            _static_gzip[rel] = ((stat.st_mtime_ns, stat.st_size), gz_bytes)
                     data = gz_bytes
                     content_length = len(gz_bytes)
                     compressed = True
@@ -365,6 +385,8 @@ class NovaNASHandler(BaseHTTPRequestHandler):
         if rel == "play.html":
             self.send_header("Cross-Origin-Opener-Policy", "same-origin")
             self.send_header("Cross-Origin-Embedder-Policy", "credentialless")
+        if is_sw:
+            self.send_header("Service-Worker-Allowed", "/")
         self.end_headers()
         if self.command == "HEAD":
             return
@@ -479,8 +501,10 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                         break
                     self.wfile.write(chunk)
                     remaining -= len(chunk)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+            if remaining > 0:
+                self.close_connection = True
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            self.close_connection = True
 
     def _serve_video_subtitles(self, rel_path: str, token: str):
         if not self._is_authenticated() and not verify_media_token(rel_path, token):
@@ -765,8 +789,10 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                         break
                     self.wfile.write(chunk)
                     remaining -= len(chunk)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+            if remaining > 0:
+                self.close_connection = True
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            self.close_connection = True
 
     def _serve_remux_video(self, rel_path: str, token: str, mode: str = "remux", start_sec: str = "0"):
         if not self._is_authenticated() and not verify_media_token(rel_path, token):
@@ -877,6 +903,7 @@ class NovaNASHandler(BaseHTTPRequestHandler):
                 except Exception:
                     try:
                         proc.kill()
+                        proc.wait(timeout=1.0)
                     except Exception:
                         pass
 
@@ -906,6 +933,8 @@ class NovaNASHandler(BaseHTTPRequestHandler):
             try:
                 up.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                up.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+                self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
             except Exception:
                 pass
 
@@ -926,12 +955,17 @@ class NovaNASHandler(BaseHTTPRequestHandler):
             self.close_connection = True
             client_sock = self.connection
             socks = [client_sock, up]
+            idle_polls = 0
             while True:
                 rlist, _, xlist = select.select(socks, [], socks, 60.0)
                 if xlist:
                     break
                 if not rlist:
+                    idle_polls += 1
+                    if idle_polls >= 15:  # 15 min idle ceiling
+                        break
                     continue
+                idle_polls = 0
                 for s in rlist:
                     data = s.recv(65536)
                     if not data:

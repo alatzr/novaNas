@@ -32,6 +32,12 @@ from ..core.config import (
 from ..core.storage import detect_external_sd, safe_nas_path, to_rel_path
 
 
+_NEG_THUMB_LOCK = threading.Lock()
+_NEG_THUMB_CACHE: dict = {}
+_MEDIA_SCAN_LOCK = threading.Lock()
+_MEDIA_SCAN_CACHE = {"ts": 0.0, "gen": -1, "data": None}
+
+
 def extract_video_frame(full_path: str, out_jpg: str) -> bool:
     """Extract a single thumbnail frame from a video using ffmpeg (fast keyframe seek)."""
     alpine_dir = os.path.join(HOME_DIR, "alpine")
@@ -93,6 +99,10 @@ def get_or_create_thumb(full_path: str):
         return webp_path, "image/webp"
     if os.path.isfile(jpg_path):
         return jpg_path, "image/jpeg"
+    with _NEG_THUMB_LOCK:
+        neg_ts = _NEG_THUMB_CACHE.get(key)
+        if neg_ts and (time.monotonic() - neg_ts) < 300.0:
+            return None, None
 
     with _thumb_sem:
         if os.path.isfile(webp_path):
@@ -101,14 +111,18 @@ def get_or_create_thumb(full_path: str):
             return jpg_path, "image/jpeg"
         if is_video:
             tmp_frame = os.path.join(THUMB_DIR, f".frame_{key}_{threading.get_ident()}.jpg")
+            tmp_webp = webp_path + f".{threading.get_ident()}.tmp"
             try:
                 if not extract_video_frame(full_path, tmp_frame):
+                    with _NEG_THUMB_LOCK:
+                        _NEG_THUMB_CACHE[key] = time.monotonic()
+                        if len(_NEG_THUMB_CACHE) > 2048:
+                            _NEG_THUMB_CACHE.clear()
                     return None, None
                 if HAS_PIL:
                     with Image.open(tmp_frame) as im:
                         if im.mode not in ("RGB", "L"):
                             im = im.convert("RGB")
-                        tmp_webp = webp_path + f".{threading.get_ident()}.tmp"
                         im.save(tmp_webp, format="WEBP", quality=76, method=4)
                         os.replace(tmp_webp, webp_path)
                     os.remove(tmp_frame)
@@ -116,6 +130,11 @@ def get_or_create_thumb(full_path: str):
                 os.replace(tmp_frame, jpg_path)
                 return jpg_path, "image/jpeg"
             except Exception:
+                if os.path.exists(tmp_webp):
+                    try:
+                        os.remove(tmp_webp)
+                    except OSError:
+                        pass
                 if os.path.exists(tmp_frame):
                     try:
                         os.remove(tmp_frame)
@@ -481,14 +500,25 @@ def _media_path(full, root, prefix=""):
     return prefix.rstrip("/") + "/" + os.path.relpath(full, root).replace(os.sep, "/")
 
 
-def scan_media():
+def scan_media(force: bool = False):
+    cur_gen = file_generation()
+    now_m = time.monotonic()
+    if not force:
+        with _MEDIA_SCAN_LOCK:
+            if (
+                _MEDIA_SCAN_CACHE["data"] is not None
+                and _MEDIA_SCAN_CACHE["gen"] == cur_gen
+                and (now_m - _MEDIA_SCAN_CACHE["ts"]) < 60.0
+            ):
+                return _MEDIA_SCAN_CACHE["data"]
+
     videos = []
     photos = []
     exp_ts = int(time.time()) + 86400
     photos_root = os.path.realpath(os.path.join(NAS_ROOT, "Photos"))
     comics_root = os.path.realpath(COMICS_ROOT)
 
-    # 1. Scan videos across NAS (excluding Comics)
+    # 1. Single-pass scan for videos across NAS + photos inside /Photos (eliminates double os.walk)
     for root, dirs, files in os.walk(NAS_ROOT):
         real_root = os.path.realpath(root)
         if real_root == comics_root or real_root.startswith(comics_root + os.sep):
@@ -498,48 +528,37 @@ def scan_media():
             d for d in dirs
             if not d.startswith(".") and os.path.realpath(os.path.join(root, d)) != comics_root
         ]
+        in_photos = (real_root == photos_root or real_root.startswith(photos_root + os.sep))
         with_subs = _videos_with_subtitles(files, dirs)
         for fn in files:
             if fn.startswith("."):
                 continue
             ext = os.path.splitext(fn)[1].lower()
-            if ext not in VIDEO_EXTS:
+            is_vid = ext in VIDEO_EXTS
+            is_img = in_photos and (ext in IMAGE_EXTS)
+            if not is_vid and not is_img:
                 continue
             full = os.path.join(root, fn)
             try:
                 st = os.stat(full)
             except OSError:
                 continue
-            rel = _media_path(full, NAS_ROOT)
-            parts = rel.strip("/").split("/")
-            folder = parts[0] if len(parts) > 1 else "根目录"
-            videos.append({
-                "name": fn,
-                "path": rel,
-                "folder": folder,
-                "size": st.st_size,
-                "mtime": int(st.st_mtime),
-                "ext": ext.lstrip("."),
-                "has_sub": fn in with_subs,
-            })
-
-    # 2. Scan photos ONLY inside /Photos and its subfolders
-    if os.path.isdir(photos_root):
-        for root, dirs, files in os.walk(photos_root):
-            dirs[:] = [d for d in dirs if not d.startswith(".")]
-            for fn in files:
-                if fn.startswith("."):
-                    continue
-                ext = os.path.splitext(fn)[1].lower()
-                if ext not in IMAGE_EXTS:
-                    continue
-                full = os.path.join(root, fn)
-                try:
-                    st = os.stat(full)
-                except OSError:
-                    continue
+            if is_vid:
+                rel = _media_path(full, NAS_ROOT)
+                parts = rel.strip("/").split("/")
+                folder = parts[0] if len(parts) > 1 else "根目录"
+                videos.append({
+                    "name": fn,
+                    "path": rel,
+                    "folder": folder,
+                    "size": st.st_size,
+                    "mtime": int(st.st_mtime),
+                    "ext": ext.lstrip("."),
+                    "has_sub": fn in with_subs,
+                })
+            else:
                 rel = _media_path(full, photos_root, "/Photos")
-                sub_rel = os.path.relpath(root, photos_root)
+                sub_rel = os.path.relpath(real_root, photos_root)
                 folder = "Photos" if sub_rel == "." else sub_rel.replace(os.sep, "/")
                 photos.append({
                     "name": fn,
@@ -550,7 +569,7 @@ def scan_media():
                     "ext": ext.lstrip("."),
                 })
 
-    # 3. Also scan videos & photos on external SD card (excluding Comics/Games folders)
+    # 2. Also scan videos & photos on external SD card (excluding Comics/Games folders)
     sd = detect_external_sd()
     if sd and os.path.isdir(sd["root_path"]):
         sd_root = os.path.realpath(sd["root_path"])
@@ -592,6 +611,10 @@ def scan_media():
     for page in result.values():
         for item in page:
             item["token"] = make_media_token(item["path"], exp_ts)
+    with _MEDIA_SCAN_LOCK:
+        _MEDIA_SCAN_CACHE["ts"] = time.monotonic()
+        _MEDIA_SCAN_CACHE["gen"] = cur_gen
+        _MEDIA_SCAN_CACHE["data"] = result
     return result
 
 
@@ -811,7 +834,8 @@ def _has_cached_thumb(full_path: str, st=None) -> bool:
 
 
 _timeline_lock = threading.Lock()
-_timeline_cache = None
+_timeline_cache: "OrderedDict[tuple, tuple[float, list]]" = OrderedDict()
+_TIMELINE_CACHE_MAX = 4
 
 
 def get_photo_timeline(nas_root: str = None, rel_dir: str = "", limit: int = 200, offset: int = 0,
@@ -832,17 +856,29 @@ def get_photo_timeline(nas_root: str = None, rel_dir: str = "", limit: int = 200
             "groups": [],
         }
 
-    global _timeline_cache
+    try:
+        dir_mtime_ns = os.stat(target_dir).st_mtime_ns
+    except OSError:
+        dir_mtime_ns = 0
+    key = (root_real, target_dir, file_generation(), dir_mtime_ns)
+    items = None
+    now = time.monotonic()
     with _timeline_lock:
-        key = (root_real, target_dir, file_generation(), os.stat(target_dir).st_mtime_ns)
-        if (not refresh and _timeline_cache and _timeline_cache[0] == key
-                and time.monotonic() < _timeline_cache[1]):
-            items = _timeline_cache[2]
-        else:
-            _timeline_cache = None
-            items = _scan_timeline(canon_dir, target_dir)
-            if len(items) <= 50000:
-                _timeline_cache = (key, time.monotonic() + 45, items)
+        if not refresh and key in _timeline_cache:
+            exp, cached_items = _timeline_cache[key]
+            if now < exp:
+                _timeline_cache.move_to_end(key)
+                items = cached_items
+            else:
+                _timeline_cache.pop(key, None)
+    if items is None:
+        items = _scan_timeline(canon_dir, target_dir)
+        if len(items) <= 50000:
+            with _timeline_lock:
+                _timeline_cache[key] = (time.monotonic() + 45.0, items)
+                _timeline_cache.move_to_end(key)
+                while len(_timeline_cache) > _TIMELINE_CACHE_MAX:
+                    _timeline_cache.popitem(last=False)
     needle = query.strip().casefold()
     if needle:
         items = [item for item in items if needle in item[1].casefold()]

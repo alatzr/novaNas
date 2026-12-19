@@ -163,10 +163,30 @@ BIOS_FILES = {
 }
 
 
+_bios_cache = {"folder": "", "ts": 0.0, "data": None}
+_bios_lock = threading.Lock()
+
+
+def invalidate_game_bios_cache():
+    with _bios_lock:
+        _bios_cache["ts"] = 0.0
+        _bios_cache["data"] = None
+
+
 def game_bios(nas_root):
     folder = os.path.join(_games_root(nas_root), '.bios')
-    return {core: [name for name in names if os.path.isfile(os.path.join(folder, name))]
+    now = time.monotonic()
+    with _bios_lock:
+        if (_bios_cache["data"] is not None and _bios_cache["folder"] == folder
+                and now < _bios_cache["ts"]):
+            return _bios_cache["data"]
+    data = {core: [name for name in names if os.path.isfile(os.path.join(folder, name))]
             for core, names in BIOS_FILES.items()}
+    with _bios_lock:
+        _bios_cache["folder"] = folder
+        _bios_cache["ts"] = now + 60.0
+        _bios_cache["data"] = data
+    return data
 
 
 def save_profile(gid, engine):
@@ -819,13 +839,20 @@ def delete_game(nas_root: str, game_id: str, delete_saves: bool = False) -> dict
     return delete_games_batch(nas_root, [game_id], delete_saves=delete_saves)
 
 
+_ejs_stats_cache = {"root": "", "ts": 0.0, "val": None}
+_music_scan_cache = {"root": "", "ts": 0.0, "val": None}
+
+
 def _ejs_cache_root(nas_root: str) -> str:
     root = os.path.join(_games_root(nas_root), ".ejs_cache")
     os.makedirs(root, exist_ok=True)
     return root
 
 
-def get_ejs_cache_stats(nas_root: str) -> dict:
+def get_ejs_cache_stats(nas_root: str, force: bool = False) -> dict:
+    now_m = time.monotonic()
+    if not force and _ejs_stats_cache["root"] == nas_root and _ejs_stats_cache["val"] is not None and (now_m - _ejs_stats_cache["ts"]) < 60.0:
+        return _ejs_stats_cache["val"]
     root = _ejs_cache_root(nas_root)
     files_cnt = pinned = 0
     total_size = 0
@@ -840,10 +867,13 @@ def get_ejs_cache_stats(nas_root: str) -> dict:
                 pinned += os.path.relpath(p, root) in GAME_ASSETS
             except OSError:
                 pass
-    return {"files": files_cnt, "size": total_size, "builtin": pinned}
+    val = {"files": files_cnt, "size": total_size, "builtin": pinned}
+    _ejs_stats_cache.update(root=nas_root, ts=now_m, val=val)
+    return val
 
 
 def clear_ejs_cache(nas_root: str) -> dict:
+    _ejs_stats_cache["ts"] = 0.0
     root = _ejs_cache_root(nas_root)
     for directory, _, files in os.walk(root):
         for name in files:
@@ -1104,7 +1134,10 @@ def wake_wol_device(base_dir: str, dev_id: str = "", mac: str = "", lan_ip: str 
 
 
 # ================= 3. Private Music Station =================
-def scan_music(nas_root: str) -> list:
+def scan_music(nas_root: str, force: bool = False) -> list:
+    now_m = time.monotonic()
+    if not force and _music_scan_cache["root"] == nas_root and _music_scan_cache["val"] is not None and (now_m - _music_scan_cache["ts"]) < 30.0:
+        return _music_scan_cache["val"]
     music_root = os.path.join(nas_root, "Music")
     os.makedirs(music_root, exist_ok=True)
     tracks = []
@@ -1132,15 +1165,15 @@ def scan_music(nas_root: str) -> list:
                 artist, title = [x.strip() for x in stem.split(" - ", 1)]
             else:
                 artist, title = (os.path.basename(root) if root != music_root else "本地音乐"), stem
-            # Check matching .lrc
-            lrc_path = os.path.splitext(full)[0] + ".lrc"
-            lrc_rel = ("/" + os.path.relpath(lrc_path, nas_root).replace("\\", "/")) if os.path.isfile(lrc_path) else ""
-            # Check matching image cover
+            # Check matching .lrc & image cover using in-memory files_lower (zero extra FUSE stats)
+            stem_low = stem.lower()
+            lrc_fn = files_lower.get(stem_low + ".lrc")
+            lrc_rel = ("/" + os.path.relpath(os.path.join(root, lrc_fn), nas_root).replace("\\", "/")) if lrc_fn else ""
             cover = folder_cover
             for cext in (".jpg", ".png", ".webp"):
-                cp = os.path.splitext(full)[0] + cext
-                if os.path.isfile(cp):
-                    crel = "/" + os.path.relpath(cp, nas_root).replace("\\", "/")
+                cfn = files_lower.get(stem_low + cext)
+                if cfn:
+                    crel = "/" + os.path.relpath(os.path.join(root, cfn), nas_root).replace("\\", "/")
                     cover = f"/api/files/thumb?path={quote(crel, safe='')}"
                     break
             try:
@@ -1161,6 +1194,7 @@ def scan_music(nas_root: str) -> list:
                 "lrc": lrc_rel,
             })
     tracks.sort(key=lambda x: x["mtime"], reverse=True)
+    _music_scan_cache.update(root=nas_root, ts=now_m, val=tracks)
     return tracks
 
 
@@ -1333,7 +1367,7 @@ def _download_douyin_native(target_url: str, out_dir: str, is_audio: bool, cooki
         task["progress"] = "正在提取 MP3 音频..."
         mp3_name = os.path.splitext(mp4_name)[0] + ".mp3"
         mp3_path = os.path.join(out_dir, mp3_name)
-        proc = subprocess.run([ffmpeg_bin, "-y", "-i", mp4_path, "-vn", "-ab", "192k", mp3_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        proc = subprocess.run([ffmpeg_bin, "-y", "-i", mp4_path, "-vn", "-ab", "192k", mp3_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
         if proc.returncode != 0:
             raise RuntimeError("ffmpeg 提取音频失败")
         try:

@@ -19,6 +19,7 @@
     "modules/memos.js",
     "core/events.js",
     "modules/command_palette.js",
+    "modules/tv-remote.js",
     "bootstrap.js"
   ],
   "chunks": {
@@ -86,6 +87,11 @@
       "files": ["modules/bills.js"],
       "pages": ["bills"],
       "exports": ["loadBills", "lockBillsPage"]
+    },
+    "pets": {
+      "files": ["modules/pets.js"],
+      "pages": ["pets"],
+      "exports": ["loadPetsPage", "triggerQuickFeed"]
     },
     "rootctl": {
       "files": ["modules/rootctl.js"],

@@ -7,6 +7,7 @@ import os
 import queue as _queue
 import re
 import secrets
+import threading
 import time
 from urllib.parse import quote
 
@@ -27,6 +28,11 @@ from ..core.storage import safe_nas_path
 from ..services import ai_service, comics_service, domain
 
 router = Router()
+_public_sse_lock = threading.Lock()
+_public_sse_total = 0
+_public_sse_by_token = {}
+_MAX_PUBLIC_SSE_TOTAL = 32
+_MAX_PUBLIC_SSE_PER_TOKEN = 8
 
 
 def _record_memo_history_and_index(memo: dict, author: str = "owner") -> None:
@@ -73,6 +79,14 @@ def public_shared_memo_get(ctx: RequestContext):
         ctx.send_html(html_404, 404)
         return
     if len(parts) == 3 and parts[2] == "stream":
+        global _public_sse_total
+        with _public_sse_lock:
+            tok_cnt = int(_public_sse_by_token.get(tok) or 0)
+            if _public_sse_total >= _MAX_PUBLIC_SSE_TOTAL or tok_cnt >= _MAX_PUBLIC_SSE_PER_TOKEN:
+                ctx.send_json({"error": "实时订阅连接数已达上限"}, 429)
+                return
+            _public_sse_total += 1
+            _public_sse_by_token[tok] = tok_cnt + 1
         q = life_tools.subscribe_memo_stream(memo["id"])
         try:
             ctx.start_sse()
@@ -96,6 +110,13 @@ def public_shared_memo_get(ctx: RequestContext):
             pass
         finally:
             life_tools.unsubscribe_memo_stream(memo["id"], q)
+            with _public_sse_lock:
+                _public_sse_total = max(0, _public_sse_total - 1)
+                cur = int(_public_sse_by_token.get(tok) or 0) - 1
+                if cur <= 0:
+                    _public_sse_by_token.pop(tok, None)
+                else:
+                    _public_sse_by_token[tok] = cur
         return
     if len(parts) == 3 and parts[2] == "img":
         rel_p = ctx.q("path", "").strip()

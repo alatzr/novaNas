@@ -358,6 +358,7 @@ def ai_run_stream(ctx: RequestContext):
     if not run:
         ctx.send_json({"error": "未找到运行中的任务"}, 404)
         return
+    h.close_connection = True
     h.send_response(200)
     h.send_header("Content-Type", "text/event-stream; charset=utf-8")
     h.send_header("Cache-Control", "no-cache, no-store")
@@ -422,6 +423,7 @@ def ai_chat_stream(ctx: RequestContext):
     if not msg:
         ctx.send_json({"error": "消息不能为空"}, 400)
         return
+    h.close_connection = True
     h.send_response(200)
     h.send_header("Content-Type", "text/event-stream; charset=utf-8")
     h.send_header("Cache-Control", "no-cache, no-store")
@@ -564,6 +566,7 @@ def ai_reader_stream(ctx: RequestContext):
     elif question:
         messages.append({"role": "user", "content": question})
 
+    h.close_connection = True
     h.send_response(200)
     h.send_header("Content-Type", "text/event-stream; charset=utf-8")
     h.send_header("Cache-Control", "no-cache, no-store")

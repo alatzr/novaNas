@@ -29,6 +29,20 @@
               </div>
 
               <div class="pc-hero-actions">
+                <button id="btn-pc-lan-cast" class="pc-cta-cast" type="button">
+                  <span class="pc-cta-ico">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M2 16.1A5 5 0 0 1 5.9 20M2 12.05A9 9 0 0 1 9.95 20M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"></path>
+                      <line x1="2" y1="20" x2="2.01" y2="20"></line>
+                    </svg>
+                  </span>
+                  <span class="pc-cta-text">
+                    <strong>局域网原画投屏</strong>
+                    <small>Arc B580 1080p60 · 声音 + 手柄直连</small>
+                  </span>
+                  <svg class="pc-cta-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </button>
+
                 <a href="/pc-desktop" target="_blank" rel="noopener" class="pc-cta-primary">
                   <span class="pc-cta-ico">
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -171,6 +185,30 @@
                   <button class="pc-timer-btn" type="button" data-pc-power="shutdown" data-mins="60">60 分钟</button>
                   <button class="pc-timer-btn ghost" type="button" data-pc-power="cancel_shutdown">取消定时</button>
                 </div>
+              </div>
+            </div>
+          </div>
+          <!-- 全屏局域网原画投屏舞台（WebRTC 直连 + 虚拟 Xbox 360 手柄透传） -->
+          <div id="pc-cast-overlay" class="pc-cast-overlay hidden" role="dialog" aria-modal="true" aria-label="电脑局域网原画投屏">
+            <video id="pc-cast-video" class="pc-cast-video" autoplay playsinline poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
+            <div id="pc-cast-status-box" class="pc-cast-status-box">
+              <div class="pc-cast-spinner"></div>
+              <div id="pc-cast-status-title" class="pc-cast-status-title">正在连接电脑原画投屏…</div>
+              <div id="pc-cast-status-sub" class="pc-cast-status-sub">有线局域网直连 · Intel Arc B580 硬件编码</div>
+            </div>
+            <div id="pc-cast-hud" class="pc-cast-hud">
+              <div class="pc-cast-hud-left">
+                <span class="pc-cast-live-dot"></span>
+                <span id="pc-cast-stats-text" class="pc-cast-stats">1080p60 · 准备中</span>
+                <span id="pc-cast-gp-badge" class="pc-cast-gp-pill">🎮 等待手柄</span>
+              </div>
+              <div class="pc-cast-hud-actions">
+                <button type="button" id="btn-cast-q-1080p60" class="pc-cast-btn active" data-cast-q="1080p60">1080p60</button>
+                <button type="button" id="btn-cast-q-2k60" class="pc-cast-btn" data-cast-q="2k60">2K60</button>
+                <button type="button" id="btn-cast-q-1080p30" class="pc-cast-btn" data-cast-q="1080p30">流畅30</button>
+                <button type="button" id="btn-cast-mute" class="pc-cast-btn">🔊 声音开</button>
+                <button type="button" id="btn-cast-reconnect" class="pc-cast-btn">↻ 重连</button>
+                <button type="button" id="btn-cast-close" class="pc-cast-btn pc-cast-btn-exit">✕ 退出投屏</button>
               </div>
             </div>
           </div>

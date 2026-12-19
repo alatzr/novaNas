@@ -94,11 +94,45 @@
     return `/play?id=${encodeURIComponent(g.id)}&path=${encodeURIComponent(g.path)}&core=${encodeURIComponent(g.core)}&name=${encodeURIComponent(g.name)}&cdn=${encodeURIComponent(cdn)}&autosave=${encodeURIComponent(autoSave)}&variant=${encodeURIComponent(g.engine||'')}&bios=${encodeURIComponent(g.bios||'')}&rev=${encodeURIComponent(g.rom_rev||'')}${g.core==='nds' && !g.has_save && !g.play_count ? '&fresh=1' : ''}`;
   }
 
+  const TV_NATIVE_CORES = new Set(["gba", "gb", "gbc", "nds", "nes", "fc", "snes", "sfc", "psx", "ps1"]);
+
+  function isTvNativeGames() {
+    return (
+      document.documentElement.classList.contains("tv-mode") &&
+      typeof window.NovaNASTV !== "undefined" &&
+      typeof window.NovaNASTV.launchNativeGame === "function"
+    );
+  }
+
+  function launchTvNativeGame(g) {
+    if (!g || !isTvNativeGames()) return false;
+    try {
+      window.NovaNASTV.launchNativeGame(
+        JSON.stringify({
+          id: g.id,
+          save_id: g.save_id || g.id,
+          name: g.name,
+          core: g.core,
+          platform: g.platform || String(g.core || "").toUpperCase(),
+          path: g.path,
+          filename: g.filename,
+          rom_rev: g.rom_rev || "",
+        })
+      );
+      return true;
+    } catch (err) {
+      toast("启动原生模拟器失败：" + (err && err.message ? err.message : err));
+      return false;
+    }
+  }
+
   function renderGamesStatsAndSettings() {
     const badge = $("#games-stats-badge");
     const totalSaves = gamesState.all.reduce((acc, g) => acc + (g.save_count || 0), 0);
     if (badge) {
-      badge.textContent = `${gamesState.all.length} 款 ROM · ${totalSaves} 个云存档`;
+      badge.textContent = isTvNativeGames()
+        ? `TV 原生引擎 · GBA/NDS/FC/SFC/PS1 · ${gamesState.all.length} 款 ROM · ${totalSaves} 个云存档`
+        : `${gamesState.all.length} 款 ROM · ${totalSaves} 个云存档`;
     }
     const ranked = gamesState.all.filter(g=>g.play_count || g.play_seconds).sort((a,b)=>b.play_seconds-a.play_seconds);
     const total = ranked.reduce((n,g)=>n+(g.play_seconds||0),0);
@@ -189,7 +223,7 @@
             const meta = [g.platform, fmtRelativeTime(g.last_played), pt ? `已玩 ${pt}` : ""].filter(Boolean).join(" · ");
             const thumb = g.cover ? `<img src="${g.cover}" alt="" loading="lazy" />` : `🕹️`;
             return `
-              <a class="game-recent-item" href="${buildPlayUrl(g)}${g.has_save ? "&autoload=latest" : ""}">
+              <a class="game-recent-item" data-gid="${escapeHtml(g.id)}" href="${buildPlayUrl(g)}${g.has_save ? "&autoload=latest" : ""}">
                 <div class="game-recent-left">
                   <div class="game-recent-thumb">${thumb}</div>
                   <div class="game-recent-info">
@@ -204,6 +238,15 @@
           .join("")}
       </div>
     `;
+    if (isTvNativeGames()) {
+      strip.querySelectorAll(".game-recent-item").forEach((el) => {
+        el.addEventListener("click", (ev) => {
+          const gid = el.getAttribute("data-gid");
+          const item = gamesState.all.find((x) => x.id === gid);
+          if (item && launchTvNativeGame(item)) ev.preventDefault();
+        });
+      });
+    }
   }
 
   function createGameCardEl(g) {
@@ -255,6 +298,17 @@
         updateGamesBatchUI();
       });
     } else {
+      if (isTvNativeGames()) {
+        card.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          launchTvNativeGame(g);
+        });
+        card.querySelector(".game-play-btn")?.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          launchTvNativeGame(g);
+        });
+      }
       card.querySelector(".game-fav-btn")?.addEventListener("click", async (ev) => {
         ev.stopPropagation();
         const nextFav = !g.favorite;
@@ -273,7 +327,7 @@
           renderGamesView();
         }
       });
-      card.querySelector(".game-more-btn")?.addEventListener("click", () => openGameManageModal(g));
+      card.querySelector(".game-more-btn")?.addEventListener("click", (ev) => { ev.stopPropagation(); openGameManageModal(g); });
       card.querySelector(".game-del-btn")?.addEventListener("click", async (ev) => {
         ev.stopPropagation();
         if (!confirm(`删除「${g.name}」的 ROM？存档和封面将保留。此操作不可撤销。`)) return;
@@ -424,6 +478,10 @@
   $('#games-view-toggle').onclick=()=>setListMode(!$('#games-grid').classList.contains('is-list'));
   window.addEventListener('pageshow',e=>{ if(e.persisted && $('#page-games')?.classList.contains('active')) loadGames(); });
   let gamesListEtag = "";
+  window.__novanasRefreshGames = () => loadGames(true);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && state.activePage === "games") loadGames(true);
+  });
   async function loadGames(forceRefresh = false) {
     const request=++libraryRequest;
     const grid = $("#games-grid");
@@ -450,7 +508,10 @@
       if (nextEtag) gamesListEtag = nextEtag;
       const data = await resp.json();
       if (request!==libraryRequest) return;
-      gamesState.all = data.games || [];
+      const rawGames = data.games || [];
+      gamesState.all = isTvNativeGames()
+        ? rawGames.filter((g) => TV_NATIVE_CORES.has(String(g.core || "").toLowerCase()))
+        : rawGames;
       if (data.settings) gamesState.settings = data.settings;
       if (data.cores) gamesState.cores = data.cores;
       gamesState.engines = data.engines || {};
@@ -539,7 +600,7 @@
         const row = document.createElement("div");
         row.className = "gm-save-row";
         const thumbHtml = s.has_thumb
-          ? `<img class="gm-save-thumb" src="${s.thumb_url}" alt="" />`
+          ? `<img class="gm-save-thumb" src="${s.thumb_url}" alt="" loading="lazy" decoding="async" />`
           : `<div class="gm-save-thumb">${s.exists ? "💾" : "—"}</div>`;
         const metaText = s.exists
           ? `${fmtBytes(s.size)} · ${fmtRelativeTime(s.mtime)} · ${s.history?.length||0} 个历史版本`

@@ -1032,8 +1032,7 @@ def save_known_device_label(base_dir: str, ip: str, label: str, trusted: bool = 
     else:
         known[ip] = {"label": lbl, "trusted": bool(trusted)}
     p = _known_devices_path(base_dir)
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(known, f, ensure_ascii=False, indent=2)
+    save_json_file(p, known)
     return known
 
 
@@ -1144,21 +1143,40 @@ def scan_lan_devices(base_dir: str, force: bool = False) -> dict:
                 "updated": _lan_last_result["updated"],
                 "devices": devs,
             }
+        if _lan_last_result.get("scanning"):
+            devs = []
+            for d in _lan_last_result["devices"]:
+                item = dict(d)
+                k = known.get(item["ip"])
+                item["label"] = (k or {}).get("label") or ("NovaNAS 本机" if item["is_self"] else "")
+                item["trusted"] = bool((k or {}).get("trusted")) or item["is_self"] or item["ip"].endswith(".1")
+                devs.append(item)
+            return {
+                "subnet": f"{prefix}.0/24",
+                "self_ip": self_ip,
+                "updated": _lan_last_result["updated"],
+                "scanning": True,
+                "devices": devs,
+            }
+        _lan_last_result["scanning"] = True
 
-    ips = [f"{prefix}.{i}" for i in range(1, 255)]
     found = []
-    with ThreadPoolExecutor(max_workers=64) as ex:
-        for res in ex.map(lambda x: _probe_host(x, self_ip), ips):
-            if res:
-                found.append(res)
-
-    found.sort(key=lambda d: int(d["ip"].split(".")[-1]))
-    now_ts = int(time.time())
-    with _lan_lock:
-        _lan_last_result["updated"] = now_ts
-        _lan_last_result["subnet"] = f"{prefix}.0/24"
-        _lan_last_result["self_ip"] = self_ip
-        _lan_last_result["devices"] = found
+    try:
+        ips = [f"{prefix}.{i}" for i in range(1, 255)]
+        with ThreadPoolExecutor(max_workers=24) as ex:
+            for res in ex.map(lambda x: _probe_host(x, self_ip), ips):
+                if res:
+                    found.append(res)
+        found.sort(key=lambda d: int(d["ip"].split(".")[-1]))
+        now_ts = int(time.time())
+        with _lan_lock:
+            _lan_last_result["updated"] = now_ts
+            _lan_last_result["subnet"] = f"{prefix}.0/24"
+            _lan_last_result["self_ip"] = self_ip
+            _lan_last_result["devices"] = found
+    finally:
+        with _lan_lock:
+            _lan_last_result["scanning"] = False
 
     devs = []
     for d in found:
@@ -1253,8 +1271,7 @@ def init_vault(base_dir: str, master: str) -> dict:
         key = _derive_key(master, salt)
         blob = _aes_encrypt(key, json.dumps([], ensure_ascii=False).encode("utf-8"))
         p = _vault_path(base_dir)
-        with open(p, "w", encoding="utf-8") as f:
-            json.dump({"v": 1, "salt": base64.b64encode(salt).decode("ascii"), "blob": blob}, f, indent=2)
+        save_json_file(p, {"v": 1, "salt": base64.b64encode(salt).decode("ascii"), "blob": blob})
         try:
             os.chmod(p, 0o600)
         except OSError:
@@ -1445,9 +1462,20 @@ def _verify_pc_agent_host(ip: str, port: int, token: str, expected_mac: str = ""
         return False
 
 
+_pc_status_cache = {"ts": 0.0, "data": None}
+_pc_status_lock = threading.Lock()
+_pc_sweep_running = False
+
+
+def _invalidate_pc_status_cache() -> None:
+    with _pc_status_lock:
+        _pc_status_cache["ts"] = 0.0
+        _pc_status_cache["data"] = None
+
+
 def _discover_pc_ip(base_dir: str, cfg: dict, failed_host: str = "") -> str:
-    """When saved PC IP fails, recover current LAN IP via ARP MAC lookup or quick port probe."""
-    global _last_pc_scan_ts
+    """When saved PC IP fails, recover current LAN IP via sync ARP lookup and async TCP sweep."""
+    global _last_pc_scan_ts, _pc_sweep_running
     tok = (cfg.get("token") or "").strip()
     if not tok:
         return ""
@@ -1461,44 +1489,58 @@ def _discover_pc_ip(base_dir: str, cfg: dict, failed_host: str = "") -> str:
             save_pc_config(base_dir, cfg)
             return cand
 
-    # 2) Rate-limited quick TCP sweep on /24 subnet to discover fresh IP
+    # 2) Rate-limited background TCP sweep on /24 subnet (never blocks caller thread)
     with _pc_scan_lock:
         now = time.time()
-        if now - _last_pc_scan_ts < 30:
+        if _pc_sweep_running or now - _last_pc_scan_ts < 300:
             return ""
         _last_pc_scan_ts = now
+        _pc_sweep_running = True
 
     self_ip = _detect_local_ip()
     base_ip = self_ip if _is_lan_ipv4(self_ip) else failed_host
     if not _is_lan_ipv4(base_ip):
+        with _pc_scan_lock:
+            _pc_sweep_running = False
         return ""
     prefix = ".".join(base_ip.split(".")[:3])
 
-    def _tcp_open(ip: str) -> str:
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(0.35)
+    def _bg_sweep() -> None:
+        global _pc_sweep_running
         try:
-            return ip if s.connect_ex((ip, port)) == 0 else ""
-        except OSError:
-            return ""
+            def _tcp_open(ip: str) -> str:
+                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                s.settimeout(0.25)
+                try:
+                    return ip if s.connect_ex((ip, port)) == 0 else ""
+                except OSError:
+                    return ""
+                finally:
+                    s.close()
+
+            candidates = [
+                f"{prefix}.{i}" for i in range(1, 255)
+                if f"{prefix}.{i}" not in (self_ip, failed_host)
+            ]
+            open_ips: list[str] = []
+            with ThreadPoolExecutor(max_workers=24) as pool:
+                for res in pool.map(_tcp_open, candidates):
+                    if res:
+                        open_ips.append(res)
+            for cand in open_ips:
+                if _verify_pc_agent_host(cand, port, tok, target_mac):
+                    cur_cfg = load_pc_config(base_dir)
+                    cur_cfg["host"] = cand
+                    save_pc_config(base_dir, cur_cfg)
+                    _invalidate_pc_status_cache()
+                    break
+        except Exception:
+            pass
         finally:
-            s.close()
+            with _pc_scan_lock:
+                _pc_sweep_running = False
 
-    candidates = [
-        f"{prefix}.{i}" for i in range(1, 255)
-        if f"{prefix}.{i}" not in (self_ip, failed_host)
-    ]
-    open_ips: list[str] = []
-    with ThreadPoolExecutor(max_workers=32) as pool:
-        for res in pool.map(_tcp_open, candidates):
-            if res:
-                open_ips.append(res)
-
-    for cand in open_ips:
-        if _verify_pc_agent_host(cand, port, tok, target_mac):
-            cfg["host"] = cand
-            save_pc_config(base_dir, cfg)
-            return cand
+    threading.Thread(target=_bg_sweep, name="novanas-pc-sweep", daemon=True).start()
     return ""
 
 
@@ -1531,6 +1573,7 @@ def update_pc_host_from_checkin(base_dir: str, remote_ip: str, token: str, mac: 
         changed = True
     if changed:
         save_pc_config(base_dir, cfg)
+    _invalidate_pc_status_cache()
     return {"ok": True, "host": ip, "previous_host": old_host, "updated": changed}
 
 
@@ -1570,6 +1613,10 @@ def _pc_req(cfg: dict, method: str, endpoint: str, payload=None, timeout: int = 
 
 
 def get_pc_status(base_dir: str) -> dict:
+    now = time.monotonic()
+    with _pc_status_lock:
+        if _pc_status_cache["data"] is not None and now < _pc_status_cache["ts"]:
+            return dict(_pc_status_cache["data"])
     cfg = load_pc_config(base_dir)
     pub = {
         "name": cfg.get("name") or "我的电脑",
@@ -1577,15 +1624,21 @@ def get_pc_status(base_dir: str) -> dict:
         "has_mac": bool(cfg.get("mac")),
     }
     if not pub["configured"]:
-        return {**pub, "online": False, "error": "尚未配置电脑远程 Agent"}
-    try:
-        st = _pc_req(cfg, "GET", "/status", timeout=4, base_dir=base_dir)
-        return {**pub, "host": cfg.get("host") or "", **st, "online": True}
-    except Exception:
-        return {**pub, "host": cfg.get("host") or "", "online": False, "error": "电脑当前离线或已休眠（可点击 WOL 远程开机）"}
+        res = {**pub, "online": False, "error": "尚未配置电脑远程 Agent"}
+    else:
+        try:
+            st = _pc_req(cfg, "GET", "/status", timeout=1.5, base_dir=base_dir)
+            res = {**pub, "host": cfg.get("host") or "", **st, "online": True}
+        except Exception:
+            res = {**pub, "host": cfg.get("host") or "", "online": False, "error": "电脑当前离线或已休眠（可点击 WOL 远程开机）"}
+    with _pc_status_lock:
+        _pc_status_cache["ts"] = time.monotonic() + 3.0
+        _pc_status_cache["data"] = dict(res)
+    return res
 
 
 def pc_remote_action(base_dir: str, action_type: str, params: dict = None, lan_ip: str = "") -> dict:
+    _invalidate_pc_status_cache()
     cfg = load_pc_config(base_dir)
     params = params or {}
     act = (action_type or "").strip().lower()
@@ -1667,6 +1720,22 @@ def mint_pc_rdp_token(base_dir: str, params: dict = None) -> dict:
     if new_host:
         return _mint_at(new_host)
     raise RuntimeError(f"无法连接电脑 RDP 桥接服务 ({host or '未配置'}:{rdp_port})")
+
+
+def mint_pc_cast_ticket(base_dir: str) -> dict:
+    """Mint a short-lived LAN WebRTC cast ticket from Fedora pc_agent.py for direct TV->PC streaming."""
+    cfg = load_pc_config(base_dir)
+    if not (cfg.get("token") or "").strip():
+        raise RuntimeError("尚未配置电脑 Agent 连接信息")
+    res = _pc_req(cfg, "POST", "/cast/ticket", {}, timeout=6, base_dir=base_dir)
+    # Reload config in case _pc_req auto-discovered an updated LAN IP
+    cfg2 = load_pc_config(base_dir)
+    host = (cfg2.get("host") or cfg.get("host") or "").strip()
+    port = int(cfg2.get("port") or cfg.get("port") or 9876)
+    res["cast_base"] = f"http://{host}:{port}"
+    res["host"] = host
+    res["port"] = port
+    return res
 
 
 # ==============================================================================

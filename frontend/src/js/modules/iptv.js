@@ -61,6 +61,7 @@
     }
   }
 
+  let _lastActiveIptvBtn = null;
   function renderIptvChannels() {
     const box = $("#iptv-channels");
     const q = ($("#iptv-search").value || "").trim().toLowerCase();
@@ -72,23 +73,43 @@
     }
     if (q) list = list.filter((c) => c.name.toLowerCase().includes(q) || c.group.toLowerCase().includes(q));
 
+    _lastActiveIptvBtn = null;
     box.innerHTML = "";
     if (!list.length) {
       box.innerHTML = `<div class="empty-state">暂无匹配频道</div>`;
       return;
     }
 
+    const frag = document.createDocumentFragment();
     for (const ch of list.slice(0, 300)) {
       const isCur = state.iptv.currentChannel && state.iptv.currentChannel.id === ch.id;
       const btn = document.createElement("button");
       btn.className = `iptv-ch-btn ${isCur ? "active" : ""}`;
+      btn.dataset.chId = ch.id;
       const logoHtml = ch.logo
-        ? `<img class="iptv-ch-logo" src="${escapeHtml(ch.logo)}" loading="lazy" alt="" onerror="this.style.display='none'" />`
+        ? `<img class="iptv-ch-logo" src="${escapeHtml(ch.logo)}" loading="lazy" decoding="async" alt="" onerror="this.style.display='none'" />`
         : "";
       const star = state.iptv.favorites.includes(ch.id) ? "★ " : "";
       btn.innerHTML = `${logoHtml}<span class="iptv-ch-name">${star}${escapeHtml(ch.name)}</span><span class="iptv-ch-lines">${ch.urls.length} 线</span>`;
       btn.onclick = () => playIptvChannel(ch, 0);
-      box.appendChild(btn);
+      if (isCur) _lastActiveIptvBtn = btn;
+      frag.appendChild(btn);
+    }
+    box.appendChild(frag);
+  }
+
+  function _syncActiveIptvChannelO1(chId) {
+    if (_lastActiveIptvBtn && _lastActiveIptvBtn.isConnected) {
+      _lastActiveIptvBtn.classList.remove("active");
+    }
+    _lastActiveIptvBtn = null;
+    const btns = document.querySelectorAll("#iptv-channels .iptv-ch-btn");
+    for (let i = 0; i < btns.length; i++) {
+      if (btns[i].dataset.chId === chId) {
+        btns[i].classList.add("active");
+        _lastActiveIptvBtn = btns[i];
+        break;
+      }
     }
   }
 
@@ -123,7 +144,7 @@
       });
     }
 
-    renderIptvChannels();
+    _syncActiveIptvChannelO1(ch.id);
 
     const rawUrl = ch.urls[safeIdx];
     const proxyUrl = `/api/iptv/stream?url=${encodeURIComponent(rawUrl)}`;
@@ -200,7 +221,11 @@
   $("#btn-iptv-copy-m3u")?.addEventListener("click", () => {
     copyText(`http://${state.ip}:${location.port || 8888}/api/iptv/playlist.m3u`);
   });
-  $("#iptv-search")?.addEventListener("input", renderIptvChannels);
+  let _iptvSearchTimer = null;
+  $("#iptv-search")?.addEventListener("input", () => {
+    clearTimeout(_iptvSearchTimer);
+    _iptvSearchTimer = setTimeout(renderIptvChannels, 150);
+  });
   $("#btn-iptv-next-line")?.addEventListener("click", () => {
     if (state.iptv.currentChannel) playIptvChannel(state.iptv.currentChannel, state.iptv.lineIndex + 1);
   });

@@ -17,6 +17,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote, urlencode, urlparse
 
+from ..core.db import file_generation
 from ..core.config import (
     BASE_DIR,
     COMIC_ARCHIVE_EXTS,
@@ -58,7 +59,26 @@ def _list_zip_images(zip_path: str):
     return imgs
 
 
-def scan_local_comics():
+_LOCAL_COMICS_LOCK = threading.Lock()
+_LOCAL_COMICS_CACHE = {"ts": 0.0, "gen": -1, "data": None}
+
+
+def scan_local_comics(force: bool = False):
+    cur_gen = file_generation()
+    now_m = time.monotonic()
+    if not force:
+        with _LOCAL_COMICS_LOCK:
+            if (
+                _LOCAL_COMICS_CACHE["data"] is not None
+                and _LOCAL_COMICS_CACHE["gen"] == cur_gen
+                and (now_m - _LOCAL_COMICS_CACHE["ts"]) < 60.0
+            ):
+                # Refresh progress overlay cheaply without re-walking CBZ archives
+                progress = load_json_file(COMIC_PROGRESS_PATH, {})
+                return [
+                    {**b, "progress": progress.get(f"local:{b['id']}")}
+                    for b in _LOCAL_COMICS_CACHE["data"]
+                ]
     os.makedirs(COMICS_ROOT, exist_ok=True)
     progress = load_json_file(COMIC_PROGRESS_PATH, {})
     books = []
@@ -121,6 +141,10 @@ def scan_local_comics():
                 "cover": f"/api/comics/zip_img?path={quote(rel)}&entry={quote(zimgs[0])}",
                 "progress": progress.get(f"local:{rel}"),
             })
+    with _LOCAL_COMICS_LOCK:
+        _LOCAL_COMICS_CACHE["ts"] = time.monotonic()
+        _LOCAL_COMICS_CACHE["gen"] = cur_gen
+        _LOCAL_COMICS_CACHE["data"] = books
     return books
 
 

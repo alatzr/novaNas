@@ -202,13 +202,15 @@ def _warm_domain(domain: str, opener: urllib.request.OpenerDirector) -> None:
         headers={"User-Agent": _UA, "Accept": "application/json"},
     )
     try:
+        with opener.open(req, timeout=8) as resp:
+            hdrs = resp.headers
+            resp.read(256)
         with _cookie_lock:
-            with opener.open(req, timeout=8) as resp:
-                _capture_set_cookies(domain, resp.headers)
-                resp.read(256)
+            _capture_set_cookies(domain, hdrs)
         _warmed_domains[domain] = now
     except urllib.error.HTTPError as e:
-        _capture_set_cookies(domain, e.headers)
+        with _cookie_lock:
+            _capture_set_cookies(domain, e.headers)
     except Exception:
         pass
 
@@ -257,21 +259,24 @@ def _eapi_request_single(
 
     last_err: Optional[Exception] = None
     for attempt in range(3):
-        headers = _auth_headers(conf, domain)
+        with _cookie_lock:
+            headers = _auth_headers(conf, domain)
         if data is not None:
             headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
+            with opener.open(req, timeout=timeout) as resp:
+                hdrs = resp.headers
+                raw = resp.read()
             with _cookie_lock:
-                with opener.open(req, timeout=timeout) as resp:
-                    _capture_set_cookies(domain, resp.headers)
-                    raw = resp.read()
+                _capture_set_cookies(domain, hdrs)
             payload = json.loads(raw.decode("utf-8", "replace"))
             if isinstance(payload, dict):
                 return payload
             raise RuntimeError("Z-Library 返回了非 JSON 数据")
         except urllib.error.HTTPError as e:
-            _capture_set_cookies(domain, e.headers)
+            with _cookie_lock:
+                _capture_set_cookies(domain, e.headers)
             body_raw = b""
             try:
                 body_raw = e.read()

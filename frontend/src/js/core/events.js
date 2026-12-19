@@ -135,7 +135,12 @@
     loadFiles(parts.join("/") || "/");
   });
 
-  $("#file-search").addEventListener("input", (e) => { state.fileSearch = e.target.value; applyFilterAndSort(); });
+  let _fileSearchTimer = null;
+  $("#file-search").addEventListener("input", (e) => {
+    state.fileSearch = e.target.value;
+    clearTimeout(_fileSearchTimer);
+    _fileSearchTimer = setTimeout(applyFilterAndSort, 150);
+  });
   $("#btn-view-mode").addEventListener("click", () => {
     state.fileViewMode = state.fileViewMode === "list" ? "grid" : "list";
     renderFileViews();
@@ -872,19 +877,27 @@
   });
 
   const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+  let _lastClockHm = "";
   function updateClocks() {
+    if (document.hidden) return;
     const now = new Date();
     const pad = (x) => String(x).padStart(2, "0");
     const hm = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
     const hms = `${hm}:${pad(now.getSeconds())}`;
-    const topEl = $("#top-clock");
-    if (topEl) topEl.textContent = hm;
-    const cardTime = $("#card-clock-time");
-    if (cardTime) cardTime.textContent = hms;
-    const cardDate = $("#card-clock-date");
-    if (cardDate) cardDate.textContent = `${now.getMonth() + 1}/${now.getDate()} ${WEEKDAYS[now.getDay()]}`;
+    if (hm !== _lastClockHm) {
+      _lastClockHm = hm;
+      const topEl = $("#top-clock");
+      if (topEl) topEl.textContent = hm;
+      const cardDate = $("#card-clock-date");
+      if (cardDate) cardDate.textContent = `${now.getMonth() + 1}/${now.getDate()} ${WEEKDAYS[now.getDay()]}`;
+    }
+    if (state.activePage === "home") {
+      const cardTime = $("#card-clock-time");
+      if (cardTime) cardTime.textContent = hms;
+    }
   }
   updateClocks();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) updateClocks(); });
   setInterval(updateClocks, 1000);
 
   initZoom("media");

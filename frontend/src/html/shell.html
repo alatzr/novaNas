@@ -12,6 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="/icon.svg?v=20261127gm11" />
   <link rel="apple-touch-icon" href="/icon.svg?v=20261127gm11" />
   <title>NovaNAS</title>
+  <link rel="preload" as="script" href="/app.js?v={{JS_HASH}}" />
   <link rel="stylesheet" href="/style.css?v={{CSS_HASH}}" />
 </head>
 <body>
@@ -54,6 +55,8 @@
 
         <!-- @include partials/pages/bills.html -->
 
+        <!-- @include partials/pages/pets.html -->
+
         <!-- @include partials/pages/fitness.html -->
 
         <!-- @include partials/pages/imgstudio.html -->
@@ -72,6 +75,27 @@
       </main>
 
       <!-- @include partials/mini-player.html -->
+
+      <!-- 全局手机端底部毛玻璃播放胶囊（跨页持久显示） -->
+      <div id="ym-mobile-dock" class="ym-mobile-dock hidden">
+        <img id="ym-dock-cover" class="ym-dock-cover hidden" alt="" />
+        <div id="ym-dock-ph" class="ym-dock-cover ym-dock-ph">🎵</div>
+        <div class="ym-dock-info">
+          <div id="ym-dock-title" class="ym-dock-title">未在播放</div>
+          <div id="ym-dock-sub" class="ym-dock-sub">点击展开全屏播放与歌词</div>
+        </div>
+        <div class="ym-dock-actions">
+          <button id="ym-dock-mode" class="ym-dock-btn" title="顺序播放 / 随机播放 / 单曲循环" aria-label="播放模式">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+          </button>
+          <button id="ym-dock-play" class="ym-dock-btn" aria-label="播放/暂停">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><polygon points="7,4 20,12 7,20"/></svg>
+          </button>
+          <button id="ym-dock-next" class="ym-dock-btn" aria-label="下一首">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+          </button>
+        </div>
+      </div>
 
       <!-- @include partials/mobile-tabbar.html -->
     </div>
@@ -102,7 +126,7 @@
   <script>
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("/static/sw.js").catch(() => {});
+        navigator.serviceWorker.register("/sw.js").catch(() => {});
       });
     }
   </script>

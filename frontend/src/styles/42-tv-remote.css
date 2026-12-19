@@ -1,0 +1,650 @@
+/* ============================================================================
+ * 42-tv-remote.css — 72-inch TCL Android TV Full-Width Living-Room OS
+ * Activates ONLY under html.tv-mode (NovaNAS TV APK or ?tv=1).
+ * Desktop & mobile UI remain 100% untouched.
+ * ============================================================================ */
+
+html.tv-mode {
+  --tv-focus-color: #e6c99b;
+  font-size: 16px;
+  overscroll-behavior: none;
+}
+
+/* 1. Zero GPU blur lag on TCL MT5879 / Chromium 83 while keeping custom wallpaper rich! */
+html.tv-mode *,
+html.tv-mode *::before,
+html.tv-mode *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: none !important;
+  animation: none !important;
+}
+
+html.tv-mode .ambient-glow,
+html.tv-mode .login-bg-blur {
+  display: none !important;
+}
+
+/* Preserve user's custom background wallpaper vividly on 72" TV with static GPU-cached layers */
+html.tv-mode .app-wallpaper.loaded {
+  opacity: 0.92 !important;
+}
+html.tv-mode .app-wallpaper.wp-ambient-fit .wp-layer-bg {
+  filter: blur(22px) saturate(1.35) brightness(0.55) !important;
+  will-change: transform;
+}
+html.tv-mode .app-wallpaper::after {
+  background:
+    radial-gradient(circle at 50% 35%, rgba(9, 10, 15, 0.10) 0%, rgba(9, 10, 15, 0.44) 100%),
+    linear-gradient(180deg, rgba(9, 10, 15, 0.14) 0%, rgba(9, 10, 15, 0.38) 100%) !important;
+}
+
+html.tv-mode body {
+  user-select: none;
+  -webkit-user-select: none;
+  background: #090a0f !important;
+}
+
+/* 2. Remove Sidebar & Mobile Chrome Completely — 100% Full-Width 72" Canvas! */
+html.tv-mode .sidebar,
+html.tv-mode .mobile-tabbar,
+html.tv-mode .mobile-header,
+html.tv-mode .ym-mobile-dock {
+  display: none !important;
+}
+
+html.tv-mode .app-layout {
+  display: block !important;
+  padding: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  overflow: hidden !important;
+}
+
+html.tv-mode .workspace {
+  margin-left: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  background: rgba(9, 10, 15, 0.16) !important;
+}
+
+html.tv-mode .content-scroll {
+  flex: 1 1 auto !important;
+  padding: 18px 28px 28px !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+/* 3. Slim Floating TV Top Bar (only shown on sub-pages, hidden on Home) */
+.tv-top-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  height: 52px;
+  padding: 0 28px;
+  background: rgba(12, 14, 20, 0.88);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+
+html.tv-mode .tv-top-bar.visible {
+  display: flex;
+}
+
+.tv-top-left {
+  display: flex;
+  align-items: center;
+}
+
+.tv-top-back {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f5f2eb;
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tv-top-title {
+  margin-left: 16px;
+  font-size: 19px;
+  font-weight: 700;
+  color: #f5f2eb;
+  letter-spacing: 0.02em;
+}
+
+.tv-top-right {
+  display: flex;
+  align-items: center;
+}
+
+.tv-top-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 14px;
+  margin-left: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #e6dfd2;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+/* 4. Hide non-TV modules on Home Launchpad (Cloud Game Hall uses native APK engine on TV) */
+html.tv-mode [data-app-id="books"],
+html.tv-mode [data-app-id="camera"],
+html.tv-mode [data-app-id="pets"],
+html.tv-mode [data-app-id="memo"],
+html.tv-mode [data-app-id="ytdlp"],
+html.tv-mode [data-app-id="bills"],
+html.tv-mode [data-app-id="fitness"],
+html.tv-mode [data-app-id="imgstudio"],
+html.tv-mode [data-app-id="hot"],
+html.tv-mode [data-app-id="privacy"],
+html.tv-mode [data-app-id="qb"],
+html.tv-mode [data-app-id="openlist"],
+html.tv-mode [data-app-id="connect"],
+html.tv-mode [data-app-id="wol"],
+html.tv-mode #link-qb,
+html.tv-mode #link-openlist {
+  display: none !important;
+}
+
+/* 5. Full-Width 72" Living-Room Home Stage (#page-home) */
+html.tv-mode #page-home {
+  max-width: 1224px;
+  margin: 0 auto;
+}
+
+html.tv-mode #page-home .page-head {
+  margin-bottom: 16px !important;
+  padding-bottom: 12px !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09) !important;
+}
+
+html.tv-mode #page-home .page-head h1 {
+  font-size: 28px !important;
+  font-weight: 700 !important;
+  color: #faf6ef !important;
+}
+
+html.tv-mode #page-home .page-sub {
+  font-size: 13.5px !important;
+  color: rgba(245, 242, 235, 0.66) !important;
+}
+
+html.tv-mode .tv-home-wp-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 13px;
+  margin-right: 8px;
+  border-radius: 999px;
+  background: rgba(212, 180, 131, 0.14);
+  border: 1px solid rgba(212, 180, 131, 0.36);
+  color: #f0d7ac;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Sleek 1-row Telemetry Ribbon (translucent dark obsidian so custom wallpaper shines through) */
+html.tv-mode #page-home .metrics-grid {
+  display: grid !important;
+  grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+  grid-gap: 12px !important;
+  margin-bottom: 20px !important;
+}
+
+html.tv-mode #page-home .metric-card {
+  padding: 11px 14px !important;
+  min-height: 74px !important;
+  border-radius: 16px !important;
+  background-color: rgba(14, 16, 24, 0.68) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: none !important;
+}
+
+html.tv-mode #page-home .ring-wrap {
+  width: 44px !important;
+  height: 44px !important;
+}
+
+html.tv-mode #page-home .ring-val {
+  font-size: 11px !important;
+}
+
+html.tv-mode #page-home .metric-title {
+  font-size: 15px !important;
+}
+
+html.tv-mode #page-home .metric-sub {
+  font-size: 12px !important;
+}
+
+html.tv-mode #page-home .clock-card-time {
+  font-size: 24px !important;
+  color: #efd4a5 !important;
+}
+
+/* Hide desktop category filter bar & desktop clipboard box on TV Home */
+html.tv-mode #page-home .launcher-header,
+html.tv-mode #page-home #note-form,
+html.tv-mode #page-home #notes-list,
+html.tv-mode #page-home #btn-clear-notes,
+html.tv-mode #page-home > div:last-of-type {
+  display: none !important;
+}
+
+/* Cinematic Full-Width 4x2 Living-Room Hero App Grid */
+html.tv-mode #home-app-launcher {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  grid-gap: 18px !important;
+  margin-top: 6px !important;
+}
+
+html.tv-mode #home-app-launcher .launch-tile:not([data-app-id="books"]):not([data-app-id="camera"]):not([data-app-id="pets"]):not([data-app-id="memo"]):not([data-app-id="ytdlp"]):not([data-app-id="bills"]):not([data-app-id="fitness"]):not([data-app-id="imgstudio"]):not([data-app-id="hot"]):not([data-app-id="privacy"]):not([data-app-id="qb"]):not([data-app-id="openlist"]):not([data-app-id="connect"]):not([data-app-id="wol"]) {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: space-between !important;
+  min-height: 192px !important;
+  padding: 24px 24px 22px !important;
+  border-radius: 20px !important;
+  background-color: rgba(14, 16, 25, 0.66);
+  border: 1.5px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  text-align: left !important;
+}
+
+html.tv-mode #home-app-launcher .launch-tile[data-app-id="anime"] {
+  order: -10 !important;
+  background: linear-gradient(145deg, rgba(46, 37, 27, 0.74) 0%, rgba(14, 16, 25, 0.72) 70%);
+  border-color: rgba(212, 180, 131, 0.38);
+}
+html.tv-mode #home-app-launcher .launch-tile[data-app-id="media"]  { order: -9 !important; }
+html.tv-mode #home-app-launcher .launch-tile[data-app-id="music"]  { order: -8 !important; }
+html.tv-mode #home-app-launcher .launch-tile[data-app-id="comics"] { order: -7 !important; }
+html.tv-mode #home-app-launcher .launch-tile[data-app-id="games"]  { order: -6 !important; }
+html.tv-mode #home-app-launcher .launch-tile[data-app-id="files"]  { order: -5 !important; }
+html.tv-mode #home-app-launcher .launch-tile[data-app-id="ai"]     { order: -4 !important; }
+html.tv-mode #home-app-launcher .launch-tile[data-app-id="pc"]     { order: -3 !important; }
+
+html.tv-mode #home-app-launcher .tile-icon {
+  width: 56px !important;
+  height: 56px !important;
+  border-radius: 16px !important;
+  margin-bottom: 20px !important;
+}
+
+html.tv-mode #home-app-launcher .tile-icon svg {
+  width: 28px !important;
+  height: 28px !important;
+}
+
+html.tv-mode #home-app-launcher .tile-name {
+  font-size: 21px !important;
+  font-weight: 700 !important;
+  color: #faf6ef !important;
+  margin-bottom: 6px !important;
+}
+
+html.tv-mode #home-app-launcher .tile-desc {
+  font-size: 13.5px !important;
+  color: rgba(245, 242, 235, 0.65) !important;
+  line-height: 1.45 !important;
+  white-space: normal !important;
+}
+
+html.tv-mode .launch-tile .tile-pin-btn {
+  display: none !important;
+}
+
+/* 6. Refined Apple TV / Obsidian Rounded Focus Ring (ZERO ugly square outline on Chromium 83!) */
+html.tv-mode #home-app-launcher .launch-tile.tv-focus,
+html.tv-mode #app-view .tv-focus,
+html.tv-mode .tv-focus,
+html.tv-mode .tv-focus:focus {
+  outline: none !important;
+  border-color: #f4deb6 !important;
+  box-shadow:
+    0 0 0 2.5px #e6c99b,
+    0 0 0 6px rgba(212, 180, 131, 0.24),
+    0 14px 32px rgba(0, 0, 0, 0.56) !important;
+  position: relative !important;
+  z-index: 30 !important;
+}
+
+html.tv-mode #home-app-launcher .launch-tile.tv-focus,
+html.tv-mode .metric-card.tv-focus,
+html.tv-mode .tv-qm-item.tv-focus,
+html.tv-mode .ym-pl-card.tv-focus,
+html.tv-mode .ym-track.tv-focus,
+html.tv-mode .wp-card.tv-focus {
+  background: linear-gradient(145deg, rgba(54, 44, 33, 0.96) 0%, rgba(26, 25, 32, 0.96) 100%) !important;
+}
+
+html.tv-mode button.tv-focus:not(.launch-tile):not(.tv-qm-item):not(.ym-ctrl-btn):not(.ym-play-btn),
+html.tv-mode .tv-top-back.tv-focus,
+html.tv-mode .tv-top-btn.tv-focus,
+html.tv-mode .tv-home-wp-btn.tv-focus {
+  background-color: #e6c99b !important;
+  color: #0b0c10 !important;
+  border-color: #f5dfb8 !important;
+}
+
+html.tv-mode .ym-ctrl-btn.tv-focus,
+html.tv-mode .ym-play-btn.tv-focus,
+html.tv-mode .ym-vol-btn.tv-focus {
+  border-radius: 999px !important;
+  background-color: rgba(230, 201, 155, 0.24) !important;
+}
+
+html.tv-mode input.tv-focus,
+html.tv-mode textarea.tv-focus,
+html.tv-mode select.tv-focus {
+  background-color: #1c1a18 !important;
+  border-color: #e6c99b !important;
+}
+
+/* 7. Music Page (#page-music) Full-Width 72" TV Polish */
+html.tv-mode #page-music .ym-shell {
+  background: rgba(14, 16, 23, 0.86) !important;
+  border-radius: 20px !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+}
+
+html.tv-mode #page-music .ym-ambient-bg,
+html.tv-mode #page-music #btn-music-upload,
+html.tv-mode #page-music .ym-dl-btn,
+html.tv-mode #page-music .ym-row-like {
+  display: none !important;
+}
+
+html.tv-mode #page-music .ym-pl-card {
+  border-radius: 14px !important;
+  border: 1.5px solid transparent !important;
+  padding: 6px !important;
+  cursor: pointer;
+}
+
+html.tv-mode #page-music .ym-track {
+  border-radius: 12px !important;
+  border: 1px solid transparent !important;
+  padding: 10px 14px !important;
+  margin-bottom: 4px !important;
+}
+
+/* 8. Obsidian Cards, Fullscreen Media & Wallpaper Picker Polish */
+html.tv-mode .surface-card,
+html.tv-mode .drama-card,
+html.tv-mode .anime-card,
+html.tv-mode .comic-card,
+html.tv-mode .dialog-card,
+html.tv-mode .login-panel {
+  background-color: rgba(18, 20, 30, 0.90) !important;
+}
+
+html.tv-mode .wp-card {
+  border-radius: 14px !important;
+  border: 2px solid transparent !important;
+}
+
+html.tv-mode .tv-fs-btn {
+  background: #d4b483 !important;
+  color: #0b0c10 !important;
+  font-weight: 700 !important;
+  border-color: #e6c99b !important;
+  border-radius: 10px !important;
+  padding: 6px 15px !important;
+  min-height: 36px !important;
+}
+
+html.tv-mode .drama-video-stage,
+html.tv-mode .anime-stage,
+html.tv-mode .src-video-wrap,
+html.tv-mode .iptv-video-box {
+  position: relative;
+  min-height: 460px;
+  border-radius: 14px;
+}
+
+html.tv-mode .drama-video-stage.tv-focus::after,
+html.tv-mode .anime-stage.tv-focus::after,
+html.tv-mode .src-video-wrap.tv-focus::after,
+html.tv-mode .iptv-video-box.tv-focus::after {
+  content: "按 OK 全屏播放";
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(11, 12, 16, 0.9);
+  border: 1.5px solid #e6c99b;
+  color: #f3dbb0;
+  font-size: 14px;
+  font-weight: 700;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.tv-fs-active {
+  position: fixed !important;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: 100vw !important;
+  max-height: 100vh !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: #000000 !important;
+  object-fit: contain !important;
+  z-index: 99980 !important;
+}
+
+html.tv-video-fs .tv-top-bar,
+html.tv-video-fs .mini-player,
+html.tv-video-fs .tv-hint-pill {
+  visibility: hidden !important;
+}
+
+html.tv-mode .drama-ep-btn,
+html.tv-mode .anime-ep-btn {
+  min-height: 40px;
+  font-size: 14px;
+  border-radius: 10px !important;
+}
+
+/* Chromium 83 flex-gap & aspect-ratio fallbacks */
+html.tv-mode .drama-poster-wrap,
+html.tv-mode .anime-poster {
+  min-height: 215px;
+}
+html.tv-mode .drama-chip-row > *,
+html.tv-mode .drama-controls-bar > *,
+html.tv-mode .anime-ctrl-right > *,
+html.tv-mode .fm-tools > *,
+html.tv-mode .launcher-cats > * {
+  margin-right: 8px;
+  margin-bottom: 6px;
+}
+html.tv-mode .tv-qm-item > .tv-qm-meta {
+  margin-left: 12px;
+}
+
+/* 9. TV Video OSD & Quick Menu */
+.tv-video-osd {
+  position: fixed;
+  left: 50%;
+  bottom: 38px;
+  transform: translateX(-50%);
+  z-index: 99990;
+  min-width: 420px;
+  max-width: 78vw;
+  padding: 15px 22px;
+  border-radius: 18px;
+  background: rgba(14, 16, 24, 0.94);
+  border: 1.5px solid rgba(230, 201, 155, 0.52);
+  color: #f5f2eb;
+  pointer-events: none;
+  display: none;
+}
+.tv-video-osd.visible { display: block; }
+.tv-osd-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.tv-osd-badge { display: inline-flex; align-items: center; font-size: 18px; font-weight: 600; color: #f5f2eb; }
+.tv-osd-badge .tv-osd-icon { color: #e6c99b; margin-right: 8px; }
+.tv-osd-time { font-size: 15px; font-variant-numeric: tabular-nums; color: rgba(245, 242, 235, 0.78); }
+.tv-osd-bar { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.16); overflow: hidden; margin-bottom: 10px; }
+.tv-osd-fill { height: 100%; width: 0%; border-radius: 999px; background: #e6c99b; }
+.tv-osd-hints { font-size: 13px; color: rgba(245, 242, 235, 0.68); text-align: center; }
+
+.tv-hint-pill {
+  position: fixed;
+  right: 26px;
+  bottom: 18px;
+  z-index: 99960;
+  display: none;
+  align-items: center;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(15, 17, 25, 0.92);
+  border: 1px solid rgba(230, 201, 155, 0.35);
+  color: rgba(245, 242, 235, 0.9);
+  font-size: 13px;
+  pointer-events: none;
+}
+.tv-hint-pill.visible { display: flex; }
+.tv-hint-pill kbd {
+  display: inline-block;
+  padding: 2px 7px;
+  margin: 0 4px;
+  border-radius: 6px;
+  background: rgba(212, 180, 131, 0.18);
+  border: 1px solid rgba(212, 180, 131, 0.45);
+  color: #f0d7ac;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tv-quick-menu-backdrop {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 99995;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(6, 7, 11, 0.84);
+}
+.tv-quick-menu-backdrop.hidden { display: none !important; }
+.tv-quick-menu-card {
+  width: 580px;
+  max-width: 88vw;
+  padding: 24px 26px;
+  border-radius: 22px;
+  background: #13151e;
+  border: 1.5px solid rgba(230, 201, 155, 0.42);
+  color: #f5f2eb;
+}
+.tv-qm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.tv-qm-title { font-size: 20px; font-weight: 700; color: #f5f2eb; }
+.tv-qm-sub { font-size: 13px; color: #e6c99b; }
+.tv-qm-list { display: grid; grid-template-columns: 1fr 1fr; grid-gap: 12px; }
+.tv-qm-item {
+  display: flex;
+  align-items: center;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #1c1f2b;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f5f2eb;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.tv-qm-item.tv-qm-wide { grid-column: 1 / -1; }
+.tv-qm-item .tv-qm-ic { font-size: 19px; flex-shrink: 0; width: 26px; text-align: center; }
+.tv-qm-item .tv-qm-meta { display: flex; flex-direction: column; min-width: 0; }
+.tv-qm-item .tv-qm-desc { font-size: 12px; color: rgba(245, 242, 235, 0.62); margin-top: 2px; }
+.tv-qm-footer { margin-top: 14px; text-align: center; font-size: 12.5px; color: rgba(245, 242, 235, 0.54); }
+
+/* 8. TV Native Cloud Games Hall (#page-games) — clean couch-friendly layout */
+html.tv-mode #page-games .games-hero-actions,
+html.tv-mode #page-games .games-subpanel,
+html.tv-mode #page-games #games-batch-bar,
+html.tv-mode #page-games #games-view-toggle,
+html.tv-mode #page-games .game-fav-btn,
+html.tv-mode #page-games .game-more-btn,
+html.tv-mode #page-games .game-del-btn,
+html.tv-mode #page-games #gm-pg-size {
+  display: none !important;
+}
+html.tv-mode #page-games .games-heading {
+  font-size: 26px !important;
+}
+html.tv-mode #page-games .games-stats-pill {
+  font-size: 13px !important;
+  padding: 5px 12px !important;
+  color: #f0d7ac !important;
+  border-color: rgba(212, 180, 131, 0.42) !important;
+  background: rgba(212, 180, 131, 0.14) !important;
+}
+html.tv-mode #page-games .games-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  grid-gap: 18px !important;
+}
+html.tv-mode #page-games .game-card {
+  cursor: pointer;
+  border-radius: 16px !important;
+  background: rgba(16, 18, 28, 0.84) !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.12) !important;
+  overflow: hidden;
+}
+html.tv-mode #page-games .game-title {
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  color: #faf6ef !important;
+}
+html.tv-mode #page-games .game-pill {
+  font-size: 14px !important;
+  padding: 8px 16px !important;
+}
+html.tv-mode #page-games .game-play-btn {
+  width: 100%;
+  justify-content: center;
+  font-size: 14px !important;
+  padding: 7px 12px !important;
+}
+html.tv-mode #page-games .game-recent-item {
+  border-radius: 14px !important;
+  padding: 12px 16px !important;
+  background: rgba(18, 20, 32, 0.86) !important;
+  border: 1.5px solid rgba(212, 180, 131, 0.25) !important;
+}

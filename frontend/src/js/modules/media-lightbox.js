@@ -695,7 +695,7 @@
       clearPreviewSubBlobs();
       if (subBtn) subBtn.classList.add("hidden");
       if (modeBtn) modeBtn.classList.add("hidden");
-      body.innerHTML = `<img src="${rawUrl}" alt="" />`;
+      body.innerHTML = `<img src="${rawUrl}" alt="" decoding="async" />`;
     }
     $("#player-modal").classList.remove("hidden");
     syncNavGuard();

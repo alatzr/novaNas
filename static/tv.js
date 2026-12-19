@@ -403,5 +403,36 @@
     $("#tv-clock").textContent = `${p(d.getHours())}:${p(d.getMinutes())}`;
   }, 1000);
 
+  window.__novanasTvKey = (action) => {
+    const keyMap = {
+      up: "ArrowUp",
+      down: "ArrowDown",
+      left: "ArrowLeft",
+      right: "ArrowRight",
+      ok: "Enter",
+      play_pause: "Enter",
+      ff: "ArrowRight",
+      rw: "ArrowLeft",
+      ch_up: "ArrowUp",
+      ch_down: "ArrowDown",
+      back: "Escape",
+    };
+    if (action === "back") {
+      if (!$("#tv-slideshow").classList.contains("hidden")) { stopSlideshow(); return "handled"; }
+      if (!$("#tv-player").classList.contains("hidden")) { stopPlayer(); return "handled"; }
+      location.href = "/?tv=1";
+      return "handled";
+    }
+    if (action === "home") { location.href = "/?tv=1"; return "handled"; }
+    const k = keyMap[action];
+    if (!k) return "ignored";
+    if (action === "ok" && $("#tv-slideshow").classList.contains("hidden") && $("#tv-player").classList.contains("hidden")) {
+      const cur = document.activeElement;
+      if (cur && cur.classList.contains("focusable")) { cur.click(); return "handled"; }
+    }
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+    return "handled";
+  };
+
   loadAll();
 })();

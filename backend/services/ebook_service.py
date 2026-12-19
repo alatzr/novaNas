@@ -41,7 +41,7 @@ BOOKS_DEFAULT_DIR = "Books"
 _state_lock = threading.RLock()
 _parsed_cache_lock = threading.RLock()
 _parsed_cache: "OrderedDict[Tuple[str, int, int], Dict[str, Any]]" = OrderedDict()
-_PARSED_CACHE_MAX = 24
+_PARSED_CACHE_MAX = 6
 
 # Persistent LRU ZipFile handle pool (avoids re-parsing 38MB+ EPUB central directories on every chapter/image!)
 _zip_pool_lock = threading.RLock()
@@ -266,34 +266,40 @@ def _book_id_from_rel(rel_path: str) -> str:
     return hashlib.sha1(norm.encode("utf-8")).hexdigest()[:16]
 
 
-def _load_books_data() -> Dict[str, Any]:
+def _load_books_data_unlocked() -> Dict[str, Any]:
     path = _books_data_path()
+    if os.path.isfile(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, dict):
+                d.setdefault("books", {})
+                d.setdefault("prefs", dict(DEFAULT_READER_PREFS))
+                return d
+        except Exception:
+            pass
+    return {"books": {}, "prefs": dict(DEFAULT_READER_PREFS)}
+
+
+def _save_books_data_unlocked(data: Dict[str, Any]) -> None:
+    path = _books_data_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    from ..atomic_io import save_json_file
+    save_json_file(path, data, indent=2)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def _load_books_data() -> Dict[str, Any]:
     with _state_lock:
-        if os.path.isfile(path):
-            try:
-                with open(path, "r", encoding="utf-8") as f:
-                    d = json.load(f)
-                if isinstance(d, dict):
-                    d.setdefault("books", {})
-                    d.setdefault("prefs", dict(DEFAULT_READER_PREFS))
-                    return d
-            except Exception:
-                pass
-        return {"books": {}, "prefs": dict(DEFAULT_READER_PREFS)}
+        return _load_books_data_unlocked()
 
 
 def _save_books_data(data: Dict[str, Any]) -> None:
-    path = _books_data_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = f"{path}.{secrets.token_hex(4)}.tmp"
     with _state_lock:
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        try:
-            os.chmod(tmp, 0o600)
-        except OSError:
-            pass
-        os.replace(tmp, path)
+        _save_books_data_unlocked(data)
 
 
 def invalidate_library_cache() -> None:
@@ -907,13 +913,31 @@ def _parse_mobi(abs_path: str, book_id: str) -> Dict[str, Any]:
 
 def _read_mobi_image_record(abs_path: str, rec_idx: int) -> Optional[Tuple[bytes, str]]:
     with open(abs_path, "rb") as f:
-        raw = f.read()
-    num_records = struct.unpack(">H", raw[76:78])[0]
-    if rec_idx <= 0 or rec_idx >= num_records:
-        return None
-    off = struct.unpack(">I", raw[78 + rec_idx * 8:82 + rec_idx * 8])[0]
-    end = struct.unpack(">I", raw[78 + (rec_idx + 1) * 8:82 + (rec_idx + 1) * 8])[0] if rec_idx + 1 < num_records else len(raw)
-    data = raw[off:end]
+        f.seek(76)
+        hdr = f.read(2)
+        if len(hdr) < 2:
+            return None
+        num_records = struct.unpack(">H", hdr)[0]
+        if rec_idx <= 0 or rec_idx >= num_records:
+            return None
+        f.seek(78 + rec_idx * 8)
+        off_bytes = f.read(4)
+        if len(off_bytes) < 4:
+            return None
+        off = struct.unpack(">I", off_bytes)[0]
+        if rec_idx + 1 < num_records:
+            f.seek(78 + (rec_idx + 1) * 8)
+            end_bytes = f.read(4)
+            if len(end_bytes) < 4:
+                return None
+            end = struct.unpack(">I", end_bytes)[0]
+        else:
+            f.seek(0, os.SEEK_END)
+            end = f.tell()
+        if end <= off or (end - off) > 32 * 1024 * 1024:
+            return None
+        f.seek(off)
+        data = f.read(end - off)
     if data.startswith(b"\xff\xd8\xff"):
         return data, "image/jpeg"
     if data.startswith(b"\x89PNG"):
@@ -1330,10 +1354,22 @@ def list_library(force: bool = False) -> Dict[str, Any]:
             "highlights_count": len(saved.get("highlights") or []),
         })
 
-    # Persist newly cached book metadata
-    store["books"] = saved_map
+    # Persist newly cached book metadata safely without clobbering concurrent user progress/bookmarks/highlights
     try:
-        _save_books_data(store)
+        with _state_lock:
+            fresh = _load_books_data_unlocked()
+            fresh_books = fresh.setdefault("books", {})
+            dirty = False
+            for bid, entry_meta in saved_map.items():
+                if not isinstance(entry_meta, dict):
+                    continue
+                target = fresh_books.setdefault(bid, {})
+                for mk in ("title", "author", "chapters_count", "total_chars", "cover_cached", "mtime", "size", "format", "rel_path", "meta_sig"):
+                    if mk in entry_meta and target.get(mk) != entry_meta[mk]:
+                        target[mk] = entry_meta[mk]
+                        dirty = True
+            if dirty:
+                _save_books_data_unlocked(fresh)
     except Exception:
         pass
 
@@ -1574,29 +1610,30 @@ def search_in_book(book_id: str, query: str, limit: int = 40) -> Dict[str, Any]:
 
 
 def save_reading_progress(book_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    store = _load_books_data()
-    books = store.setdefault("books", {})
-    rec = books.setdefault(book_id, {})
-    prog = rec.setdefault("progress", {})
+    with _state_lock:
+        store = _load_books_data_unlocked()
+        books = store.setdefault("books", {})
+        rec = books.setdefault(book_id, {})
+        prog = rec.setdefault("progress", {})
 
-    if "chapter" in payload:
-        prog["chapter"] = max(0, int(payload.get("chapter") or 0))
-    if "page" in payload:
-        prog["page"] = max(1, int(payload.get("page") or 1))
-    if "scroll_pct" in payload:
-        prog["scroll_pct"] = max(0.0, min(100.0, float(payload.get("scroll_pct") or 0.0)))
-    if "percent" in payload:
-        prog["percent"] = max(0.0, min(100.0, round(float(payload.get("percent") or 0.0), 1)))
-    if "chapter_title" in payload:
-        prog["chapter_title"] = str(payload.get("chapter_title") or "")[:120]
-    prog["updated_at"] = int(time.time())
+        if "chapter" in payload:
+            prog["chapter"] = max(0, int(payload.get("chapter") or 0))
+        if "page" in payload:
+            prog["page"] = max(1, int(payload.get("page") or 1))
+        if "scroll_pct" in payload:
+            prog["scroll_pct"] = max(0.0, min(100.0, float(payload.get("scroll_pct") or 0.0)))
+        if "percent" in payload:
+            prog["percent"] = max(0.0, min(100.0, round(float(payload.get("percent") or 0.0), 1)))
+        if "chapter_title" in payload:
+            prog["chapter_title"] = str(payload.get("chapter_title") or "")[:120]
+        prog["updated_at"] = int(time.time())
 
-    add_sec = int(payload.get("add_seconds") or 0)
-    if 0 < add_sec <= 600:
-        rec["read_seconds"] = int(rec.get("read_seconds") or 0) + add_sec
+        add_sec = int(payload.get("add_seconds") or 0)
+        if 0 < add_sec <= 600:
+            rec["read_seconds"] = int(rec.get("read_seconds") or 0) + add_sec
 
-    _save_books_data(store)
-    return {"ok": True, "progress": prog, "read_seconds": int(rec.get("read_seconds") or 0)}
+        _save_books_data_unlocked(store)
+        return {"ok": True, "progress": dict(prog), "read_seconds": int(rec.get("read_seconds") or 0)}
 
 
 def _clean_categories(raw: Any) -> List[str]:
@@ -1615,40 +1652,41 @@ def manage_category(action: str, name: str = "", new_name: str = "") -> Dict[str
     act = str(action or "").strip().lower()
     cat = str(name or "").strip()[:24]
     nxt = str(new_name or "").strip()[:24]
-    store = _load_books_data()
-    cats = _clean_categories(store.get("categories"))
-    books_map = store.setdefault("books", {})
+    with _state_lock:
+        store = _load_books_data_unlocked()
+        cats = _clean_categories(store.get("categories"))
+        books_map = store.setdefault("books", {})
 
-    if act == "create":
-        if not cat or cat in ("全部", "未分类"):
-            raise ValueError("分类名称无效（不能使用「全部」或「未分类」）")
-        if cat not in cats:
-            cats.append(cat)
-    elif act == "rename":
-        if not cat or cat not in cats:
-            raise ValueError("未找到原分类")
-        if not nxt or nxt in ("全部", "未分类"):
-            raise ValueError("新分类名称无效")
-        if nxt != cat:
-            if nxt in cats:
+        if act == "create":
+            if not cat or cat in ("全部", "未分类"):
+                raise ValueError("分类名称无效（不能使用「全部」或「未分类」）")
+            if cat not in cats:
+                cats.append(cat)
+        elif act == "rename":
+            if not cat or cat not in cats:
+                raise ValueError("未找到原分类")
+            if not nxt or nxt in ("全部", "未分类"):
+                raise ValueError("新分类名称无效")
+            if nxt != cat:
+                if nxt in cats:
+                    cats = [c for c in cats if c != cat]
+                else:
+                    cats = [nxt if c == cat else c for c in cats]
+                for rec in books_map.values():
+                    if isinstance(rec, dict) and str(rec.get("shelf") or "").strip() == cat:
+                        rec["shelf"] = nxt
+        elif act == "delete":
+            if cat in cats:
                 cats = [c for c in cats if c != cat]
-            else:
-                cats = [nxt if c == cat else c for c in cats]
             for rec in books_map.values():
                 if isinstance(rec, dict) and str(rec.get("shelf") or "").strip() == cat:
-                    rec["shelf"] = nxt
-    elif act == "delete":
-        if cat in cats:
-            cats = [c for c in cats if c != cat]
-        for rec in books_map.values():
-            if isinstance(rec, dict) and str(rec.get("shelf") or "").strip() == cat:
-                rec["shelf"] = ""
-    else:
-        raise ValueError(f"不支持的操作: {act}")
+                    rec["shelf"] = ""
+        else:
+            raise ValueError(f"不支持的操作: {act}")
 
-    store["categories"] = cats
-    _save_books_data(store)
-    return {"ok": True, "categories": cats}
+        store["categories"] = cats
+        _save_books_data_unlocked(store)
+        return {"ok": True, "categories": list(cats)}
 
 
 def assign_books_category(book_ids: List[str], category: str = "") -> Dict[str, Any]:
@@ -1658,128 +1696,159 @@ def assign_books_category(book_ids: List[str], category: str = "") -> Dict[str, 
     cat = str(category or "").strip()[:24]
     if cat in ("全部", "未分类"):
         cat = ""
-    store = _load_books_data()
-    cats = _clean_categories(store.get("categories"))
-    if cat and cat not in cats:
-        cats.append(cat)
-        store["categories"] = cats
-    books_map = store.setdefault("books", {})
-    for bid in ids:
-        rec = books_map.setdefault(bid, {})
-        rec["shelf"] = cat
-    _save_books_data(store)
-    return {"ok": True, "updated": len(ids), "category": cat, "categories": cats}
+    with _state_lock:
+        store = _load_books_data_unlocked()
+        cats = _clean_categories(store.get("categories"))
+        if cat and cat not in cats:
+            cats.append(cat)
+            store["categories"] = cats
+        books_map = store.setdefault("books", {})
+        for bid in ids:
+            rec = books_map.setdefault(bid, {})
+            rec["shelf"] = cat
+        _save_books_data_unlocked(store)
+        return {"ok": True, "updated": len(ids), "category": cat, "categories": list(cats)}
 
 
 def update_book_meta(book_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    store = _load_books_data()
-    rec = store.setdefault("books", {}).setdefault(book_id, {})
-    if "favorite" in payload:
-        rec["favorite"] = bool(payload["favorite"])
-    if "shelf" in payload:
-        cat = str(payload.get("shelf") or "").strip()[:24]
-        if cat in ("全部", "未分类"):
-            cat = ""
-        rec["shelf"] = cat
-        if cat:
-            cats = _clean_categories(store.get("categories"))
-            if cat not in cats:
-                cats.append(cat)
-                store["categories"] = cats
-    _save_books_data(store)
-    return {"ok": True, "favorite": bool(rec.get("favorite")), "shelf": str(rec.get("shelf") or "")}
+    with _state_lock:
+        store = _load_books_data_unlocked()
+        rec = store.setdefault("books", {}).setdefault(book_id, {})
+        if "favorite" in payload:
+            rec["favorite"] = bool(payload["favorite"])
+        if "shelf" in payload:
+            cat = str(payload.get("shelf") or "").strip()[:24]
+            if cat in ("全部", "未分类"):
+                cat = ""
+            rec["shelf"] = cat
+            if cat:
+                cats = _clean_categories(store.get("categories"))
+                if cat not in cats:
+                    cats.append(cat)
+                    store["categories"] = cats
+        _save_books_data_unlocked(store)
+        return {"ok": True, "favorite": bool(rec.get("favorite")), "shelf": str(rec.get("shelf") or "")}
 
 
 def manage_bookmark(book_id: str, action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    store = _load_books_data()
-    rec = store.setdefault("books", {}).setdefault(book_id, {})
-    bms: List[Dict[str, Any]] = rec.setdefault("bookmarks", [])
+    with _state_lock:
+        store = _load_books_data_unlocked()
+        rec = store.setdefault("books", {}).setdefault(book_id, {})
+        bms: List[Dict[str, Any]] = rec.setdefault("bookmarks", [])
 
-    if action == "add":
-        bm = {
-            "id": "bm_" + secrets.token_hex(5),
-            "chapter": max(0, int(payload.get("chapter") or 0)),
-            "page": max(1, int(payload.get("page") or 1)),
-            "scroll_pct": round(float(payload.get("scroll_pct") or 0.0), 1),
-            "chapter_title": str(payload.get("chapter_title") or "")[:100],
-            "excerpt": str(payload.get("excerpt") or "").strip()[:140],
-            "created_at": int(time.time()),
-        }
-        bms.insert(0, bm)
-        del bms[200:]
-    elif action == "delete":
-        bm_id = str(payload.get("bookmark_id") or "")
-        bms[:] = [x for x in bms if x.get("id") != bm_id]
-    else:
-        raise ValueError("不支持的书签操作")
+        if action == "add":
+            bm = {
+                "id": "bm_" + secrets.token_hex(5),
+                "chapter": max(0, int(payload.get("chapter") or 0)),
+                "page": max(1, int(payload.get("page") or 1)),
+                "scroll_pct": round(float(payload.get("scroll_pct") or 0.0), 1),
+                "chapter_title": str(payload.get("chapter_title") or "")[:100],
+                "excerpt": str(payload.get("excerpt") or "").strip()[:140],
+                "created_at": int(time.time()),
+            }
+            bms.insert(0, bm)
+            del bms[200:]
+        elif action == "delete":
+            bm_id = str(payload.get("bookmark_id") or "")
+            bms[:] = [x for x in bms if x.get("id") != bm_id]
+        else:
+            raise ValueError("不支持的书签操作")
 
-    _save_books_data(store)
-    return {"ok": True, "bookmarks": bms}
+        _save_books_data_unlocked(store)
+        return {"ok": True, "bookmarks": list(bms)}
 
 
 def manage_highlight(book_id: str, action: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    store = _load_books_data()
-    rec = store.setdefault("books", {}).setdefault(book_id, {})
-    hls: List[Dict[str, Any]] = rec.setdefault("highlights", [])
+    with _state_lock:
+        store = _load_books_data_unlocked()
+        rec = store.setdefault("books", {}).setdefault(book_id, {})
+        hls: List[Dict[str, Any]] = rec.setdefault("highlights", [])
 
-    if action == "add":
-        quote = str(payload.get("quote") or "").strip()[:800]
-        if not quote:
-            raise ValueError("划线内容不能为空")
-        color = str(payload.get("color") or "gold").strip().lower()
-        if color not in ("gold", "sage", "rose", "sky"):
-            color = "gold"
-        hl = {
-            "id": "hl_" + secrets.token_hex(5),
-            "chapter": max(0, int(payload.get("chapter") or 0)),
-            "chapter_title": str(payload.get("chapter_title") or "")[:100],
-            "quote": quote,
-            "note": str(payload.get("note") or "").strip()[:500],
-            "color": color,
-            "created_at": int(time.time()),
-        }
-        hls.insert(0, hl)
-        del hls[500:]
-    elif action == "delete":
-        hl_id = str(payload.get("highlight_id") or "")
-        hls[:] = [x for x in hls if x.get("id") != hl_id]
-    else:
-        raise ValueError("不支持的划线操作")
+        if action == "add":
+            quote = str(payload.get("quote") or "").strip()[:800]
+            if not quote:
+                raise ValueError("划线内容不能为空")
+            color = str(payload.get("color") or "gold").strip().lower()
+            if color not in ("gold", "sage", "rose", "sky"):
+                color = "gold"
+            hl = {
+                "id": "hl_" + secrets.token_hex(5),
+                "chapter": max(0, int(payload.get("chapter") or 0)),
+                "chapter_title": str(payload.get("chapter_title") or "")[:100],
+                "quote": quote,
+                "note": str(payload.get("note") or "").strip()[:500],
+                "color": color,
+                "created_at": int(time.time()),
+            }
+            hls.insert(0, hl)
+            del hls[500:]
+        elif action == "delete":
+            hl_id = str(payload.get("highlight_id") or "")
+            hls[:] = [x for x in hls if x.get("id") != hl_id]
+        else:
+            raise ValueError("不支持的划线操作")
 
-    _save_books_data(store)
-    return {"ok": True, "highlights": hls}
+        _save_books_data_unlocked(store)
+        return {"ok": True, "highlights": list(hls)}
 
 
 def save_reader_prefs(payload: Dict[str, Any]) -> Dict[str, Any]:
-    store = _load_books_data()
-    prefs = {**DEFAULT_READER_PREFS, **(store.get("prefs") or {})}
-    if payload.get("theme") in ("obsidian", "amoled", "parchment", "porcelain", "sage"):
-        prefs["theme"] = payload["theme"]
-    if payload.get("font_family") in ("kai", "zhuque", "fzkai", "xingkai"):
-        prefs["font_family"] = payload["font_family"]
-    if "font_size" in payload:
-        prefs["font_size"] = max(14, min(28, int(payload["font_size"])))
-    if "line_height" in payload:
-        prefs["line_height"] = max(1.4, min(2.4, round(float(payload["line_height"]), 2)))
-    if "page_width" in payload:
-        prefs["page_width"] = max(580, min(1160, int(payload["page_width"])))
-    if "para_spacing" in payload:
-        prefs["para_spacing"] = max(4, min(30, int(payload["para_spacing"])))
-    if payload.get("reading_mode") in ("scroll", "paginated"):
-        prefs["reading_mode"] = payload["reading_mode"]
-    if "brightness" in payload:
-        prefs["brightness"] = max(35, min(100, int(payload["brightness"])))
-    if "indent" in payload:
-        prefs["indent"] = bool(payload["indent"])
-    if "pdf_night" in payload:
-        prefs["pdf_night"] = bool(payload["pdf_night"])
-    if "tts_rate" in payload:
-        prefs["tts_rate"] = max(0.6, min(2.2, round(float(payload["tts_rate"]), 2)))
-    if isinstance(payload.get("tts_voice"), str) and payload["tts_voice"].strip():
-        prefs["tts_voice"] = payload["tts_voice"].strip()[:64]
-    store["prefs"] = prefs
-    _save_books_data(store)
-    return {"ok": True, "prefs": prefs}
+    with _state_lock:
+        store = _load_books_data_unlocked()
+        prefs = {**DEFAULT_READER_PREFS, **(store.get("prefs") or {})}
+        if payload.get("theme") in ("obsidian", "amoled", "parchment", "porcelain", "sage"):
+            prefs["theme"] = payload["theme"]
+        if payload.get("font_family") in ("kai", "zhuque", "fzkai", "xingkai"):
+            prefs["font_family"] = payload["font_family"]
+        if "font_size" in payload:
+            prefs["font_size"] = max(14, min(28, int(payload["font_size"])))
+        if "line_height" in payload:
+            prefs["line_height"] = max(1.4, min(2.4, round(float(payload["line_height"]), 2)))
+        if "page_width" in payload:
+            prefs["page_width"] = max(580, min(1160, int(payload["page_width"])))
+        if "para_spacing" in payload:
+            prefs["para_spacing"] = max(4, min(30, int(payload["para_spacing"])))
+        if payload.get("reading_mode") in ("scroll", "paginated"):
+            prefs["reading_mode"] = payload["reading_mode"]
+        if "brightness" in payload:
+            prefs["brightness"] = max(35, min(100, int(payload["brightness"])))
+        if "indent" in payload:
+            prefs["indent"] = bool(payload["indent"])
+        if "pdf_night" in payload:
+            prefs["pdf_night"] = bool(payload["pdf_night"])
+        if "tts_rate" in payload:
+            prefs["tts_rate"] = max(0.6, min(2.2, round(float(payload["tts_rate"]), 2)))
+        if isinstance(payload.get("tts_voice"), str) and payload["tts_voice"].strip():
+            prefs["tts_voice"] = payload["tts_voice"].strip()[:64]
+        store["prefs"] = prefs
+        _save_books_data_unlocked(store)
+        return {"ok": True, "prefs": dict(prefs)}
+
+
+def save_uploaded_book_from_file(filename: str, tmp_path: str, file_size: int) -> Dict[str, Any]:
+    base = os.path.basename(str(filename or "").replace("\\", "/")).strip()
+    ext = os.path.splitext(base)[1].lower()
+    if not base or ext not in BOOK_EXTS:
+        raise ValueError(f"仅支持上传以下电子书格式: {', '.join(BOOK_EXTS)}")
+    if file_size <= 0:
+        raise ValueError("上传文件为空")
+
+    books_dir = get_books_dir()
+    safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", base).strip(" .")
+    stem, e = os.path.splitext(safe_name)
+    raw_stem = stem.encode("utf-8")
+    if len(raw_stem) > 160:
+        stem = raw_stem[:160].decode("utf-8", errors="ignore").rstrip(" _-.,;") or "ebook"
+    safe_name = f"{stem}{e}"
+    dest = os.path.join(books_dir, safe_name)
+    if os.path.exists(dest):
+        dest = os.path.join(books_dir, f"{stem}_{secrets.token_hex(2)}{e}")
+    os.replace(tmp_path, dest)
+
+    invalidate_library_cache()
+    rel = "/" + os.path.relpath(os.path.realpath(dest), get_nas_root()).replace("\\", "/")
+    bid = _book_id_from_rel(rel)
+    return {"ok": True, "id": bid, "path": rel, "filename": os.path.basename(dest), "size": file_size}
 
 
 def save_uploaded_book(filename: str, raw_bytes: bytes) -> Dict[str, Any]:

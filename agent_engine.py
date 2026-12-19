@@ -1614,6 +1614,7 @@ class NanoAgentRuntime:
         finally:
             try:
                 proc.kill()
+                proc.wait(timeout=1.0)
             except Exception:
                 pass
 
@@ -3683,12 +3684,20 @@ class NanoAgentRuntime:
             permission_mode=eff_perm,
         )
         with RUNS_LOCK:
-            # Prune old finished runs (> 30 kept)
+            # Prune old finished runs (> 30 kept) and stale session pointers
             if len(self._runs) > 30:
                 old_ids = sorted(self._runs.keys())[:-20]
                 for oid in old_ids:
-                    if self._runs[oid].status != "running":
+                    old_r = self._runs.get(oid)
+                    if old_r and old_r.status != "running":
                         self._runs.pop(oid, None)
+                        if self._session_runs.get(old_r.session_id) is old_r:
+                            self._session_runs.pop(old_r.session_id, None)
+            if len(self._session_runs) > 64:
+                for sid in list(self._session_runs.keys()):
+                    sr = self._session_runs.get(sid)
+                    if sr and sr.status != "running" and sr.run_id not in self._runs:
+                        self._session_runs.pop(sid, None)
             self._runs[run_id] = run
             self._session_runs[session_id] = run
 

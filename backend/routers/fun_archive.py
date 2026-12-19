@@ -87,6 +87,7 @@ def games_save_post(ctx: RequestContext):
     except ValueError:
         length = 0
     if length <= 0 or length > 48 * 1024 * 1024:
+        h.close_connection = True
         ctx.send_json({"error": "存档大小异常（最大 48MB）"}, 400)
         return
     try:
@@ -344,6 +345,7 @@ def games_ejs_asset(ctx: RequestContext):
         h.send_header("Cache-Control", "public, max-age=2592000")
         h.send_header("X-EJS-Cache", "HIT" if hit else "MISS")
         h.end_headers()
+        headers_sent = True
         if h.command == "HEAD":
             return
         with open(fp, "rb") as f:
@@ -352,10 +354,18 @@ def games_ejs_asset(ctx: RequestContext):
                 if not chunk:
                     break
                 h.wfile.write(chunk)
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        h.close_connection = True
     except ValueError as e:
-        ctx.send_json({"error": str(e)}, 400)
+        if 'headers_sent' in locals() and headers_sent:
+            h.close_connection = True
+        else:
+            ctx.send_json({"error": str(e)}, 400)
     except Exception as e:
-        ctx.send_json({"error": str(e)}, 502)
+        if 'headers_sent' in locals() and headers_sent:
+            h.close_connection = True
+        else:
+            ctx.send_json({"error": str(e)}, 502)
 
 
 @router.post("/api/games/ejs/clear")

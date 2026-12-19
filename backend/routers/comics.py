@@ -3,6 +3,7 @@
 import mimetypes
 import os
 import shutil
+import threading
 import time
 import urllib.request
 import zipfile
@@ -21,6 +22,8 @@ from ..core.storage import load_json_file, safe_nas_path, save_json_file
 from ..services import comics_service as cs
 
 router = Router()
+_comic_state_lock = threading.Lock()
+_COMIC_PROXY_MAX_BYTES = 16 * 1024 * 1024
 
 
 # ---- Local & MangaDex Comics ----
@@ -118,25 +121,26 @@ def comics_favorites_mutate(ctx: RequestContext):
     if not bid:
         ctx.send_json({"error": "缺少漫画 ID"}, 400)
         return
-    favs = load_json_file(COMIC_FAVS_PATH, [])
-    exists = any(f.get("id") == bid and f.get("source") == source for f in favs)
-    if action == "remove" or (action == "toggle" and exists):
-        favs = [f for f in favs if not (f.get("id") == bid and f.get("source") == source)]
-        faved = False
-    else:
-        if not exists:
-            favs.insert(0, {
-                "id": bid,
-                "source": source,
-                "title": book.get("title", ""),
-                "cover": book.get("cover", ""),
-                "desc": book.get("desc", ""),
-                "tags": book.get("tags", []),
-                "year": book.get("year", ""),
-                "status": book.get("status", ""),
-            })
-        faved = True
-    save_json_file(COMIC_FAVS_PATH, favs)
+    with _comic_state_lock:
+        favs = load_json_file(COMIC_FAVS_PATH, [])
+        exists = any(f.get("id") == bid and f.get("source") == source for f in favs)
+        if action == "remove" or (action == "toggle" and exists):
+            favs = [f for f in favs if not (f.get("id") == bid and f.get("source") == source)]
+            faved = False
+        else:
+            if not exists:
+                favs.insert(0, {
+                    "id": bid,
+                    "source": source,
+                    "title": book.get("title", ""),
+                    "cover": book.get("cover", ""),
+                    "desc": book.get("desc", ""),
+                    "tags": book.get("tags", []),
+                    "year": book.get("year", ""),
+                    "status": book.get("status", ""),
+                })
+            faved = True
+        save_json_file(COMIC_FAVS_PATH, favs)
     ctx.send_json({"ok": True, "favorited": faved, "books": favs})
 
 
@@ -185,7 +189,10 @@ def comics_proxy(ctx: RequestContext):
                 hdrs["Referer"] = ref
             req = urllib.request.Request(target_url, headers=hdrs)
             with opener.open(req, timeout=22) as resp:
-                data = resp.read()
+                data = resp.read(_COMIC_PROXY_MAX_BYTES + 1)
+                if len(data) > _COMIC_PROXY_MAX_BYTES:
+                    h.send_error(413)
+                    return
                 ctype = resp.headers.get("Content-Type", "image/jpeg")
         else:
             req = urllib.request.Request(
@@ -193,7 +200,10 @@ def comics_proxy(ctx: RequestContext):
                 headers={"User-Agent": "NovaNAS/1.0", "Referer": "https://mangadex.org/"},
             )
             with urllib.request.urlopen(req, timeout=20) as resp:
-                data = resp.read()
+                data = resp.read(_COMIC_PROXY_MAX_BYTES + 1)
+                if len(data) > _COMIC_PROXY_MAX_BYTES:
+                    h.send_error(413)
+                    return
                 ctype = resp.headers.get("Content-Type", "image/jpeg")
         ctx.send_bytes(data, ctype, 200, extra_headers=[("Cache-Control", "public, max-age=86400")])
     except Exception:
@@ -205,14 +215,15 @@ def comics_progress(ctx: RequestContext):
     body = ctx.read_json()
     key = str(body.get("key", "")).strip()
     if key:
-        prog = load_json_file(COMIC_PROGRESS_PATH, {})
-        prog[key] = {
-            "chapter_id": body.get("chapter_id", ""),
-            "chapter_title": body.get("chapter_title", ""),
-            "page": int(body.get("page", 0)),
-            "updated": int(time.time()),
-        }
-        save_json_file(COMIC_PROGRESS_PATH, prog)
+        with _comic_state_lock:
+            prog = load_json_file(COMIC_PROGRESS_PATH, {})
+            prog[key] = {
+                "chapter_id": body.get("chapter_id", ""),
+                "chapter_title": body.get("chapter_title", ""),
+                "page": int(body.get("page", 0)),
+                "updated": int(time.time()),
+            }
+            save_json_file(COMIC_PROGRESS_PATH, prog)
     ctx.send_json({"ok": True})
 
 

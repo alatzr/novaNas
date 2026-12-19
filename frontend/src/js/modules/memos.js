@@ -1205,7 +1205,7 @@
   }
 
   function openMemoStream(mid) {
-    if (!mid) { closeMemoStream(); return; }
+    if (!mid || document.hidden || state.activePage !== "memo") { closeMemoStream(); return; }
     if (memoState.streamMemoId === mid && memoState.streamEs) return;
     closeMemoStream();
     memoState.streamMemoId = mid;
@@ -1231,6 +1231,15 @@
       };
     } catch (_) {}
   }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      closeMemoStream();
+    } else if (state.activePage === "memo" && memoState.activeId) {
+      openMemoStream(memoState.activeId);
+    }
+  });
+  window.addEventListener("pagehide", closeMemoStream);
 
   async function selectMemo(id, openMobileEditor = false) {
     if (memoState.dirty && !await saveCurrentMemoNow()) return;

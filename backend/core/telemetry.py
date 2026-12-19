@@ -9,6 +9,7 @@ import threading
 import time
 
 from .config import HOME_DIR, NAS_ROOT, THUMB_DIR
+from .db import file_generation
 from .storage import _dir_size, detect_external_sd
 
 _stats_lock = threading.Lock()
@@ -21,6 +22,8 @@ _bat_cache_ts = 0.0
 _services_lock = threading.Lock()
 _services_status = {}
 _services_checked = 0.0
+_storage_cache_lock = threading.Lock()
+_storage_cache = {"ts": 0.0, "gen": -1, "data": None}
 
 
 def get_lan_ip() -> str:
@@ -210,7 +213,7 @@ def read_battery():
 def check_proc(pattern: str, full: bool = False) -> bool:
     cmd = ["pgrep", "-f", pattern] if full else ["pgrep", "-x", pattern]
     try:
-        return subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+        return subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2).returncode == 0
     except Exception:
         return False
 
@@ -218,15 +221,18 @@ def check_proc(pattern: str, full: bool = False) -> bool:
 def get_services_status(refresh=False):
     global _services_status, _services_checked
     with _services_lock:
-        if refresh or not _services_status or time.monotonic() - _services_checked >= 10:
-            _services_status = {
-                "openlist": check_proc("openlist"),
-                "qbittorrent": check_proc("/usr/bin/[q]bittorrent-nox", full=True),
-                "minidlna": check_proc("/usr/sbin/[m]inidlnad", full=True),
-                "sshd": check_proc("sshd"),
-            }
-            _services_checked = time.monotonic()
-        return _services_status
+        if not refresh and _services_status and time.monotonic() - _services_checked < 10:
+            return _services_status
+    fresh = {
+        "openlist": check_proc("openlist"),
+        "qbittorrent": check_proc("/usr/bin/[q]bittorrent-nox", full=True),
+        "minidlna": check_proc("/usr/sbin/[m]inidlnad", full=True),
+        "sshd": check_proc("sshd"),
+    }
+    with _services_lock:
+        _services_status = fresh
+        _services_checked = time.monotonic()
+    return fresh
 
 
 def control_service(service: str, action: str):
@@ -267,7 +273,17 @@ def get_thumb_stats():
     return {"thumb_bytes": size, "thumb_count": count}
 
 
-def get_storage_breakdown():
+def get_storage_breakdown(force: bool = False):
+    cur_gen = file_generation()
+    now_m = time.monotonic()
+    if not force:
+        with _storage_cache_lock:
+            if (
+                _storage_cache["data"] is not None
+                and _storage_cache["gen"] == cur_gen
+                and (now_m - _storage_cache["ts"]) < 120.0
+            ):
+                return _storage_cache["data"]
     cats = []
     known = [
         ("Movies", "电影"),
@@ -282,32 +298,41 @@ def get_storage_breakdown():
         cats.append({"name": label, "folder": folder, "size": _dir_size(p)})
     other_size = 0
     if os.path.isdir(NAS_ROOT):
-        for entry in os.scandir(NAS_ROOT):
-            if entry.name.startswith(".") or entry.name in known_names:
-                continue
-            if entry.is_dir():
-                other_size += _dir_size(entry.path)
-            else:
-                try:
-                    other_size += entry.stat().st_size
-                except OSError:
-                    pass
+        with os.scandir(NAS_ROOT) as it:
+            for entry in it:
+                if entry.name.startswith(".") or entry.name in known_names:
+                    continue
+                if entry.is_dir():
+                    other_size += _dir_size(entry.path)
+                else:
+                    try:
+                        other_size += entry.stat().st_size
+                    except OSError:
+                        pass
     if other_size > 0:
         cats.append({"name": "其他", "folder": "/", "size": other_size})
-    return {"categories": cats, **get_thumb_stats()}
+    data = {"categories": cats, **get_thumb_stats()}
+    with _storage_cache_lock:
+        _storage_cache["ts"] = time.monotonic()
+        _storage_cache["gen"] = cur_gen
+        _storage_cache["data"] = data
+    return data
 
 
 def clear_thumb_cache():
     before = _dir_size(THUMB_DIR)
     removed = 0
     if os.path.isdir(THUMB_DIR):
-        for entry in os.scandir(THUMB_DIR):
-            try:
-                if entry.is_file():
-                    os.remove(entry.path)
-                    removed += 1
-            except OSError:
-                pass
+        with os.scandir(THUMB_DIR) as it:
+            for entry in it:
+                try:
+                    if entry.is_file():
+                        os.remove(entry.path)
+                        removed += 1
+                except OSError:
+                    pass
+    with _storage_cache_lock:
+        _storage_cache["ts"] = 0.0
     return {"removed": removed, "freed_bytes": before}
 
 
@@ -323,8 +348,17 @@ def read_service_log(name: str, lines: int = 100) -> str:
     if not log_path or not os.path.isfile(log_path):
         return "(暂无日志)"
     try:
-        with open(log_path, "r", encoding="utf-8", errors="replace") as f:
-            all_lines = f.readlines()
+        max_read = 256 * 1024
+        with open(log_path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            fsize = f.tell()
+            start = max(0, fsize - max_read)
+            f.seek(start)
+            chunk = f.read(max_read)
+        text = chunk.decode("utf-8", errors="replace")
+        all_lines = text.splitlines(keepends=True)
+        if start > 0 and all_lines:
+            all_lines = all_lines[1:]
         return "".join(all_lines[-lines:]) or "(日志为空)"
     except Exception as e:
         return f"(读取日志失败: {e})"

@@ -243,6 +243,9 @@ def anime_stream(ctx: RequestContext):
             clen = resp.headers.get("Content-Length")
             if clen:
                 h.send_header("Content-Length", clen)
+            else:
+                h.send_header("Connection", "close")
+                h.close_connection = True
             crange = resp.headers.get("Content-Range")
             if crange:
                 h.send_header("Content-Range", crange)
@@ -254,8 +257,8 @@ def anime_stream(ctx: RequestContext):
                     if not chunk:
                         break
                     h.wfile.write(chunk)
-    except (BrokenPipeError, ConnectionResetError):
-        pass
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        h.close_connection = True
     finally:
         try:
             resp.close()
@@ -382,6 +385,7 @@ def drama_playinfo(ctx: RequestContext):
             sid=ctx.q("sid", ""),
             quality=ctx.q("quality", "auto"),
             fresh=ctx.q("fresh", "0") == "1",
+            compat=ctx.q("compat", "0") == "1",
         ))
     except Exception as e:
         ctx.send_json({"error": str(e)}, 502)
@@ -391,8 +395,10 @@ def drama_playinfo(ctx: RequestContext):
 def drama_prefetch(ctx: RequestContext):
     ctx.send_json(domain.drama_client().prefetch(
         vid=ctx.q("vid", ""),
+        vids=ctx.q("vids", ""),
         sid=ctx.q("sid", ""),
         quality=ctx.q("quality", "auto"),
+        compat=ctx.q("compat", "0") == "1",
     ))
 
 

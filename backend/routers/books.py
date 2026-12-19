@@ -91,7 +91,7 @@ def books_custom_font(ctx: RequestContext):
     """Serve optional user-provided custom font files from /Books/fonts (e.g. FZKTJW.ttf / FZKai.woff2)."""
     name = (ctx.q("name", "") or "").strip().lower()
     if name not in ("fzkai", "xingkai", "zhuque", "kai"):
-        ctx.send_error(404)
+        ctx.handler.send_error(404)
         return
     patterns = {
         "fzkai": ("fzkai", "fzkt", "方正楷"),
@@ -243,11 +243,14 @@ def books_upload(ctx: RequestContext):
     except ValueError:
         length = 0
     if length <= 0 or length > 250 * 1024 * 1024:
+        ctx.handler.close_connection = True
         ctx.send_json({"ok": False, "error": "文件大小无效（支持 1B ~ 250MB）"}, 400)
         return
     try:
-        raw = ctx.handler.rfile.read(length)
-        ctx.send_json(ebook_service.save_uploaded_book(filename, raw))
+        from ..core.storage import staged_upload
+        books_dir = ebook_service.get_books_dir()
+        with staged_upload(ctx.handler.rfile, length, books_dir) as tmp_path:
+            ctx.send_json(ebook_service.save_uploaded_book_from_file(filename, tmp_path, length))
     except ValueError as e:
         ctx.send_json({"ok": False, "error": str(e)}, 400)
     except Exception as e:

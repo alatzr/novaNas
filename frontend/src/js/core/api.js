@@ -71,6 +71,7 @@
     state.pollTimer = null;
     if (typeof stopSystemSse === "function") stopSystemSse();
     if (typeof stopNotesLive === "function") stopNotesLive();
+    if (typeof closeMemoStream === "function") closeMemoStream();
     $("#app-view").classList.add("hidden");
     $("#login-view").classList.remove("hidden");
     setTimeout(() => $("#login-password").focus(), 50);

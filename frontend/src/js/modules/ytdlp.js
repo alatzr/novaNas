@@ -28,8 +28,12 @@
         `;
       }).join("");
       const running = tasks.some((t) => t.status === "running");
-      if (running && !ytdlpTimer) ytdlpTimer = setInterval(loadYtdlpTasks, 2500);
-      else if (!running && ytdlpTimer) { clearInterval(ytdlpTimer); ytdlpTimer = null; }
+      if (running && !ytdlpTimer) {
+        ytdlpTimer = setInterval(() => {
+          if (document.hidden || state.activePage !== "ytdlp") return;
+          loadYtdlpTasks();
+        }, 2500);
+      } else if (!running && ytdlpTimer) { clearInterval(ytdlpTimer); ytdlpTimer = null; }
     } catch {}
   }
   $("#btn-ytdlp-refresh")?.addEventListener("click", loadYtdlpTasks);

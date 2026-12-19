@@ -541,3 +541,187 @@
   .pc-timer-btn { text-align: center; padding: 7px 6px; }
 }
 
+/* ================= 局域网原画投屏 CTA & 全屏舞台 ================= */
+.pc-cta-cast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(212, 180, 131, 0.24) 0%, rgba(164, 126, 74, 0.14) 100%);
+  border: 1px solid rgba(212, 180, 131, 0.45);
+  color: #f8f3e9;
+  text-align: left;
+  cursor: pointer;
+}
+.pc-cta-cast:hover {
+  background: linear-gradient(135deg, rgba(212, 180, 131, 0.34) 0%, rgba(164, 126, 74, 0.22) 100%);
+  border-color: rgba(236, 206, 158, 0.72);
+}
+.pc-cta-cast .pc-cta-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: rgba(212, 180, 131, 0.22);
+  color: #f0d7ac;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.pc-cta-cast .pc-cta-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.pc-cta-cast .pc-cta-text strong {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #fff8eb;
+}
+.pc-cta-cast .pc-cta-text small {
+  font-size: 11.5px;
+  color: rgba(243, 232, 210, 0.78);
+}
+
+.pc-cast-overlay {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 99985;
+  background: #000000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pc-cast-overlay.hidden {
+  display: none !important;
+}
+.pc-cast-video {
+  width: 100vw;
+  height: 100vh;
+  object-fit: contain;
+  background: #000000;
+}
+.pc-cast-status-box {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(340px, 86vw);
+  min-width: 0;
+  max-width: 86vw;
+  padding: 26px 24px;
+  border-radius: 20px;
+  background: rgba(15, 17, 24, 0.92);
+  border: 1.5px solid rgba(212, 180, 131, 0.42);
+  text-align: center;
+  color: #f5f2eb;
+  z-index: 2;
+}
+.pc-cast-status-box.hidden {
+  display: none !important;
+}
+.pc-cast-spinner {
+  width: 36px;
+  height: 36px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  border: 3px solid rgba(212, 180, 131, 0.22);
+  border-top-color: #e6c99b;
+  animation: pcSpin 0.85s linear infinite;
+}
+.pc-cast-status-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: #faf6ef;
+  margin-bottom: 8px;
+}
+.pc-cast-status-sub {
+  font-size: 13.5px;
+  color: rgba(245, 242, 235, 0.72);
+  line-height: 1.5;
+}
+.pc-cast-hud {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  bottom: 24px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+  border-radius: 16px;
+  background: rgba(14, 16, 24, 0.92);
+  border: 1.5px solid rgba(212, 180, 131, 0.36);
+  color: #f5f2eb;
+}
+.pc-cast-hud.hud-hidden {
+  display: none !important;
+}
+.pc-cast-hud-left {
+  display: flex;
+  align-items: center;
+}
+.pc-cast-live-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #22c55e;
+  margin-right: 10px;
+}
+.pc-cast-stats {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #f5f2eb;
+}
+.pc-cast-gp-pill {
+  margin-left: 14px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(245, 242, 235, 0.76);
+}
+.pc-cast-gp-pill.connected {
+  background: rgba(34, 197, 94, 0.18);
+  border-color: rgba(34, 197, 94, 0.45);
+  color: #86efac;
+}
+.pc-cast-hud-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.pc-cast-btn {
+  height: 36px;
+  padding: 0 14px;
+  margin-left: 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f5f2eb;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pc-cast-btn.active {
+  background: rgba(212, 180, 131, 0.24);
+  border-color: #e6c99b;
+  color: #f5dfb8;
+}
+.pc-cast-btn-exit {
+  background: rgba(225, 29, 72, 0.22);
+  border-color: rgba(244, 63, 94, 0.48);
+  color: #fecdd3;
+}
+
+

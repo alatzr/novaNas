@@ -16,6 +16,7 @@ def create_router() -> Router:
     from .routers.books import register_routes as register_books_routes
     from .routers.camera import register_routes as register_camera_routes
     from .routers.ops import register_routes as register_ops_routes
+    from .routers.pet import register_routes as register_pet_routes
 
     root = Router()
     root.use(wan_guard_middleware)
@@ -25,6 +26,7 @@ def create_router() -> Router:
     register_ops_routes(root)
     register_books_routes(root)
     register_camera_routes(root)
+    register_pet_routes(root)
     return root
 
 
@@ -36,6 +38,13 @@ def create_handler_class(router: Router = None):
         router = bound_router
 
     return BoundNovaNASHandler
+
+
+class _NovaHTTPServer(ThreadingHTTPServer):
+    request_queue_size = 128
+    allow_reuse_address = True
+    daemon_threads = True
+    block_on_close = False
 
 
 def create_server(
@@ -54,7 +63,7 @@ def create_server(
     handler_cls = create_handler_class(router)
     bind_host = HOST if host is None else host
     bind_port = PORT if port is None else int(port)
-    return ThreadingHTTPServer((bind_host, bind_port), handler_cls)
+    return _NovaHTTPServer((bind_host, bind_port), handler_cls)
 
 
 def run_server(host: str = None, port: int = None, *, start_background: bool = True):

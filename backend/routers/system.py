@@ -9,6 +9,7 @@ import re
 import secrets
 import socket
 import struct
+import threading
 import time
 from urllib.parse import quote, unquote
 
@@ -62,6 +63,7 @@ def system_stream(ctx: RequestContext):
         ctx.send_json({"error": "系统实时流连接数已满"}, 503)
         return
 
+    h.close_connection = True
     h.send_response(200)
     h.send_header("Content-Type", "text/event-stream; charset=utf-8")
     h.send_header("Cache-Control", "no-cache, no-store")
@@ -573,6 +575,10 @@ def ui_prefs_set(ctx: RequestContext):
     ctx.send_json({"ok": True, "pinned_apps": clean})
 
 
+_WP_CACHE_LOCK = threading.Lock()
+_WP_CACHE: dict = {}
+
+
 # ---- Wallpapers ----
 @router.get("/api/wallpapers")
 def wallpapers_list(ctx: RequestContext):
@@ -594,6 +600,29 @@ def wallpapers_list(ctx: RequestContext):
     req_album_dir = ctx.qs.get("album_dir", [None])[0]
     scan_dir = str(req_album_dir).strip() if req_album_dir is not None else album_dir
     include_album = (source == "album") or (ctx.q("include_album", "0") == "1") or (req_album_dir is not None)
+    force = ctx.q("refresh", "0") == "1"
+    from ..core.db import file_generation
+    cur_gen = file_generation()
+    cache_key = (source, scan_dir if include_album else "", include_album)
+    now_m = time.monotonic()
+    if not force:
+        with _WP_CACHE_LOCK:
+            hit = _WP_CACHE.get(cache_key)
+            if hit and hit[0] == cur_gen and (now_m - hit[1]) < 60.0:
+                lst, album_dirs, album_list = hit[2]
+                if album_dir and album_dir not in album_dirs:
+                    album_dirs = [album_dir] + list(album_dirs)
+                ctx.send_json({
+                    "list": lst,
+                    "mode": wp_cfg.get("mode", "random"),
+                    "fixed": wp_cfg.get("fixed", ""),
+                    "interval": interval_sec,
+                    "source": source,
+                    "album_dir": album_dir,
+                    "album_dirs": album_dirs,
+                    "album_list": album_list,
+                })
+                return
 
     lst = []
     list_file = os.path.join(wp_dir, "list.json")
@@ -665,6 +694,11 @@ def wallpapers_list(ctx: RequestContext):
                     })
         except Exception:
             pass
+
+    with _WP_CACHE_LOCK:
+        if len(_WP_CACHE) >= 16:
+            _WP_CACHE.clear()
+        _WP_CACHE[cache_key] = (cur_gen, time.monotonic(), (lst, album_dirs, album_list))
 
     ctx.send_json({
         "list": lst,
@@ -795,6 +829,7 @@ def notes_stream(ctx: RequestContext):
             ctx.send_json({"error": "剪贴板实时通道连接数已满"}, 503)
             return
         cb.adjust_stream_clients(1)
+    h.close_connection = True
     h.send_response(200)
     h.send_header("Content-Type", "text/event-stream; charset=utf-8")
     h.send_header("Cache-Control", "no-cache, no-store")

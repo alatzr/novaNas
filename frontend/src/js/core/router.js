@@ -11,6 +11,7 @@
     camera: "camera",
     games: "games",
     bills: "bills",
+    pets: "pets",
     settings: "rootctl",
     ytdlp: "ytdlp",
     hot: "hot-privacy-wol",
@@ -61,7 +62,16 @@
     return $$(".dialog-overlay:not(.hidden), .dialog-backdrop:not(.hidden)");
   }
 
+  const pageScrollMap = new Map();
   function hasBackTarget() {
+    if ($("#pc-cast-overlay") && !$("#pc-cast-overlay").classList.contains("hidden")) return true;
+    if ($("#ncm-qr-box") && !$("#ncm-qr-box").classList.contains("hidden")) return true;
+    if ($("#ai-artifact-modal") && !$("#ai-artifact-modal").classList.contains("hidden")) return true;
+    if ($("#hw-modal") && !$("#hw-modal").classList.contains("hidden")) return true;
+    if ($("#drama-player-view") && !$("#drama-player-view").classList.contains("hidden")) return true;
+    if ($("#anime-player-view") && !$("#anime-player-view").classList.contains("hidden")) return true;
+    if ($("#src-player-view") && !$("#src-player-view").classList.contains("hidden")) return true;
+    if ($("#anime-bgm-view") && !$("#anime-bgm-view").classList.contains("hidden")) return true;
     if ($("#cmdk-modal") && !$("#cmdk-modal").classList.contains("hidden")) return true;
     if ($("#ym-stage") && $("#ym-stage").classList.contains("mobile-open")) return true;
     if ($("#memo-studio") && $("#memo-studio").classList.contains("mobile-editing")) return true;
@@ -83,6 +93,39 @@
 
   window.addEventListener("popstate", async () => {
     if (!hasBackTarget()) return;
+    if ($("#pc-cast-overlay") && !$("#pc-cast-overlay").classList.contains("hidden")) {
+      if (typeof window.__novanasStopPcCast === "function") window.__novanasStopPcCast();
+      else $("#pc-cast-overlay").classList.add("hidden");
+      syncNavGuard();
+      return;
+    }
+    if ($("#ncm-qr-box") && !$("#ncm-qr-box").classList.contains("hidden")) {
+      $("#btn-ncm-qr-cancel")?.click();
+      syncNavGuard();
+      return;
+    }
+    if ($("#ai-artifact-modal") && !$("#ai-artifact-modal").classList.contains("hidden")) {
+      $("#ai-artifact-modal").classList.add("hidden");
+      syncNavGuard();
+      return;
+    }
+    if ($("#hw-modal") && !$("#hw-modal").classList.contains("hidden")) {
+      $("#hw-modal").classList.add("hidden");
+      syncNavGuard();
+      return;
+    }
+    const subBackPairs = [
+      ["#drama-player-view:not(.hidden)", "#btn-drama-back"],
+      ["#anime-player-view:not(.hidden)", "#btn-anime-back"],
+      ["#src-player-view:not(.hidden)", "#btn-src-back"],
+      ["#anime-bgm-view:not(.hidden)", "#btn-bgm-back"],
+    ];
+    for (const [sel, backBtnSel] of subBackPairs) {
+      if ($(sel)) {
+        const b = $(backBtnSel);
+        if (b) { b.click(); syncNavGuard(); return; }
+      }
+    }
     if ($("#cmdk-modal") && !$("#cmdk-modal").classList.contains("hidden")) {
       closeCmdk();
       syncNavGuard();
@@ -161,6 +204,8 @@
 
   async function switchPage(name) {
     if (state.activePage === "memo" && memoState.dirty && !await saveCurrentMemoNow()) return;
+    const scroller = $(".content-scroll");
+    if (scroller && state.activePage) pageScrollMap.set(state.activePage, scroller.scrollTop);
     const hubShortcut = { iptv: "live", drama: "drama" }[name];
     if (hubShortcut) name = "anime";
     state.activePage = name;
@@ -178,7 +223,7 @@
     if ($("#fast-switch-mobile")) {
       $("#fast-switch-mobile").classList.toggle("hidden", name !== "home" || !$("#fast-switch-mobile").dataset.ready);
     }
-    $(".content-scroll").scrollTop = 0;
+    if (scroller) scroller.scrollTop = pageScrollMap.get(name) || 0;
     if (name !== "anime" && loadedChunks.anime) {
       loadedChunks.anime.stopIptvPlayer?.();
       loadedChunks.anime.stopAnimePlayer?.();
@@ -190,6 +235,9 @@
     }
     if (name !== "bills" && loadedChunks.bills) {
       loadedChunks.bills.lockBillsPage?.({ silent: true });
+    }
+    if (name !== "memo" && typeof closeMemoStream === "function") {
+      closeMemoStream();
     }
     syncSystemPolling();
     if (typeof syncNotesLive === "function") syncNotesLive();
@@ -247,6 +295,12 @@
         if (state.activePage === "bills") ch?.loadBills?.();
       } catch (_) {}
     }
+    if (name === "pets") {
+      try {
+        const ch = await loadPageChunk("pets");
+        if (state.activePage === "pets") ch?.loadPetsPage?.();
+      } catch (_) {}
+    }
     if (name === "fitness") {
       try {
         const ch = await loadPageChunk("fitness");
@@ -280,6 +334,7 @@
     }
     if (name === "settings") {
       loadOpsPanel();
+      if (typeof syncWallpaperManagerUI === "function") syncWallpaperManagerUI();
       try {
         const ch = await loadPageChunk("rootctl");
         if (state.activePage === "settings") ch?.loadRootctlStatus?.(true);

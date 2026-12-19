@@ -166,21 +166,18 @@ body.has-wallpaper .brand-mark,
 }
 
 
-/* AI Chat Obsidian Smoked Glass Theme */
+/* AI Chat Obsidian Smoked Glass Theme (zero per-bubble blur for 60fps scrolling) */
 .ai-msg.user .ai-bubble {
-  background: rgba(255, 255, 255, 0.14) !important;
-  border: 1px solid rgba(255, 255, 255, 0.22) !important;
-  color: #ffffff !important;
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  background: rgba(212, 180, 131, 0.16) !important;
+  border: 1px solid rgba(212, 180, 131, 0.28) !important;
+  color: #f5f2eb !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 .ai-msg.assistant .ai-bubble {
-  background: rgba(16, 16, 18, 0.72) !important;
-  border: 1px solid rgba(255, 255, 255, 0.1) !important;
-  color: #f4f4f5 !important;
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: rgba(16, 17, 22, 0.84) !important;
+  border: 1px solid rgba(255, 255, 255, 0.10) !important;
+  color: #f5f2eb !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 .ai-bubble pre {
   background: rgba(9, 9, 11, 0.88) !important;
@@ -211,5 +208,74 @@ body.has-wallpaper .brand-mark,
 @keyframes aiThinkPulse {
   0%, 100% { opacity: 0.45; }
   50% { opacity: 1; }
+}
+
+/* ====== v2.2.0 Obsidian Smoked Glass Polish & GPU Smoothness ====== */
+.lt-bar-fill.over {
+  background: linear-gradient(90deg, #fb7185, #f43f5e) !important;
+}
+.mini-bar-fill {
+  background: linear-gradient(90deg, #e6c99b, #d4b483) !important;
+}
+.metric-card-clickable:hover {
+  border-color: rgba(212, 180, 131, 0.36) !important;
+  background: rgba(22, 23, 30, 0.80) !important;
+}
+.dialog-card,
+.glass-modal,
+.ais-modal-card {
+  background: rgba(14, 15, 20, 0.90) !important;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+}
+.surface-card,
+.metric-card,
+.launch-tile {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+/* Bright wallpaper automatic scrim for readable Pearl White typography */
+body.wp-bright .app-wallpaper::after {
+  background:
+    radial-gradient(circle at 50% 35%, rgba(8, 9, 13, 0.48) 0%, rgba(8, 9, 13, 0.72) 100%),
+    linear-gradient(180deg, rgba(8, 9, 13, 0.56) 0%, rgba(8, 9, 13, 0.68) 100%) !important;
+}
+body.wp-bright .surface-card,
+body.wp-bright .metric-card,
+body.wp-bright .launch-tile,
+body.wp-bright .svc-row {
+  background: rgba(12, 13, 18, 0.74) !important;
+}
+/* Drop per-item backdrop-filter & enable layout containment for smooth 60fps scroll lists */
+.file-row,
+.ym-track,
+.ai-msg,
+.iptv-ch-btn,
+.memo-item {
+  contain: layout style;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+/* Aligned numeric readouts */
+#top-clock,
+#card-clock-time,
+.ring-val,
+.metric-val,
+.ym-time,
+#ym-cur-time,
+#ym-dur-time,
+.fr-size,
+.fr-time,
+.up-pct,
+.tv-osd-time {
+  font-variant-numeric: tabular-nums;
+}
+/* Safe-area padding on mobile overlays/studios */
+@media (max-width: 900px) {
+  .ai-input-bar {
+    padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  }
+  .memo-studio,
+  .bk-reader-bar {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
 }
 

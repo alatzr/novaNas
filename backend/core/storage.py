@@ -5,6 +5,7 @@ import os
 import posixpath
 import re
 import secrets
+import threading
 import time
 from contextlib import contextmanager
 
@@ -12,9 +13,30 @@ from ..atomic_io import save_json_file
 from .auth import make_media_token
 from .config import AUDIO_EXTS, IMAGE_EXTS, NAS_ROOT, TEXT_EXTS, VIDEO_EXTS
 
+_SD_CACHE_LOCK = threading.Lock()
+_SD_CACHE_TS = 0.0
+_SD_CACHE_VAL = None
+_SD_CACHE_TTL = 5.0
+_NAS_ROOT_REAL = os.path.realpath(NAS_ROOT)
 
-def detect_external_sd():
-    """Auto-detect mounted Android external SD card under /storage/<UUID>."""
+
+def detect_external_sd(force: bool = False):
+    """Auto-detect mounted Android external SD card under /storage/<UUID> (5s TTL cache)."""
+    global _SD_CACHE_TS, _SD_CACHE_VAL
+    now = time.monotonic()
+    if not force:
+        with _SD_CACHE_LOCK:
+            if _SD_CACHE_TS > 0.0 and (now - _SD_CACHE_TS) < _SD_CACHE_TTL:
+                return _SD_CACHE_VAL
+    res = _detect_external_sd_uncached()
+    with _SD_CACHE_LOCK:
+        _SD_CACHE_TS = time.monotonic()
+        _SD_CACHE_VAL = res
+    return res
+
+
+def _detect_external_sd_uncached():
+    """Actual FUSE/storage scan for external SD card."""
     try:
         nas_dev = os.stat(NAS_ROOT).st_dev
     except OSError:
@@ -126,6 +148,14 @@ def safe_nas_path(rel_path: str, *, allow_root: bool = True) -> str:
 
 def to_rel_path(full_path: str) -> str:
     real_p = os.path.realpath(full_path)
+    if real_p == _NAS_ROOT_REAL:
+        return "/"
+    if real_p.startswith(_NAS_ROOT_REAL + os.sep):
+        return "/" + os.path.relpath(real_p, _NAS_ROOT_REAL).replace(os.sep, "/")
+    if real_p == NAS_ROOT:
+        return "/"
+    if real_p.startswith(NAS_ROOT + os.sep):
+        return "/" + os.path.relpath(real_p, NAS_ROOT).replace(os.sep, "/")
     sd = detect_external_sd()
     if sd:
         sd_root = os.path.realpath(sd["root_path"])

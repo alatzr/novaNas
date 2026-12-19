@@ -1706,6 +1706,33 @@
   });
   $("#btn-cam-wake")?.addEventListener("click", () => startWatchingCamera());
 
+  // Quick Catlink Feed linkage right from live camera view
+  $("#btn-cam-quick-feed")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const oldTxt = btn.textContent;
+    btn.textContent = "出粮中…";
+    try {
+      const res = await api("/api/pets/catlink/feed", {
+        method: "POST",
+        body: JSON.stringify({ portions: 1 }),
+      });
+      toast(`已为猫猫出粮 ${res.portions || 1} 份 🐱`);
+    } catch (err) {
+      const msg = err?.message || "出粮失败";
+      if (msg.includes("绑定")) {
+        toast("请先在「萌宠管家」绑定 CATLINK 喂粮机");
+        switchPage("pets");
+      } else {
+        toast(msg);
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = oldTxt;
+    }
+  });
+
   // Audio Listen & Volume
   $("#btn-cam-audio")?.addEventListener("click", () => {
     if (camState.audioOn) stopAudioListen();

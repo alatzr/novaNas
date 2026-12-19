@@ -1,0 +1,706 @@
+/* =========================================================================
+   NovaNAS 萌宠管家 (Separated Luxury Obsidian Single-Device Stage)
+   Unified Obsidian Smoked Glass + Warm Champagne (#d4b483) + Glacier Cyan (#7dd3fc)
+   ========================================================================= */
+
+.pets-shell {
+  max-width: 820px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px 22px 24px;
+}
+
+/* Topbar */
+.pets-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pets-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pets-brand-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: rgba(212, 180, 131, 0.12);
+  border: 1px solid rgba(212, 180, 131, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pets-brand-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #f6f3ec;
+}
+
+.pets-pet-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  font-size: 12px;
+  color: rgba(246, 243, 236, 0.78);
+}
+.pets-pet-pill.hidden { display: none; }
+.pets-pet-pill img {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.pets-top-acts {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.pets-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.045);
+  color: rgba(246, 243, 236, 0.86);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+}
+.pets-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(212, 180, 131, 0.34);
+  color: #f6f3ec;
+}
+.pets-icon-btn:active { transform: scale(0.96); }
+.pets-icon-btn:disabled { opacity: 0.5; cursor: wait; }
+
+/* Segmented 2-Device Switcher */
+.pets-dev-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 6px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.pets-dev-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(246, 243, 236, 0.68);
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pets-dev-tab:hover {
+  background: rgba(255, 255, 255, 0.04);
+  color: #f6f3ec;
+}
+.pets-dev-tab.active[data-pet-tab="feeder"] {
+  background: linear-gradient(135deg, rgba(212, 180, 131, 0.18), rgba(212, 180, 131, 0.06));
+  border-color: rgba(212, 180, 131, 0.38);
+  color: #f8f2e4;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.26);
+}
+.pets-dev-tab.active[data-pet-tab="fountain"] {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.18), rgba(56, 189, 248, 0.05));
+  border-color: rgba(56, 189, 248, 0.38);
+  color: #eef9ff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.26);
+}
+
+.pets-tab-ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.pets-ico-gold {
+  background: rgba(212, 180, 131, 0.14);
+  border: 1px solid rgba(212, 180, 131, 0.3);
+  color: #ebd4a8;
+}
+.pets-ico-cyan {
+  background: rgba(56, 189, 248, 0.13);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: #7dd3fc;
+}
+
+.pets-tab-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.pets-tab-name {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.pets-tab-meta {
+  font-size: 11.5px;
+  color: rgba(246, 243, 236, 0.56);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pets-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.22);
+  flex-shrink: 0;
+}
+.pets-dot.online {
+  background: #34d399;
+  box-shadow: 0 0 10px rgba(52, 211, 153, 0.65);
+}
+.pets-dot.offline {
+  background: #fb7185;
+  box-shadow: 0 0 8px rgba(251, 113, 133, 0.5);
+}
+
+/* Single Device Stage */
+.pets-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: petsStageIn 0.22s ease;
+}
+.pets-stage.hidden { display: none; }
+@keyframes petsStageIn {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.pets-panel-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pets-panel-stack.hidden { display: none; }
+
+.pets-alert {
+  font-size: 12.5px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: rgba(251, 113, 133, 0.12);
+  border: 1px solid rgba(251, 113, 133, 0.3);
+  color: #fda4af;
+}
+.pets-alert.hidden { display: none; }
+
+/* Empty / Bind State */
+.pets-empty-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 24px 22px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px dashed rgba(212, 180, 131, 0.26);
+}
+.pets-empty-card.hidden { display: none; }
+.pets-empty-title { font-size: 15.5px; font-weight: 700; color: #f6f3ec; }
+.pets-empty-desc { font-size: 13px; color: rgba(246, 243, 236, 0.66); line-height: 1.55; }
+.pets-sms-form { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 380px; }
+.pets-sms-row { display: flex; gap: 8px; align-items: center; }
+.pets-sms-row .field-input { flex: 1; min-width: 0; }
+
+/* Hero Status Card */
+.pets-hero-card {
+  border-radius: 20px;
+  padding: 20px 22px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.pets-hero-gold {
+  background:
+    radial-gradient(120% 100% at 0% 0%, rgba(212, 180, 131, 0.13) 0%, rgba(212, 180, 131, 0) 58%),
+    rgba(255, 255, 255, 0.03);
+  border-color: rgba(212, 180, 131, 0.2);
+}
+.pets-hero-cyan {
+  background:
+    radial-gradient(120% 100% at 0% 0%, rgba(56, 189, 248, 0.13) 0%, rgba(56, 189, 248, 0) 58%),
+    rgba(255, 255, 255, 0.03);
+  border-color: rgba(56, 189, 248, 0.2);
+}
+
+.pets-hero-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pets-hero-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pets-hero-name {
+  font-size: 16.5px;
+  font-weight: 700;
+  color: #f6f3ec;
+  letter-spacing: 0.01em;
+}
+.pets-status-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(246, 243, 236, 0.72);
+}
+.pets-status-pill.online {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.34);
+  color: #6ee7b7;
+}
+.pets-status-pill.offline {
+  background: rgba(251, 113, 133, 0.12);
+  border-color: rgba(251, 113, 133, 0.32);
+  color: #fda4af;
+}
+.pets-warn-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.13);
+  border: 1px solid rgba(251, 191, 36, 0.36);
+  color: #fcd34d;
+}
+.pets-warn-pill.hidden { display: none; }
+
+.pets-metrics-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.pets-metric {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.pets-metric-lbl {
+  font-size: 11.5px;
+  color: rgba(246, 243, 236, 0.54);
+}
+.pets-metric-val {
+  font-size: 22px;
+  font-weight: 700;
+  color: #f6f3ec;
+  margin-top: 5px;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.pets-metric-val.pets-gold { color: #f0d7a7; }
+.pets-metric-val.pets-cyan { color: #7dd3fc; }
+
+/* Primary Action Card */
+.pets-action-card {
+  border-radius: 18px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pets-action-gold {
+  background: rgba(212, 180, 131, 0.075);
+  border: 1px solid rgba(212, 180, 131, 0.24);
+}
+.pets-action-cyan {
+  background: rgba(56, 189, 248, 0.065);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+}
+.pets-action-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pets-action-title { font-size: 14px; font-weight: 700; color: #f6f3ec; }
+.pets-action-sub { font-size: 11.5px; color: rgba(246, 243, 236, 0.54); }
+
+.pets-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pets-seg-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.26);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  flex-wrap: wrap;
+}
+.pets-seg-btn {
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(246, 243, 236, 0.72);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: all 0.15s ease;
+}
+.pets-seg-btn:hover { color: #f6f3ec; background: rgba(255, 255, 255, 0.05); }
+.pets-seg-btn.active {
+  background: rgba(212, 180, 131, 0.22);
+  border-color: rgba(212, 180, 131, 0.48);
+  color: #f8e7c4;
+}
+.pets-seg-cyan .pets-seg-btn.active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.48);
+  color: #bae6fd;
+}
+
+.pets-water-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pets-primary-btn {
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: transform 0.12s ease, filter 0.16s ease, opacity 0.16s ease;
+  white-space: nowrap;
+}
+.pets-primary-btn:hover { filter: brightness(1.08); }
+.pets-primary-btn:active { transform: scale(0.97); }
+.pets-primary-btn:disabled { opacity: 0.55; cursor: wait; }
+
+.pets-btn-gold {
+  background: linear-gradient(135deg, #e5c998, #c49c61);
+  color: #16130e;
+  box-shadow: 0 6px 20px rgba(212, 180, 131, 0.24);
+}
+.pets-btn-cyan {
+  background: linear-gradient(135deg, #7dd3fc, #38bdf8);
+  color: #081824;
+  box-shadow: 0 6px 20px rgba(56, 189, 248, 0.24);
+}
+
+.pets-ghost-btn {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 11px;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  background: rgba(56, 189, 248, 0.08);
+  color: #bae6fd;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.pets-ghost-btn:hover {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.5);
+}
+.pets-ghost-btn:disabled { opacity: 0.55; cursor: wait; }
+
+/* Apple-Home Style Switch Tiles */
+.pets-switch-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.pets-switch-grid.pets-sw-cyan {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.pets-switch-tile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 15px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.032);
+  color: #f6f3ec;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.18s ease;
+}
+.pets-switch-tile:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.pets-switch-tile:disabled { opacity: 0.55; cursor: wait; }
+
+.pets-switch-tile.is-on {
+  background: rgba(212, 180, 131, 0.13);
+  border-color: rgba(212, 180, 131, 0.42);
+}
+.pets-switch-tile.is-on-cyan {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.42);
+}
+
+.pets-sw-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.pets-sw-title { font-size: 13.5px; font-weight: 650; color: #f6f3ec; }
+.pets-sw-sub { font-size: 11.5px; color: rgba(246, 243, 236, 0.54); }
+.pets-switch-tile.is-on .pets-sw-sub { color: #f3dcaf; }
+.pets-switch-tile.is-on-cyan .pets-sw-sub { color: #7dd3fc; }
+.pets-sw-sub.pets-warn { color: #fcd34d; font-weight: 600; }
+
+.pets-sw-track {
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  padding: 3px;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  transition: background 0.18s ease;
+}
+.pets-sw-knob {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.88);
+  transform: translateX(0);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pets-switch-tile.is-on .pets-sw-track { background: #d4b483; }
+.pets-switch-tile.is-on-cyan .pets-sw-track { background: #38bdf8; }
+.pets-switch-tile.is-on .pets-sw-knob,
+.pets-switch-tile.is-on-cyan .pets-sw-knob {
+  transform: translateX(16px);
+  background: #0f1218;
+}
+
+.pets-tile-chip {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(212, 180, 131, 0.14);
+  border: 1px solid rgba(212, 180, 131, 0.34);
+  color: #f0d7a7;
+  flex-shrink: 0;
+}
+
+/* Secondary Glass Boxes */
+.pets-sub-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 12px;
+}
+
+.pets-glass-box {
+  border-radius: 16px;
+  padding: 15px 16px;
+  background: rgba(255, 255, 255, 0.028);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pets-glass-box.hidden { display: none; }
+.pets-box-title {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: rgba(246, 243, 236, 0.68);
+}
+.pets-muted-note { font-size: 12px; color: rgba(246, 243, 236, 0.45); }
+
+.pets-plan-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pets-plan-chip {
+  padding: 7px 11px;
+  border-radius: 11px;
+  background: rgba(212, 180, 131, 0.08);
+  border: 1px solid rgba(212, 180, 131, 0.2);
+  color: #f3e4c6;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pets-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+.pets-log-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.2);
+  font-size: 12.5px;
+}
+.pets-log-main {
+  color: #f6f3ec;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pets-log-time {
+  color: rgba(246, 243, 236, 0.48);
+  font-size: 11.5px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tune Rows (Temp & Interval) */
+.pets-tune-card { gap: 11px; }
+.pets-tune-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pets-tune-lbl {
+  font-size: 13px;
+  font-weight: 650;
+  color: rgba(246, 243, 236, 0.84);
+}
+.pets-tune-div {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* 7-Day Drinking Sparkline */
+.pets-spark-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+  height: 92px;
+  padding: 6px 4px 2px;
+}
+.pets-spark-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  height: 100%;
+}
+.pets-spark-val {
+  font-size: 10.5px;
+  color: rgba(186, 230, 253, 0.8);
+  font-variant-numeric: tabular-nums;
+}
+.pets-spark-bar {
+  width: 52%;
+  max-width: 26px;
+  min-height: 5px;
+  border-radius: 7px 7px 3px 3px;
+  background: linear-gradient(180deg, #7dd3fc 0%, rgba(56, 189, 248, 0.25) 100%);
+}
+.pets-spark-day {
+  font-size: 10.5px;
+  color: rgba(246, 243, 236, 0.46);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Camera Quick Feed Pill */
+.cam-quick-feed-pill {
+  border-color: rgba(212, 180, 131, 0.36);
+  background: rgba(212, 180, 131, 0.14);
+  color: #f3dcaf;
+}
+.cam-quick-feed-pill:hover {
+  background: rgba(212, 180, 131, 0.24);
+}
+
+@media (max-width: 720px) {
+  .pets-shell { padding: 14px 14px 20px; gap: 14px; }
+  .pets-sub-grid { grid-template-columns: 1fr; }
+  .pets-switch-grid.pets-sw-cyan { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 520px) {
+  .pets-dev-tab { padding: 10px 11px; gap: 9px; }
+  .pets-tab-ico { width: 32px; height: 32px; }
+  .pets-tab-name { font-size: 13px; }
+  .pets-hero-card { padding: 16px; gap: 14px; }
+  .pets-metrics-3 { gap: 8px; }
+  .pets-metric { padding: 10px 11px; }
+  .pets-metric-val { font-size: 18px; }
+  .pets-action-card { padding: 14px; }
+  .pets-action-bar { flex-direction: column; align-items: stretch; }
+  .pets-seg-pills { justify-content: space-between; width: 100%; }
+  .pets-seg-btn { flex: 1; text-align: center; padding: 6px 6px; }
+  .pets-water-btns { display: grid; grid-template-columns: auto 1fr; width: 100%; }
+  .pets-primary-btn { width: 100%; }
+  .pets-switch-tile { padding: 11px 12px; }
+  .pets-sw-title { font-size: 13px; }
+}

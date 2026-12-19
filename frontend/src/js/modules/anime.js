@@ -111,7 +111,9 @@
     }
   }
 
+  let _animeDmSeq = 0;
   async function loadDanmakuForEpisode(title, epNum) {
+    const seq = ++_animeDmSeq;
     animeState.dmComments = [];
     animeState.dmCursor = 0;
     clearDanmakuLayer();
@@ -119,6 +121,7 @@
     if (st) st.textContent = "💬 匹配弹幕中...";
     try {
       const res = await api(`/api/anime/danmaku?title=${encodeURIComponent(title)}&ep=${encodeURIComponent(epNum)}`);
+      if (seq !== _animeDmSeq) return;
       animeState.dmComments = res.comments || [];
       animeState.dmCursor = 0;
       animeState.dmLastTime = -99;
@@ -128,6 +131,7 @@
           : "💬 暂无匹配弹幕（可点🔍换词）";
       }
     } catch {
+      if (seq !== _animeDmSeq) return;
       if (st) st.textContent = "💬 弹幕加载失败";
     }
   }
@@ -759,7 +763,9 @@
     }
   }
 
+  let _animeDetailSeq = 0;
   async function openAnimeDetail(sourceKey, vodId, hintItem = null) {
+    const seq = ++_animeDetailSeq;
     $("#anime-lobby-view")?.classList.add("hidden");
     $("#anime-bgm-view")?.classList.add("hidden");
     $("#anime-player-view")?.classList.remove("hidden");
@@ -771,6 +777,7 @@
     $("#ap-desc").textContent = "";
     try {
       const detail = await api(`/api/anime/detail?source=${encodeURIComponent(sourceKey)}&id=${encodeURIComponent(vodId)}`);
+      if (seq !== _animeDetailSeq) return;
       animeState.curDetail = detail;
       $("#ap-title").textContent = detail.name;
       $("#ap-source-badge").textContent = detail.source_name || sourceKey;
@@ -791,6 +798,7 @@
         $("#ap-now-ep").textContent = "该源暂未解析到可播线路，请点击右上角「⇄ 换源搜索」";
       }
     } catch (e) {
+      if (seq !== _animeDetailSeq) return;
       toast("加载详情失败：" + e.message);
       $("#ap-now-ep").textContent = "加载失败：" + e.message;
     }
@@ -1096,7 +1104,7 @@
         const card = document.createElement("div");
         card.className = "trace-card";
         card.innerHTML = `
-          ${r.image ? `<img class="trace-thumb" src="${animeImgUrl(r.image)}" alt="" />` : ""}
+          ${r.image ? `<img class="trace-thumb" src="${animeImgUrl(r.image)}" alt="" loading="lazy" decoding="async" />` : ""}
           <div class="anime-card-title" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</div>
           <div class="anime-card-meta">相似度 ${r.similarity}% · 第 ${r.episode} 话 · ${r.time_str}</div>
         `;

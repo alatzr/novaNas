@@ -137,6 +137,23 @@ def parse_m3u_channels(text: str):
     return {"groups": groups_order, "channels": list(channels_map.values())}
 
 
+_m3u_parsed_cache = {}
+
+
+def _parse_m3u_cached(cache_file: str):
+    try:
+        st = os.stat(cache_file)
+    except OSError:
+        return None
+    hit = _m3u_parsed_cache.get(cache_file)
+    if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
+        return hit[2]
+    with open(cache_file, encoding="utf-8", errors="replace") as f:
+        parsed = parse_m3u_channels(f.read())["channels"]
+    _m3u_parsed_cache[cache_file] = (st.st_mtime_ns, st.st_size, parsed)
+    return parsed
+
+
 def favorite_channels():
     ids = load_json_file(IPTV_FAVS_PATH, [])
     if not ids:
@@ -146,10 +163,8 @@ def favorite_channels():
     missing = set(ids)
     sources = [s["id"] for s in IPTV_BUILTIN_SOURCES] + ["custom"]
     for sid in sorted(sources, key=lambda src: src != active):
-        try:
-            with open(os.path.join(DATA_DIR, f"iptv_cache_{sid}.m3u"), encoding="utf-8", errors="replace") as f:
-                channels = parse_m3u_channels(f.read())["channels"]
-        except FileNotFoundError:
+        channels = _parse_m3u_cached(os.path.join(DATA_DIR, f"iptv_cache_{sid}.m3u"))
+        if channels is None:
             continue
         for ch in channels:
             if ch["id"] in missing:
@@ -180,10 +195,12 @@ def get_iptv_playlist_text(source_id: str = "", force_refresh: bool = False):
                 return sid, f.read()
 
     text = _fetch_m3u_text(url)
-    tmp = cache_file + ".tmp"
+    import threading
+    tmp = f"{cache_file}.{os.getpid()}.{threading.get_ident()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(text)
     os.replace(tmp, cache_file)
+    _m3u_parsed_cache.pop(cache_file, None)
     return sid, text
 
 

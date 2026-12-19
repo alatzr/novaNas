@@ -120,6 +120,13 @@ _BUILTIN_APPS: Tuple[Dict[str, Any], ...] = (
         "keywords": "bills finance expense money 账单 记账 消费 预算",
     },
     {
+        "id": "app_pets",
+        "title": "萌宠管家",
+        "subtitle": "CATLINK 自动喂粮机 · 宠有引力饮水机 2S 远程监控与喂食",
+        "page": "pets",
+        "keywords": "pets cat catlink petgravity feeder fountain 萌宠 猫咪 喂粮 饮水机 宠有引力",
+    },
+    {
         "id": "app_privacy",
         "title": "密码库",
         "subtitle": "AES-256-GCM 加密保险箱 · 局域网扫描 · 测速",

@@ -700,10 +700,12 @@
           } catch (err) { toast(err.message || "重命名失败"); }
         });
       });
-      container.querySelectorAll(".ai-hist-del").forEach((btn) => {
+      container.querySelectorAll(".ai-hist-del:not(.ai-hist-rename)").forEach((btn) => {
         btn.addEventListener("click", async (ev) => {
           ev.stopPropagation();
           const sid = btn.dataset.delSid;
+          if (!sid) return;
+          if (!confirm("确定删除这条对话记录吗？")) return;
           try {
             await api("/api/ai/sessions", { method: "POST", body: JSON.stringify({ action: "delete", id: sid }) });
             aiState.sessions = aiState.sessions.filter((x) => x.id !== sid);
@@ -1450,27 +1452,94 @@
     let finalSession = null;
 
     const liveMsg = sess?.messages.at(-1);
-    let frame = null;
+    const runSessionId = sess?.id || "";
+    aiState.activeRunSessionId = runSessionId;
+    let streamTimer = null;
+    let lastPaintTs = 0;
+    const ensureJumpPill = (box) => {
+      if (!box) return null;
+      let pill = document.getElementById("ai-scroll-bottom-pill");
+      if (!pill && box.parentElement) {
+        pill = document.createElement("button");
+        pill.type = "button";
+        pill.id = "ai-scroll-bottom-pill";
+        pill.className = "ai-scroll-bottom-pill hidden";
+        pill.textContent = "↓ 回到最新";
+        pill.style.cssText = "position:sticky;bottom:10px;left:50%;transform:translateX(-50%);z-index:20;margin:0 auto;display:block;padding:6px 14px;border-radius:999px;background:rgba(212,180,131,0.92);color:#0f0e0c;font-size:12px;font-weight:600;border:none;box-shadow:0 6px 18px rgba(0,0,0,0.45);cursor:pointer;";
+        pill.addEventListener("click", () => {
+          box.scrollTop = box.scrollHeight;
+          pill.classList.add("hidden");
+        });
+        box.parentElement.appendChild(pill);
+        box.addEventListener("scroll", () => {
+          const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight <= 80;
+          if (atBottom) pill.classList.add("hidden");
+        }, { passive: true });
+      }
+      return pill;
+    };
     const updateLiveBubble = () => {
-      if (frame === null) frame = requestAnimationFrame(paintLiveBubble);
+      const wait = Math.max(0, 70 - (performance.now() - lastPaintTs));
+      if (streamTimer !== null) return;
+      streamTimer = setTimeout(paintLiveBubble, wait);
     };
     const paintLiveBubble = () => {
-      frame = null;
-      if (!sess || sess.id !== aiState.currentId || sess.messages.at(-1) !== liveMsg) return;
+      streamTimer = null;
+      lastPaintTs = performance.now();
+      if (!sess || sess.id !== aiState.currentId || sess.id !== aiState.activeRunSessionId || sess.messages.at(-1) !== liveMsg) return;
       const box = $("#ai-messages");
       const lastBubble = box?.querySelector(".ai-msg.assistant:last-child .ai-bubble");
       const lm = liveMsg;
       if (lastBubble && lm) {
         const follow = box.scrollHeight - box.scrollTop - box.clientHeight <= 80;
+        const pill = ensureJumpPill(box);
+        // Preserve open <details> state & user text selection while streaming
+        const sel = window.getSelection ? window.getSelection() : null;
+        const hasSelInside = Boolean(sel && !sel.isCollapsed && sel.anchorNode && lastBubble.contains(sel.anchorNode));
+        if (hasSelInside) return;
+        const openKeys = new Set();
+        lastBubble.querySelectorAll("details[open]").forEach((d, idx) => {
+          openKeys.add(d.dataset.dkey || d.className || String(idx));
+        });
+        let traceSlot = lastBubble.querySelector(":scope > .ai-live-trace-slot");
+        let bodySlot = lastBubble.querySelector(":scope > .ai-live-body-slot");
+        let auxSlot = lastBubble.querySelector(":scope > .ai-live-aux-slot");
+        if (!traceSlot || !bodySlot || !auxSlot) {
+          lastBubble.innerHTML = `<div class="ai-live-trace-slot"></div><div class="ai-live-body-slot"></div><div class="ai-live-aux-slot"></div>`;
+          traceSlot = lastBubble.querySelector(":scope > .ai-live-trace-slot");
+          bodySlot = lastBubble.querySelector(":scope > .ai-live-body-slot");
+          auxSlot = lastBubble.querySelector(":scope > .ai-live-aux-slot");
+        }
         const traceHtml = renderAgentTraceHtml(lm, true);
+        if (traceSlot && traceSlot._lastHtml !== traceHtml) {
+          traceSlot.innerHTML = traceHtml;
+          traceSlot._lastHtml = traceHtml;
+        }
         const rsnHtml = renderAiReasoningHtml(lm, true);
         const aprHtml = renderAiApprovalCardHtml(lm);
-        const bodyHtml = streamedText
-          ? `${rsnHtml}${renderSimpleMd(streamedText)}<span class="ai-stream-caret"></span>${aprHtml}${renderAiLiveCardHtml(lm, true)}`
-          : `${rsnHtml}${aprHtml}${renderAiLiveCardHtml(lm, false)}`;
-        lastBubble.innerHTML = `${traceHtml}${bodyHtml}`;
-        bindAiApprovalButtons(lastBubble);
-        if (follow) box.scrollTop = box.scrollHeight;
+        const mdHtml = streamedText ? `${rsnHtml}${renderSimpleMd(streamedText)}<span class="ai-stream-caret"></span>` : rsnHtml;
+        if (bodySlot && bodySlot._lastHtml !== mdHtml) {
+          bodySlot.innerHTML = mdHtml;
+          bodySlot._lastHtml = mdHtml;
+        }
+        const auxHtml = `${aprHtml}${renderAiLiveCardHtml(lm, Boolean(streamedText))}`;
+        if (auxSlot && auxSlot._lastHtml !== auxHtml) {
+          auxSlot.innerHTML = auxHtml;
+          auxSlot._lastHtml = auxHtml;
+          bindAiApprovalButtons(auxSlot);
+        }
+        if (openKeys.size) {
+          lastBubble.querySelectorAll("details").forEach((d, idx) => {
+            const k = d.dataset.dkey || d.className || String(idx);
+            if (openKeys.has(k)) d.open = true;
+          });
+        }
+        if (follow) {
+          box.scrollTop = box.scrollHeight;
+          pill?.classList.add("hidden");
+        } else {
+          pill?.classList.remove("hidden");
+        }
       }
     };
 
@@ -1563,7 +1632,8 @@
       if (!finalSession) throw new Error("连接中断，请重新打开对话以恢复任务");
       return finalSession;
     } finally {
-      if (frame !== null) cancelAnimationFrame(frame);
+      if (streamTimer !== null) { clearTimeout(streamTimer); streamTimer = null; }
+      if (aiState.activeRunSessionId === runSessionId) aiState.activeRunSessionId = "";
       reader.releaseLock();
     }
   }
@@ -1842,6 +1912,7 @@
   $("#ai-effort-popover")?.addEventListener("click", (e) => e.stopPropagation());
   $("#ai-qp-search")?.addEventListener("input", () => renderAiQuickModelPopover());
   $("#ai-qp-search")?.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Enter") {
       e.preventDefault();
       const first = $("#ai-qp-models .ai-qp-item[data-qmdl]");
@@ -1889,6 +1960,7 @@
     sendAiMessage();
   });
   $("#ai-input")?.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       sendAiMessage();

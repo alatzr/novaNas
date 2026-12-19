@@ -86,7 +86,7 @@ def files_thumb(ctx: RequestContext):
         if os.path.splitext(full)[1].lower() in VIDEO_EXTS:
             h.send_error(404)
         else:
-            h._serve_raw_file(rel, False, "")
+            h._serve_raw_file(rel, False, tok)
         return
     etag = f'"{os.path.basename(thumb_path)}"'
     if h.headers.get("If-None-Match") == etag:
@@ -121,29 +121,32 @@ def files_list(ctx: RequestContext):
         return
     items = []
     exp_ts = int(time.time()) + 86400
-    for entry in os.scandir(full):
-        if entry.name.startswith("."):
-            continue
-        try:
-            st = entry.stat()
-            is_dir = entry.is_dir()
-        except OSError:
-            continue
-        entry_rel = to_rel_path(entry.path)
-        cat = file_category(entry.name, is_dir)
-        item = {
-            "name": entry.name,
-            "path": entry_rel,
-            "is_dir": is_dir,
-            "category": cat,
-            "size": 0 if is_dir else st.st_size,
-            "mtime": int(st.st_mtime),
-        }
-        if not is_dir:
-            item["token"] = make_media_token(entry_rel, exp_ts)
-        items.append(item)
-    items.sort(key=lambda x: (not x["is_dir"], x["name"].lower()))
     cur_rel = to_rel_path(full)
+    prefix = "/" if cur_rel == "/" else (cur_rel.rstrip("/") + "/")
+    with os.scandir(full) as it:
+        for entry in it:
+            if entry.name.startswith("."):
+                continue
+            try:
+                is_link = entry.is_symlink()
+                st = entry.stat()
+                is_dir = entry.is_dir()
+            except OSError:
+                continue
+            entry_rel = to_rel_path(entry.path) if is_link else (prefix + entry.name)
+            cat = file_category(entry.name, is_dir)
+            item = {
+                "name": entry.name,
+                "path": entry_rel,
+                "is_dir": is_dir,
+                "category": cat,
+                "size": 0 if is_dir else st.st_size,
+                "mtime": int(st.st_mtime),
+            }
+            if not is_dir:
+                item["token"] = make_media_token(entry_rel, exp_ts)
+            items.append(item)
+    items.sort(key=lambda x: (not x["is_dir"], x["name"].lower()))
     sd_info = detect_external_sd()
     if cur_rel == "/" and sd_info and not any(x["name"] == "SDCard" for x in items):
         items.insert(0, {
@@ -390,14 +393,20 @@ def files_zip_download(ctx: RequestContext):
         h.send_header("Content-Length", str(fsize))
         h.send_header("Content-Disposition", 'attachment; filename="NovaNAS_Files.zip"')
         h.end_headers()
+        headers_sent = True
         with open(tmp_zip, "rb") as f:
             while True:
                 chunk = f.read(262144)
                 if not chunk:
                     break
                 h.wfile.write(chunk)
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        h.close_connection = True
     except Exception as e:
-        ctx.send_json({"error": str(e)}, 500)
+        if 'headers_sent' in locals() and headers_sent:
+            h.close_connection = True
+        else:
+            ctx.send_json({"error": str(e)}, 500)
     finally:
         if os.path.exists(tmp_zip):
             try:
@@ -614,6 +623,7 @@ def files_upload_chunk(ctx: RequestContext):
         ctx.send_json({"error": "缺少 Content-Length"}, 411)
         return
     if length > _MAX_CHUNK_SIZE:
+        h.close_connection = True
         ctx.send_json({"error": "分片超过最大限制"}, 413)
         return
 

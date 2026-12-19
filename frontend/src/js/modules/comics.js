@@ -134,8 +134,11 @@
     return { merged, added };
   }
 
+  let comicLoadSeq = 0;
   async function loadComics(append = false) {
+    const seq = append ? comicLoadSeq : ++comicLoadSeq;
     await ensureVeneraSources();
+    if (seq !== comicLoadSeq) return;
     const shelf = $("#comic-shelf");
     const provider = $("#comic-provider").value || "pica";
     state.comicProvider = provider;
@@ -173,6 +176,7 @@
       if (isLocal) {
         renderComicCategoryBar(provider, true, false);
         const data = await api("/api/comics/local");
+        if (seq !== comicLoadSeq) return;
         const q = $("#comic-search").value.trim().toLowerCase();
         state.comicBooks = (data.books || [])
           .filter((b) => !q || b.title.toLowerCase().includes(q))
@@ -186,22 +190,25 @@
       if (isVenera) {
         renderComicCategoryBar(provider, false, isFav);
         const vKey = provider.slice("venera:".length);
-        if (!append) {
-          const favData = await api("/api/comics/favorites").catch(() => ({ books: [] }));
-          state.comicFavs = favData.books || [];
-        }
+        const favPromise = !append
+          ? api("/api/comics/favorites").catch(() => ({ books: [] }))
+          : Promise.resolve(null);
         const q = $("#comic-search").value.trim();
+        const listPromise = q
+          ? api(`/api/venera/search?key=${encodeURIComponent(vKey)}&q=${encodeURIComponent(q)}&page=${page}`)
+          : (isFav ? Promise.resolve(null) : api(`/api/venera/explore?key=${encodeURIComponent(vKey)}&page=${page}`));
+        const [favData, data] = await Promise.all([favPromise, listPromise]);
+        if (seq !== comicLoadSeq) return;
+        if (favData) state.comicFavs = favData.books || [];
         let incoming = [];
         if (q) {
-          const data = await api(`/api/venera/search?key=${encodeURIComponent(vKey)}&q=${encodeURIComponent(q)}&page=${page}`);
-          incoming = data.books || [];
+          incoming = (data && data.books) || [];
           state.comicHasMore = incoming.length >= 10;
         } else if (isFav) {
           incoming = state.comicFavs.filter((b) => b.source === provider);
           state.comicHasMore = false;
         } else {
-          const data = await api(`/api/venera/explore?key=${encodeURIComponent(vKey)}&page=${page}`);
-          incoming = data.books || [];
+          incoming = (data && data.books) || [];
           state.comicHasMore = incoming.length >= 10;
         }
         state.comicBooks = append ? mergeBooks(state.comicBooks, incoming).merged : incoming;
@@ -267,28 +274,31 @@
 
       if (isJM) {
         renderComicCategoryBar(provider, false, isFav);
-        if (!append) {
-          const favData = await api("/api/comics/favorites").catch(() => ({ books: [] }));
-          state.comicFavs = favData.books || [];
-        }
+        const favPromise = !append
+          ? api("/api/comics/favorites").catch(() => ({ books: [] }))
+          : Promise.resolve(null);
         const q = $("#comic-search").value.trim();
         const cat = state.comicCategory || "all";
-        let incoming = [];
+        let listPromise = Promise.resolve(null);
         if (q) {
-          const data = await api(`/api/jm/search?q=${encodeURIComponent(q)}&page=${page}`);
-          incoming = data.books || [];
-          state.comicHasMore = incoming.length >= 20;
-        } else if (isFav) {
+          listPromise = api(`/api/jm/search?q=${encodeURIComponent(q)}&page=${page}`);
+        } else if (!isFav) {
+          if (state.comicTab === "latest") {
+            listPromise = api(`/api/jm/rank?time=all&order=latest&category=${encodeURIComponent(cat)}&page=${page}`);
+          } else {
+            const t = $("#jm-time").value || "week";
+            listPromise = api(`/api/jm/rank?time=${encodeURIComponent(t)}&order=view&category=${encodeURIComponent(cat)}&page=${page}`);
+          }
+        }
+        const [favData, data] = await Promise.all([favPromise, listPromise]);
+        if (seq !== comicLoadSeq) return;
+        if (favData) state.comicFavs = favData.books || [];
+        let incoming = [];
+        if (isFav && !q) {
           incoming = state.comicFavs.filter((b) => b.source === "jm");
           state.comicHasMore = false;
-        } else if (state.comicTab === "latest") {
-          const data = await api(`/api/jm/rank?time=all&order=latest&category=${encodeURIComponent(cat)}&page=${page}`);
-          incoming = data.books || [];
-          state.comicHasMore = incoming.length >= 20;
         } else {
-          const t = $("#jm-time").value || "week";
-          const data = await api(`/api/jm/rank?time=${encodeURIComponent(t)}&order=view&category=${encodeURIComponent(cat)}&page=${page}`);
-          incoming = data.books || [];
+          incoming = (data && data.books) || [];
           state.comicHasMore = incoming.length >= 20;
         }
         state.comicBooks = append ? mergeBooks(state.comicBooks, incoming).merged : incoming;
@@ -300,20 +310,26 @@
 
       // MangaDex
       renderComicCategoryBar(provider, false, isFav);
-      if (!append) {
-        const favData = await api("/api/comics/favorites").catch(() => ({ books: [] }));
-        state.comicFavs = favData.books || [];
-      }
+      const favPromise = !append
+        ? api("/api/comics/favorites").catch(() => ({ books: [] }))
+        : Promise.resolve(null);
+      const listPromise = isFav
+        ? Promise.resolve(null)
+        : (() => {
+            const q = $("#comic-search").value.trim();
+            const lang = $("#comic-lang").value;
+            const tag = state.comicCategory || "all";
+            return api(`/api/comics/online/search?q=${encodeURIComponent(q)}&lang=${encodeURIComponent(lang)}&sort=${encodeURIComponent(state.comicTab)}&tag=${encodeURIComponent(tag)}&page=${page}`);
+          })();
+      const [favData, data] = await Promise.all([favPromise, listPromise]);
+      if (seq !== comicLoadSeq) return;
+      if (favData) state.comicFavs = favData.books || [];
       if (isFav) {
         const q = $("#comic-search").value.trim().toLowerCase();
         state.comicBooks = state.comicFavs.filter((b) => b.source !== "jm" && (!q || (b.title || "").toLowerCase().includes(q)));
         state.comicHasMore = false;
       } else {
-        const q = $("#comic-search").value.trim();
-        const lang = $("#comic-lang").value;
-        const tag = state.comicCategory || "all";
-        const data = await api(`/api/comics/online/search?q=${encodeURIComponent(q)}&lang=${encodeURIComponent(lang)}&sort=${encodeURIComponent(state.comicTab)}&tag=${encodeURIComponent(tag)}&page=${page}`);
-        const incoming = (data.books || []).map((b) => ({ ...b, source: "online" }));
+        const incoming = ((data && data.books) || []).map((b) => ({ ...b, source: "online" }));
         state.comicBooks = append ? mergeBooks(state.comicBooks, incoming).merged : incoming;
         state.comicHasMore = incoming.length >= 30;
       }
@@ -321,6 +337,7 @@
       renderComicShelf();
       updateLoadMoreUI();
     } catch (e) {
+      if (seq !== comicLoadSeq) return;
       state.comicLoadingMore = false;
       if (append) {
         state.comicPage = Math.max(1, state.comicPage - 1);
@@ -354,7 +371,10 @@
         return `<div class="comic-dl-row"><span><strong>${escapeHtml(t.manga_title)}</strong> ${t.pack_cbz ? "[CBZ]" : ""}</span><span>${escapeHtml(st)} (${pct}%)</span></div>`;
       }).join("");
       if (active.length && !state.comicDlTimer) {
-        state.comicDlTimer = setInterval(refreshComicDownloads, 2500);
+        state.comicDlTimer = setInterval(() => {
+          if (document.hidden || state.activePage !== "comics") return;
+          refreshComicDownloads();
+        }, 2500);
       } else if (!active.length && state.comicDlTimer) {
         clearInterval(state.comicDlTimer);
         state.comicDlTimer = null;

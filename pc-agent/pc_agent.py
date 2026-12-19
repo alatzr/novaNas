@@ -44,6 +44,22 @@ def ensure_token() -> str:
 AGENT_TOKEN = os.environ.get("PC_AGENT_TOKEN") or ensure_token()
 _prev_cpu = None
 
+import sys
+_THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _THIS_DIR not in sys.path:
+    sys.path.insert(0, _THIS_DIR)
+try:
+    import pc_cast as _pc_cast_mod
+except Exception as _cast_err:
+    print(f"[NovaNAS PC Agent] pc_cast unavailable: {_cast_err}", flush=True)
+    _pc_cast_mod = None
+
+
+def _get_cast():
+    if _pc_cast_mod is None:
+        raise RuntimeError("pc_cast 模块未就绪")
+    return _pc_cast_mod.get_cast_manager()
+
 
 def read_cpu_pct() -> float:
     global _prev_cpu
@@ -156,8 +172,19 @@ class AgentHandler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Agent-Token, X-Cast-Ticket")
         self.end_headers()
         self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Agent-Token, X-Cast-Ticket")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.end_headers()
 
     def _auth(self) -> bool:
         tok = (self.headers.get("X-Agent-Token") or "").strip()
@@ -165,6 +192,20 @@ class AgentHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "Unauthorized"}, 401)
             return False
         return True
+
+    def _auth_cast_ticket(self, parsed_qs: dict) -> bool:
+        # Accept either full X-Agent-Token OR short-lived cast ticket (header or ?ticket=)
+        tok = (self.headers.get("X-Agent-Token") or "").strip()
+        if tok and secrets.compare_digest(tok, AGENT_TOKEN):
+            return True
+        ticket = (self.headers.get("X-Cast-Ticket") or (parsed_qs.get("ticket") or [""])[0] or "").strip()
+        try:
+            if _get_cast().verify_ticket(ticket):
+                return True
+        except Exception:
+            pass
+        self._send_json({"error": "投屏凭证无效或已过期，请重新点击投屏"}, 401)
+        return False
 
     def _read_json(self) -> dict:
         try:
@@ -176,9 +217,24 @@ class AgentHandler(BaseHTTPRequestHandler):
             return {}
 
     def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        qs = urllib.parse.parse_qs(parsed.query)
+        if parsed.path == "/cast/status":
+            if not self._auth_cast_ticket(qs):
+                return
+            try:
+                self._send_json(_get_cast().status())
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            return
         if not self._auth():
             return
-        if self.path in ("/health", "/status"):
+        if parsed.path in ("/health", "/status"):
+            cast_st = {}
+            try:
+                cast_st = _get_cast().status()
+            except Exception:
+                pass
             self._send_json({
                 "online": True,
                 "hostname": socket.gethostname(),
@@ -189,14 +245,51 @@ class AgentHandler(BaseHTTPRequestHandler):
                 "disk": read_disk(),
                 "volume": read_volume(),
                 "mac": read_primary_mac(),
+                "cast": cast_st,
             })
             return
         self._send_json({"error": "Not Found"}, 404)
 
     def do_POST(self):
+        parsed = urllib.parse.urlparse(self.path)
+        qs = urllib.parse.parse_qs(parsed.query)
+
+        # Direct LAN WebRTC cast endpoints (authenticated by short-lived signed cast ticket)
+        if parsed.path == "/cast/offer":
+            if not self._auth_cast_ticket(qs):
+                return
+            body = self._read_json()
+            try:
+                res = _get_cast().start_offer(
+                    str(body.get("sdp") or ""),
+                    quality=str(body.get("quality") or "1080p60"),
+                    want_audio=bool(body.get("audio", True)),
+                )
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            return
+
+        if parsed.path == "/cast/stop":
+            if not self._auth_cast_ticket(qs):
+                return
+            body = self._read_json()
+            try:
+                self._send_json(_get_cast().stop(str(body.get("session_id") or "")))
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            return
+
         if not self._auth():
             return
         body = self._read_json()
+
+        if parsed.path == "/cast/ticket":
+            try:
+                self._send_json(_get_cast().mint_ticket())
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            return
 
         if self.path == "/power":
             act = str(body.get("action") or "").strip().lower()

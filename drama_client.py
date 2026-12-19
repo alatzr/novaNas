@@ -358,18 +358,25 @@ def get_series(series_id: str) -> dict:
     return _node_get("/series", {"id": sid}, timeout=26)
 
 
-def get_playinfo(vid: str, sid: str = "", quality: str = "auto", fresh: bool = False) -> dict:
+def get_playinfo(vid: str, sid: str = "", quality: str = "auto", fresh: bool = False, compat: bool = False) -> dict:
     return _node_get("/playinfo", {
         "vid": vid,
         "sid": sid,
         "quality": quality,
         "fresh": "1" if fresh else "",
+        "compat": "1" if compat else "",
     }, timeout=22)
 
 
-def prefetch(vid: str, sid: str = "", quality: str = "auto") -> dict:
+def prefetch(vid: str = "", sid: str = "", quality: str = "auto", vids: str = "", compat: bool = False) -> dict:
     try:
-        return _node_get("/prefetch", {"vid": vid, "sid": sid, "quality": quality}, timeout=4)
+        return _node_get("/prefetch", {
+            "vid": vid,
+            "vids": vids,
+            "sid": sid,
+            "quality": quality,
+            "compat": "1" if compat else "",
+        }, timeout=4)
     except Exception:
         return {"ok": False}
 

@@ -29,6 +29,7 @@ import threading
 import time
 from typing import Any, Deque, Dict, Iterator, List, Optional, Tuple
 
+from ..atomic_io import save_json_file
 from ..core.config import DATA_DIR, NAS_ROOT
 from . import fmp4_muxer
 
@@ -243,15 +244,37 @@ def _load_config() -> Dict[str, Any]:
         return dict(cfg)
 
 
+def _reap_proc(proc: Optional[subprocess.Popen], wait_sec: float = 1.5) -> None:
+    if proc is None:
+        return
+    try:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=wait_sec)
+            except Exception:
+                proc.kill()
+                try:
+                    proc.wait(timeout=1.0)
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    for pipe in (proc.stdin, proc.stdout, proc.stderr):
+        if pipe is not None:
+            try:
+                pipe.close()
+            except Exception:
+                pass
+
+
 def _save_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
     global _cfg_cache
     clean = _clamp_config(cfg)
     with _lock:
         _cfg_cache = clean
         try:
-            os.makedirs(os.path.dirname(_CONFIG_PATH), exist_ok=True)
-            with open(_CONFIG_PATH, "w", encoding="utf-8") as fh:
-                json.dump(clean, fh, ensure_ascii=False, indent=2)
+            save_json_file(_CONFIG_PATH, clean)
         except OSError:
             pass
     return dict(clean)
@@ -282,8 +305,7 @@ def _append_event(ev: Dict[str, Any]) -> None:
         rows = rows[:120]
         _events_cache = rows
         try:
-            with open(_EVENTS_PATH, "w", encoding="utf-8") as fh:
-                json.dump(rows, fh, ensure_ascii=False, indent=2)
+            save_json_file(_EVENTS_PATH, rows)
         except OSError:
             pass
 
@@ -452,6 +474,7 @@ def _save_motion_alert(jpeg_bytes: bytes, score: float, cfg: Dict[str, Any]) -> 
             "time_str": time.strftime("%Y-%m-%d %H:%M:%S"),
             "size": len(final_jpg),
         })
+        _invalidate_storage_cache()
         _prune_storage_if_needed(cfg)
     except OSError:
         pass
@@ -626,6 +649,22 @@ def _run_h264_daemon_loop(cfg: Dict[str, Any], gen: int) -> None:
             bufsize=0,
         )
         _native_proc = proc
+        err_tail = bytearray()
+
+        def _drain_stderr(stream, buf):
+            try:
+                while True:
+                    chunk = stream.read(512)
+                    if not chunk:
+                        break
+                    buf.extend(chunk)
+                    if len(buf) > 4096:
+                        del buf[:-4096]
+            except Exception:
+                pass
+
+        err_thread = threading.Thread(target=_drain_stderr, args=(proc.stderr, err_tail), daemon=True)
+        err_thread.start()
         stdout = proc.stdout
         last_motion_req = 0.0
         last_thermal_check = time.monotonic()
@@ -667,8 +706,8 @@ def _run_h264_daemon_loop(cfg: Dict[str, Any], gen: int) -> None:
 
         err = ""
         try:
-            if proc.poll() is not None and proc.stderr:
-                err = proc.stderr.read().decode("utf-8", errors="ignore").strip()
+            err_thread.join(timeout=0.3)
+            err = bytes(err_tail).decode("utf-8", errors="ignore").strip()
         except Exception:
             pass
         if err and _worker_generation == gen and not _worker_stop.is_set() and _should_worker_run():
@@ -798,7 +837,7 @@ def _audio_capture_loop() -> None:
                 ["su", "-c", shell_cmd],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
                 bufsize=0,
             )
             _audio_proc = proc
@@ -920,10 +959,9 @@ def _close_talk_proc_locked() -> None:
         try:
             proc.wait(timeout=1.5)
         except Exception:
-            try:
-                proc.kill()
-            except Exception:
-                pass
+            _reap_proc(proc, wait_sec=1.0)
+            return
+        _reap_proc(proc, wait_sec=0.5)
 
 
 def _spawn_talk_proc(mode: str = "ulaw") -> subprocess.Popen:
@@ -938,7 +976,7 @@ def _spawn_talk_proc(mode: str = "ulaw") -> subprocess.Popen:
         ["su", "-c", shell_cmd],
         stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
         bufsize=0,
     )
 
@@ -1175,7 +1213,19 @@ def speak_tts(text: str, voice: str = "zh-CN-XiaoxiaoNeural") -> Dict[str, Any]:
 # Storage, Status, Controls & Low-Latency fMP4 Stream Generator
 # =========================================================================
 
+_storage_cache: Dict[str, Any] = {"ts": 0.0, "data": None}
+
+
+def _invalidate_storage_cache() -> None:
+    _storage_cache["ts"] = 0.0
+    _storage_cache["data"] = None
+
+
 def get_storage_summary() -> Dict[str, Any]:
+    now = time.monotonic()
+    cached = _storage_cache.get("data")
+    if cached is not None and now < float(_storage_cache.get("ts") or 0.0):
+        return {"counts": dict(cached["counts"]), "total_bytes": cached["total_bytes"]}
     counts: Dict[str, int] = {}
     total_bytes = 0
     for kind in ("snapshots", "alerts", "recordings"):
@@ -1194,7 +1244,10 @@ def get_storage_summary() -> Dict[str, Any]:
         except OSError:
             pass
         counts[kind] = c
-    return {"counts": counts, "total_bytes": total_bytes}
+    res = {"counts": counts, "total_bytes": total_bytes}
+    _storage_cache["ts"] = time.monotonic() + 10.0
+    _storage_cache["data"] = res
+    return {"counts": dict(counts), "total_bytes": total_bytes}
 
 
 def _prune_storage_if_needed(cfg: Dict[str, Any]) -> None:
@@ -1342,7 +1395,7 @@ def start_recording() -> Dict[str, Any]:
             "-c:v", "copy", "-movflags", "+faststart",
             out_path,
         ]
-        _rec_proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        _rec_proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         _rec_file = out_path
         _rec_started_ts = time.time()
         _rec_frames = 0
@@ -1370,10 +1423,9 @@ def stop_recording() -> Dict[str, Any]:
                 proc.stdin.close()
             proc.wait(timeout=8)
         except Exception:
-            try:
-                proc.kill()
-            except Exception:
-                pass
+            _reap_proc(proc, wait_sec=1.0)
+        else:
+            _reap_proc(proc, wait_sec=0.5)
     if fp and os.path.isfile(fp):
         if os.path.getsize(fp) < 1024 or frames < 2:
             try:
@@ -1382,6 +1434,7 @@ def stop_recording() -> Dict[str, Any]:
                 pass
         else:
             saved_file = os.path.basename(fp)
+            _invalidate_storage_cache()
             _prune_storage_if_needed(_load_config())
     return {"ok": True, "recording": False, "file": saved_file}
 
@@ -1454,6 +1507,7 @@ def save_snapshot() -> Dict[str, Any]:
     out_path = os.path.join(_subdir("snapshots"), fname)
     with open(out_path, "wb") as fh:
         fh.write(final_jpg)
+    _invalidate_storage_cache()
     _prune_storage_if_needed(cfg)
     return {
         "ok": True,
@@ -1662,14 +1716,14 @@ def resolve_media_file(kind: str, name: str) -> str:
 def delete_media_file(kind: str, name: str) -> Dict[str, Any]:
     fp = resolve_media_file(kind, name)
     os.remove(fp)
+    _invalidate_storage_cache()
     if kind == "alerts":
         with _lock:
             evs = [e for e in _load_events() if e.get("file") != os.path.basename(fp)]
             global _events_cache
             _events_cache = evs
             try:
-                with open(_EVENTS_PATH, "w", encoding="utf-8") as fh:
-                    json.dump(evs, fh, ensure_ascii=False, indent=2)
+                save_json_file(_EVENTS_PATH, evs)
             except OSError:
                 pass
     return {"ok": True}

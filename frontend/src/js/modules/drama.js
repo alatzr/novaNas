@@ -17,7 +17,66 @@
     playSeq: 0,
     lastSaveTs: 0,
     commentsLoadedVid: "",
+    playinfoCache: new Map(),
+    hevcSupport: null,
   };
+
+  function canBrowserPlayHevc() {
+    if (dramaState.hevcSupport !== null) return dramaState.hevcSupport;
+    try {
+      const saved = sessionStorage.getItem("novanas_hevc_ok");
+      if (saved === "0") { dramaState.hevcSupport = false; return false; }
+      if (saved === "1") { dramaState.hevcSupport = true; return true; }
+    } catch (_) {}
+    try {
+      const v = document.createElement("video");
+      const ok = !!(
+        v.canPlayType('video/mp4; codecs="hvc1.1.6.L120.90"') ||
+        v.canPlayType('video/mp4; codecs="hev1.1.6.L120.90"') ||
+        v.canPlayType('video/mp4; codecs="hvc1.1.6.L93.B0"')
+      );
+      dramaState.hevcSupport = ok;
+      return ok;
+    } catch (_) {
+      dramaState.hevcSupport = false;
+      return false;
+    }
+  }
+
+  function markHevcUnsupported() {
+    dramaState.hevcSupport = false;
+    try { sessionStorage.setItem("novanas_hevc_ok", "0"); } catch (_) {}
+    dramaState.playinfoCache.clear();
+  }
+
+  async function fetchDramaPlayinfoCached(sid, vid, quality, wantCompat, fresh = false) {
+    const key = `${sid}:${vid}:${quality}:${wantCompat ? 1 : 0}`;
+    const hit = dramaState.playinfoCache.get(key);
+    if (!fresh && hit && Date.now() - hit.ts < 8 * 60 * 1000) {
+      return hit.data;
+    }
+    const pi = await api(`/api/drama/playinfo?sid=${encodeURIComponent(sid)}&vid=${encodeURIComponent(vid)}&quality=${encodeURIComponent(quality)}&compat=${wantCompat ? "1" : "0"}&fresh=${fresh ? "1" : "0"}`);
+    dramaState.playinfoCache.set(key, { ts: Date.now(), data: pi });
+    if (dramaState.playinfoCache.size > 40) {
+      dramaState.playinfoCache.delete(dramaState.playinfoCache.keys().next().value);
+    }
+    return pi;
+  }
+
+  function prefetchNextDramaEpisodes(s, safeIdx, quality, useCompat) {
+    if (!s || String(s.series_id || "").startsWith("cms:")) return;
+    const nextList = [s.episodes[safeIdx + 1], s.episodes[safeIdx + 2]].filter(Boolean);
+    if (!nextList.length) return;
+    const vids = nextList.map((e) => e.vid).filter(Boolean).join(",");
+    if (vids) {
+      api(`/api/drama/prefetch?sid=${encodeURIComponent(s.series_id)}&vids=${encodeURIComponent(vids)}&quality=${encodeURIComponent(quality)}&compat=${useCompat ? "1" : "0"}`).catch(() => {});
+    }
+    // Also warm playinfo for immediate next episode so switching skips /playinfo RTT completely
+    const ep1 = nextList[0];
+    if (ep1?.vid) {
+      fetchDramaPlayinfoCached(s.series_id, ep1.vid, quality, useCompat, false).catch(() => {});
+    }
+  }
 
   function destroyDramaHls() {
     if (dramaState.hls) {
@@ -155,7 +214,10 @@
     });
   }
 
+  let _dramaBrowseSeq = 0;
+  let _dramaSearchSeq = 0;
   async function loadDramaBrowse(append = false, refresh = false) {
+    const seq = ++_dramaBrowseSeq;
     const grid = $("#drama-grid");
     const meta = $("#drama-result-meta");
     const moreWrap = $("#drama-more-wrap");
@@ -173,6 +235,7 @@
         refresh: refresh ? "1" : "0",
       });
       const d = await api(`/api/drama/browse?${qs.toString()}`);
+      if (seq !== _dramaBrowseSeq) return;
       const list = d.items || [];
       dramaState.items = append ? dramaState.items.concat(list) : list;
       dramaState.hasMore = !!d.has_more;
@@ -181,6 +244,7 @@
       if (meta) meta.textContent = `已加载 ${dramaState.items.length} 部短剧 · 当前页 ${dramaState.page}`;
       moreWrap?.classList.toggle("hidden", !dramaState.hasMore);
     } catch (err) {
+      if (seq !== _dramaBrowseSeq) return;
       if (meta) meta.textContent = `加载失败：${err.message}`;
       if (!append && grid) {
         grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">${escapeHtml(err.message || "加载失败")}<br/><span style="font-size:12px;opacity:.7;">可点击「↻ 刷新」或切换其他片源</span></div>`;
@@ -192,6 +256,7 @@
   async function runDramaSearch(q) {
     const kw = (q || "").trim();
     if (!kw) return;
+    const seq = ++_dramaSearchSeq;
     dramaState.view = "search";
     $$("#drama-view-tabs .drama-tab").forEach((b) => b.classList.remove("active"));
     $("#drama-discover-controls")?.classList.add("hidden");
@@ -204,6 +269,7 @@
     if (meta) meta.textContent = `正在检索「${kw}」...`;
     try {
       const d = await api(`/api/drama/search?q=${encodeURIComponent(kw)}&source=${encodeURIComponent(src)}`);
+      if (seq !== _dramaSearchSeq) return;
       const rows = d.results || [];
       dramaState.items = rows;
       renderDramaCards(rows, "search");
@@ -212,6 +278,7 @@
         openDramaSeries(d.resolved_id, { fallbackCard: rows[0] });
       }
     } catch (err) {
+      if (seq !== _dramaSearchSeq) return;
       if (meta) meta.textContent = `搜索失败：${err.message}`;
       if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">${escapeHtml(err.message)}</div>`;
     }
@@ -281,15 +348,18 @@
     });
   }
 
+  let _dramaCommentsSeq = 0;
   async function loadDramaComments() {
     const box = $("#dp-comments-list");
     const s = dramaState.series;
     if (!box || !s || dramaState.epIdx < 0) return;
     const ep = s.episodes[dramaState.epIdx];
     if (!ep) return;
+    const seq = ++_dramaCommentsSeq;
     box.innerHTML = `<div class="muted-text" style="font-size:12px;">加载评论中...</div>`;
     try {
       const d = await api(`/api/drama/comments?sid=${encodeURIComponent(s.series_id)}&vid=${encodeURIComponent(ep.vid)}`);
+      if (seq !== _dramaCommentsSeq) return;
       dramaState.commentsLoadedVid = ep.vid;
       const items = d.items || [];
       if (!items.length) {
@@ -298,11 +368,12 @@
       }
       box.innerHTML = items.map((c) => `<div class="drama-comment-item">${escapeHtml(c.content)}</div>`).join("");
     } catch (err) {
+      if (seq !== _dramaCommentsSeq) return;
       box.innerHTML = `<div class="muted-text" style="font-size:12px;">评论加载失败：${escapeHtml(err.message)}</div>`;
     }
   }
 
-  async function playDramaEpisode(idx, resumeSec = 0, fresh = false) {
+  async function playDramaEpisode(idx, resumeSec = 0, fresh = false, forceCompat = false) {
     const s = dramaState.series;
     if (!s || !s.episodes?.length) return;
     const safeIdx = Math.max(0, Math.min(s.episodes.length - 1, idx));
@@ -317,7 +388,7 @@
     const loadEl = $("#dp-loading");
     const loadTxt = $("#dp-loading-text");
     if (loadEl) loadEl.classList.remove("hidden");
-    if (loadTxt) loadTxt.textContent = `正在解析并缓冲第 ${ep.vid_index || safeIdx + 1} 集...`;
+    if (loadTxt) loadTxt.textContent = `正在加载第 ${ep.vid_index || safeIdx + 1} 集...`;
 
     destroyDramaHls();
     const video = $("#drama-video");
@@ -325,9 +396,32 @@
     video.onloadedmetadata = video.oncanplay = video.onerror = null;
     const quality = $("#dp-quality")?.value || "auto";
     const speed = Number($("#dp-speed")?.value || 1);
+    const wantCompat = forceCompat || !canBrowserPlayHevc();
+    let tryingDirectHevc = false;
+    let usingCompat = false;
+
+    const fallbackToCompat = () => {
+      if (seq !== dramaState.playSeq || !tryingDirectHevc) return false;
+      markHevcUnsupported();
+      toast("当前浏览器暂不支持 HEVC 硬解，已自动切换 H.264 极速兼容流");
+      playDramaEpisode(safeIdx, resumeSec, false, true);
+      return true;
+    };
 
     const onReady = () => {
       if (seq !== dramaState.playSeq) return;
+      if (tryingDirectHevc && video.videoWidth === 0) {
+        // Guard against audio-only black screen on browsers with broken HEVC decode
+        setTimeout(() => {
+          if (seq === dramaState.playSeq && video.videoWidth === 0) {
+            fallbackToCompat();
+          }
+        }, 350);
+        return;
+      }
+      if (tryingDirectHevc && video.videoWidth > 0) {
+        try { sessionStorage.setItem("novanas_hevc_ok", "1"); } catch (_) {}
+      }
       if (loadEl) loadEl.classList.add("hidden");
       video.playbackRate = speed;
       if (resumeSec > 3 && (!video.duration || resumeSec < video.duration - 6)) {
@@ -335,11 +429,8 @@
       }
       video.play().catch(() => {});
       saveDramaProgressNow();
-      // Auto-prefetch next episode for instant 0ms switching!
-      const nextEp = s.episodes[safeIdx + 1];
-      if (nextEp && !s.series_id.startsWith("cms:")) {
-        api(`/api/drama/prefetch?sid=${encodeURIComponent(s.series_id)}&vid=${encodeURIComponent(nextEp.vid)}&quality=${encodeURIComponent(quality)}`).catch(() => {});
-      }
+      // Auto-prefetch next 2 episodes (decrypted MP4 + playinfo) for instant switching!
+      prefetchNextDramaEpisodes(s, safeIdx, quality, usingCompat);
     };
 
     try {
@@ -352,14 +443,17 @@
         isHls = mediaUrl.toLowerCase().includes(".m3u8");
         metaText = `${s.source_label || "公开源"}${ep.line ? ` · ${ep.line}` : ""}`;
       } else {
-        const pi = await api(`/api/drama/playinfo?sid=${encodeURIComponent(s.series_id)}&vid=${encodeURIComponent(ep.vid)}&quality=${encodeURIComponent(quality)}&fresh=${fresh ? "1" : "0"}`);
+        const pi = await fetchDramaPlayinfoCached(s.series_id, ep.vid, quality, wantCompat, fresh);
         if (seq !== dramaState.playSeq) return;
         const resLabel = pi.height ? `${Math.min(pi.width || pi.height, pi.height)}p` : (pi.quality || "");
-        metaText = [s.source_label || "红果", resLabel, pi.codec ? pi.codec.toUpperCase() : "", pi.encrypted ? "已解密" : ""].filter(Boolean).join(" · ");
-        if (pi.compatibility) {
+        const useCompat = Boolean(pi.compatibility && wantCompat);
+        usingCompat = useCompat;
+        tryingDirectHevc = Boolean(pi.compatibility && !useCompat);
+        metaText = [s.source_label || "红果", resLabel, pi.codec ? pi.codec.toUpperCase() : "", pi.encrypted ? "原画直出" : ""].filter(Boolean).join(" · ");
+        if (useCompat) {
           mediaUrl = `/api/drama/compat?sid=${encodeURIComponent(s.series_id)}&vid=${encodeURIComponent(ep.vid)}&quality=${encodeURIComponent(quality)}`;
           isHls = true;
-          metaText = "红果 · H.264 兼容播放";
+          metaText = "红果 · H.264 极速兼容";
         } else if (pi.is_hls && pi.direct_url) {
           isHls = true;
           const params = new URLSearchParams({ url: pi.direct_url });
@@ -372,8 +466,10 @@
       }
 
       if ($("#dp-meta-badge")) $("#dp-meta-badge").textContent = metaText;
-      if (loadTxt && !isHls && !s.series_id.startsWith("cms:")) {
-        loadTxt.textContent = `正在解密传输第 ${ep.vid_index || safeIdx + 1} 集...`;
+      if (loadTxt && !s.series_id.startsWith("cms:")) {
+        loadTxt.textContent = usingCompat
+          ? `正在转码第 ${ep.vid_index || safeIdx + 1} 集首段...`
+          : `正在缓冲第 ${ep.vid_index || safeIdx + 1} 集...`;
       }
 
       if (isHls) {
@@ -398,11 +494,16 @@
         }
       } else {
         video.onloadedmetadata = onReady;
-        video.oncanplay = () => { if (seq === dramaState.playSeq && loadEl) loadEl.classList.add("hidden"); };
+        video.oncanplay = () => {
+          if (seq !== dramaState.playSeq) return;
+          if (tryingDirectHevc && video.videoWidth === 0) return;
+          if (loadEl) loadEl.classList.add("hidden");
+        };
         video.onerror = () => {
           if (seq !== dramaState.playSeq) return;
+          if (fallbackToCompat()) return;
           if (loadEl) loadEl.classList.add("hidden");
-          toast("该集起播失败（可能为不兼容码流），可尝试切换 720p 或点击重试");
+          toast("该集起播失败，可尝试切换清晰度或点击重试");
         };
         video.src = mediaUrl;
         video.load();

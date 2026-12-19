@@ -699,6 +699,8 @@
   }
 
   async function initImageStudio() {
+    const firstInit = !imgState.inited;
+    imgState.inited = true;
     if (!imgState.caps) {
       try {
         imgState.caps = await api("/api/imgstudio/caps");
@@ -711,11 +713,10 @@
         }
       } catch {}
     }
-    if (imgState.inited) {
+    if (!firstInit) {
       imgSyncActiveToStage();
       return;
     }
-    imgState.inited = true;
 
     // Upload triggers (button, dropzone, add more)
     const fileInp = $("#img-file-input");

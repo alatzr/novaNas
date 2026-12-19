@@ -133,6 +133,7 @@
       </div>`;
   }
 
+  const _bookTitleCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
   function _getFilteredBooks() {
     const all = bkState.library || [];
     const q = (bkState.query || "").trim().toLowerCase();
@@ -151,7 +152,7 @@
     if (bkState.sort === "added") {
       list = [...list].sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
     } else if (bkState.sort === "title") {
-      list = [...list].sort((a, b) => (a.title || "").localeCompare(b.title || "", "zh-CN"));
+      list = [...list].sort((a, b) => _bookTitleCollator.compare(a.title || "", b.title || ""));
     } else {
       list = [...list].sort((a, b) => ((b.progress?.updated_at || 0) - (a.progress?.updated_at || 0)) || ((b.mtime || 0) - (a.mtime || 0)));
     }
@@ -1891,7 +1892,14 @@
         miniDot?.classList.remove("loading");
         if (statusEl) statusEl.textContent = `朗读中 (${idx + 1}/${bkState.ttsChunks.length})`;
         if (!_ttsAudio) _ttsAudio = new Audio();
+        const prevBlobUrl = _ttsAudio?.dataset?.blobUrl || "";
+        _ttsAudio.dataset.blobUrl = blobUrl;
         _ttsAudio.src = blobUrl;
+        if (prevBlobUrl && prevBlobUrl !== blobUrl) {
+          try { URL.revokeObjectURL(prevBlobUrl); } catch (_) {}
+          const pIdx = _ttsBlobUrls.indexOf(prevBlobUrl);
+          if (pIdx >= 0) _ttsBlobUrls.splice(pIdx, 1);
+        }
         _ttsAudio.playbackRate = bkState.prefs.tts_rate || 1.15;
         _ttsAudio.onloadedmetadata = () => {
           if ("mediaSession" in navigator && typeof navigator.mediaSession.setPositionState === "function" && Number.isFinite(_ttsAudio.duration) && _ttsAudio.duration > 0) {
@@ -1905,6 +1913,15 @@
           }
         };
         _ttsAudio.onended = () => {
+          try {
+            const doneUrl = _ttsAudio.dataset.blobUrl || "";
+            if (doneUrl) {
+              URL.revokeObjectURL(doneUrl);
+              const dIdx = _ttsBlobUrls.indexOf(doneUrl);
+              if (dIdx >= 0) _ttsBlobUrls.splice(dIdx, 1);
+              _ttsAudio.dataset.blobUrl = "";
+            }
+          } catch (_) {}
           if (!bkState.ttsActive || sessionId !== _ttsSessionId) return;
           bkState.ttsIdx++;
           _speakNextChunk(sessionId);
@@ -2749,10 +2766,15 @@
 
   // Reading stage interactions (tap zones, scroll progress, selection, swipe)
   const textStage = $("#bk-text-stage");
+  let _bkScrollRaf = null;
   textStage?.addEventListener("scroll", () => {
     if (!bkState.open || bkState.prefs.reading_mode === "paginated") return;
-    updateProgressUi();
-    scheduleSaveProgress();
+    if (_bkScrollRaf !== null) return;
+    _bkScrollRaf = requestAnimationFrame(() => {
+      _bkScrollRaf = null;
+      updateProgressUi();
+      scheduleSaveProgress();
+    });
   }, { passive: true });
   textStage?.addEventListener("mouseup", () => setTimeout(checkTextSelection, 20));
   textStage?.addEventListener("touchend", () => setTimeout(checkTextSelection, 80));

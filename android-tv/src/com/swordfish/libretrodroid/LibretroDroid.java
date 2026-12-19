@@ -1,0 +1,89 @@
+package com.swordfish.libretrodroid;
+
+import java.util.List;
+
+public class LibretroDroid {
+    public static final int MOTION_SOURCE_DPAD = 0;
+    public static final int MOTION_SOURCE_ANALOG_LEFT = 1;
+    public static final int MOTION_SOURCE_ANALOG_RIGHT = 2;
+    public static final int MOTION_SOURCE_POINTER = 3;
+
+    public static final int SHADER_DEFAULT = 0;
+    public static final int SHADER_CRT = 1;
+    public static final int SHADER_LCD = 2;
+    public static final int SHADER_SHARP = 3;
+    public static final int SHADER_UPSCALE_CUT = 4;
+    public static final int SHADER_UPSCALE_CUT2 = 5;
+    public static final int SHADER_UPSCALE_CUT3 = 6;
+
+    public static final String SHADER_UPSCALE_CUT_PARAM_USE_DYNAMIC_BLEND = "USE_DYNAMIC_BLEND";
+    public static final String SHADER_UPSCALE_CUT_PARAM_BLEND_MIN_CONTRAST_EDGE = "BLEND_MIN_CONTRAST_EDGE";
+    public static final String SHADER_UPSCALE_CUT_PARAM_BLEND_MAX_CONTRAST_EDGE = "BLEND_MAX_CONTRAST_EDGE";
+    public static final String SHADER_UPSCALE_CUT_PARAM_BLEND_MIN_SHARPNESS = "BLEND_MIN_SHARPNESS";
+    public static final String SHADER_UPSCALE_CUT_PARAM_BLEND_MAX_SHARPNESS = "BLEND_MAX_SHARPNESS";
+    public static final String SHADER_UPSCALE_CUT_PARAM_STATIC_BLEND_SHARPNESS = "STATIC_BLEND_SHARPNESS";
+    public static final String SHADER_UPSCALE_CUT_PARAM_EDGE_USE_FAST_LUMA = "EDGE_USE_FAST_LUMA";
+    public static final String SHADER_UPSCALE_CUT_PARAM_EDGE_MIN_VALUE = "EDGE_MIN_VALUE";
+    public static final String SHADER_UPSCALE_CUT_PARAM_EDGE_MIN_CONTRAST = "EDGE_MIN_CONTRAST";
+
+    public static final int ERROR_LOAD_LIBRARY = 0;
+    public static final int ERROR_LOAD_GAME = 1;
+    public static final int ERROR_GL_NOT_COMPATIBLE = 2;
+    public static final int ERROR_SERIALIZATION = 3;
+    public static final int ERROR_CHEAT = 4;
+    public static final int ERROR_GENERIC = -1;
+
+    static {
+        System.loadLibrary("libretrodroid");
+    }
+
+    public static native void create(
+            int openGLESVersion,
+            String coreFilePath,
+            String systemDirectory,
+            String savesDirectory,
+            Variable[] variables,
+            GLRetroShader shaderConfig,
+            float refreshRate,
+            boolean preferLowLatencyAudio,
+            boolean enableVirtualFileSystem,
+            boolean enableMicrophone,
+            boolean skipDuplicateFrames,
+            ImmersiveMode immersiveMode,
+            String language
+    );
+
+    public static native void loadGameFromPath(String gameFilePath);
+    public static native void loadGameFromBytes(byte[] data);
+    public static native void loadGameFromVirtualFiles(List<DetachedVirtualFile> virtualFiles);
+    public static native void resume();
+    public static native void onSurfaceCreated();
+    public static native void onSurfaceChanged(int width, int height);
+    public static native void pause();
+    public static native void destroy();
+    public static native void step(GLRetroView retroView);
+    public static native void reset();
+    public static native void setRumbleEnabled(boolean enabled);
+    public static native void setFrameSpeed(int speed);
+    public static native void setAudioEnabled(boolean enabled);
+    public static native void setShaderConfig(GLRetroShader shader);
+    public static native void setViewport(float x, float y, float width, float height);
+    public static native void setViewportAlignment(int alignment);
+    public static native byte[] serializeState();
+    public static native boolean unserializeState(byte[] state);
+    public static native void setCheat(int index, boolean enabled, String code);
+    public static native void resetCheat();
+    public static native byte[] serializeSRAM();
+    public static native boolean unserializeSRAM(byte[] sram);
+    public static native void updateVariable(Variable variable);
+    public static native Variable[] getVariables();
+    public static native int availableDisks();
+    public static native int currentDisk();
+    public static native void changeDisk(int index);
+    public static native void onMotionEvent(int port, int motionSource, float xAxis, float yAxis);
+    public static native void onTouchEvent(float xAxis, float yAxis);
+    public static native void onKeyEvent(int port, int action, int keyCode);
+    public static native void refreshAspectRatio();
+    public static native Controller[][] getControllers();
+    public static native void setControllerType(int port, int device);
+}

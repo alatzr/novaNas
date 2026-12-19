@@ -58,8 +58,12 @@
         method: "POST",
         body: JSON.stringify({ pinned_apps: pinnedApps }),
       });
-    } catch (_) {}
+    } catch (err) {
+      toast(`常用应用同步失败：${err?.message || "请检查网络"}`);
+    }
   }
+  window.addEventListener("offline", () => toast("网络已断开，部分实时数据暂停更新"));
+  window.addEventListener("online", () => toast("网络已恢复连接"));
 
   async function syncPinnedAppsFromServer() {
     try {

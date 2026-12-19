@@ -217,10 +217,12 @@ def iptv_stream(ctx: RequestContext):
             h.send_header("Content-Length", clen)
         else:
             h.send_header("Connection", "close")
+            h.close_connection = True
         h.end_headers()
         if h.command == "HEAD":
             resp.close()
             return
+        headers_sent = True
         try:
             if first_chunk:
                 h.wfile.write(first_chunk)
@@ -229,12 +231,15 @@ def iptv_stream(ctx: RequestContext):
                 if not buf:
                     break
                 h.wfile.write(buf)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            h.close_connection = True
         finally:
             resp.close()
     except Exception:
-        h.send_error(502)
+        if 'headers_sent' in locals() and headers_sent:
+            h.close_connection = True
+        else:
+            h.send_error(502)
 
 
 @router.get("/api/media")

@@ -27,15 +27,22 @@
     }
   }
 
+  const _fileNameCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
   let fileListRequest = 0;
+  let fileListAbort = null;
   async function loadFiles(dirPath) {
     const request = ++fileListRequest;
+    if (fileListAbort) {
+      try { fileListAbort.abort(); } catch {}
+    }
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    fileListAbort = ctrl;
     state.currentDir = dirPath || "/";
     state.selected.clear();
     state.lastSelectedIndex = -1;
     hideContextMenu();
     try {
-      const data = await api(`/api/files/list?path=${encodeURIComponent(state.currentDir)}`);
+      const data = await api(`/api/files/list?path=${encodeURIComponent(state.currentDir)}`, ctrl ? { signal: ctrl.signal } : undefined);
       if (request !== fileListRequest) return;
       state.currentDir = data.path;
       syncNavGuard();
@@ -46,7 +53,10 @@
       applyFilterAndSort();
       updateBars();
     } catch (e) {
+      if (e && e.name === "AbortError") return;
       if (request === fileListRequest) toast(`加载失败：${e.message}`);
+    } finally {
+      if (fileListAbort === ctrl) fileListAbort = null;
     }
   }
 
@@ -59,10 +69,17 @@
       let cmp = 0;
       if (state.sortBy === "size") cmp = a.size - b.size;
       else if (state.sortBy === "mtime") cmp = a.mtime - b.mtime;
-      else cmp = a.name.localeCompare(b.name, "zh-CN", { numeric: true });
+      else cmp = _fileNameCollator.compare(a.name || "", b.name || "");
       return state.sortAsc ? cmp : -cmp;
     });
     state.viewItems = list;
+    // Prune selections hidden by active search filter
+    if (state.selected.size > 0) {
+      const visibleSet = new Set(list.map((x) => x.path));
+      for (const p of Array.from(state.selected)) {
+        if (!visibleSet.has(p)) state.selected.delete(p);
+      }
+    }
 
     $$(".sortable").forEach((th) => {
       const ind = th.querySelector(".sort-ind");
@@ -92,6 +109,7 @@
       box.appendChild(sep);
       addCrumb(p, acc);
     }
+    try { box.scrollLeft = box.scrollWidth; } catch {}
   }
 
   function isCutPath(p) {
@@ -200,6 +218,7 @@
       return;
     }
 
+    const frag = document.createDocumentFragment();
     state.viewItems.forEach((item, idx) => {
       const row = document.createElement("div");
       row.className = "file-row";
@@ -272,8 +291,9 @@
         }
         showContextMenu(e.clientX, e.clientY, item);
       };
-      body.appendChild(row);
+      frag.appendChild(row);
     });
+    body.appendChild(frag);
   }
 
   function renderFileGrid() {
@@ -284,6 +304,7 @@
       return;
     }
 
+    const frag = document.createDocumentFragment();
     state.viewItems.forEach((item, idx) => {
       const card = document.createElement("div");
       card.className = "fg-card";
@@ -328,8 +349,9 @@
         }
         showContextMenu(e.clientX, e.clientY, item);
       };
-      grid.appendChild(card);
+      frag.appendChild(card);
     });
+    grid.appendChild(frag);
   }
 
   function escapeHtml(s) {
@@ -801,9 +823,10 @@
     return `${Math.round(bytesPerSec)} B/s`;
   }
 
-  function _sendChunkXhr(url, blob, onProgress) {
+  function _sendChunkXhr(url, blob, onProgress, onXhr) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
+      if (onXhr) onXhr(xhr);
       xhr.open("POST", url);
       xhr.withCredentials = true;
       xhr.timeout = 60000;
@@ -823,14 +846,19 @@
           reject(err);
         }
       };
+      xhr.onabort = () => {
+        const err = new Error("已取消上传");
+        err.aborted = true;
+        reject(err);
+      };
       xhr.onerror = () => reject(new Error("网络中断"));
       xhr.ontimeout = () => reject(new Error("分片上传超时"));
       xhr.send(blob);
     });
   }
 
-  async function uploadFileChunked(file, targetDir, pctEl, barEl, subLeftEl, subRightEl, gameFolder) {
-    const resumeKey = gameFolder && 'game-upload:' + JSON.stringify([gameFolder,file.name,file.size,file.lastModified]);
+  async function uploadFileChunked(file, targetDir, pctEl, barEl, subLeftEl, subRightEl, gameFolder, ctrl) {
+    const resumeKey = "nas-upload:" + JSON.stringify([targetDir || "/", gameFolder || "", file.name, file.size, file.lastModified]);
     let resumed;
     if (resumeKey) {
       try {
@@ -886,6 +914,11 @@
     updateProgress(0, doneSet.size);
 
     for (let index = 0; index < totalChunks; index++) {
+      if (ctrl?.aborted) {
+        const ae = new Error("已取消上传");
+        ae.aborted = true;
+        throw ae;
+      }
       if (doneSet.has(index)) continue;
       const start = index * chunkSize;
       const end = Math.min(file.size, start + chunkSize);
@@ -895,16 +928,23 @@
       let chunkUploaded = false;
       let lastErr = null;
       for (let attempt = 1; attempt <= CHUNK_MAX_RETRIES; attempt++) {
+        if (ctrl?.aborted) {
+          const ae = new Error("已取消上传");
+          ae.aborted = true;
+          throw ae;
+        }
         try {
           if (attempt > 1) {
             updateProgress(0, index, `分片 ${index + 1}/${totalChunks} 重试中 (${attempt}/${CHUNK_MAX_RETRIES})…`);
           }
-          await _sendChunkXhr(chunkUrl, slice, (loaded) => updateProgress(loaded, index));
+          await _sendChunkXhr(chunkUrl, slice, (loaded) => updateProgress(loaded, index), (xhr) => {
+            if (ctrl) ctrl.xhr = xhr;
+          });
           chunkUploaded = true;
           break;
         } catch (err) {
           lastErr = err;
-          if (err && err.status && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429) {
+          if (err && (err.aborted || (err.status && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429))) {
             throw err;
           }
           if (attempt < CHUNK_MAX_RETRIES) {
@@ -941,24 +981,46 @@
     let failed = 0;
     const queue = $("#upload-queue");
     queue.classList.remove("hidden");
+    if (!queue.querySelector(".upload-queue-head")) {
+      const head = document.createElement("div");
+      head.className = "upload-queue-head";
+      head.style.cssText = "display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:12px;opacity:.82;";
+      head.innerHTML = `<span>上传任务</span><button type="button" class="btn btn-xs btn-ghost upload-clear-done">清除已完成</button>`;
+      head.querySelector(".upload-clear-done").onclick = () => {
+        queue.querySelectorAll(".upload-item.is-done, .upload-item.is-aborted").forEach((el) => el.remove());
+        if (!queue.querySelector(".upload-item")) queue.classList.add("hidden");
+      };
+      queue.prepend(head);
+    }
 
     (async () => {
       for (const file of files) {
         const useChunked = file.size > CHUNK_UPLOAD_THRESHOLD;
+        const ctrl = { aborted: false, xhr: null };
         const row = document.createElement("div");
         row.className = useChunked ? "upload-item upload-chunked" : "upload-item";
         if (useChunked) {
           row.innerHTML =
             `<div class="upload-row">` +
               `<span class="upload-name-wrap"><span class="upload-name-text">${escapeHtml(file.name)} (${fmtBytes(file.size)})</span><span class="upload-chunk-badge">分片续传</span></span>` +
-              `<span class="up-pct">0%</span>` +
+              `<span class="up-right-ops" style="display:flex;align-items:center;gap:6px;"><span class="up-pct">0%</span><button type="button" class="btn btn-xs btn-ghost up-cancel-btn" title="取消上传">✕</button></span>` +
             `</div>` +
             `<div class="upload-track"><div class="upload-fill"></div></div>` +
             `<div class="upload-sub-meta"><span class="up-sub-left">初始化分片会话…</span><span class="up-sub-right">0 B / ${fmtBytes(file.size)}</span></div>`;
         } else {
-          row.innerHTML = `<div class="upload-row"><span>${escapeHtml(file.name)} (${fmtBytes(file.size)})</span><span class="up-pct">0%</span></div><div class="upload-track"><div class="upload-fill"></div></div>`;
+          row.innerHTML = `<div class="upload-row"><span>${escapeHtml(file.name)} (${fmtBytes(file.size)})</span><span class="up-right-ops" style="display:flex;align-items:center;gap:6px;"><span class="up-pct">0%</span><button type="button" class="btn btn-xs btn-ghost up-cancel-btn" title="取消上传">✕</button></span></div><div class="upload-track"><div class="upload-fill"></div></div>`;
         }
-        queue.prepend(row);
+        const cancelBtn = row.querySelector(".up-cancel-btn");
+        if (cancelBtn) {
+          cancelBtn.onclick = () => {
+            ctrl.aborted = true;
+            try { ctrl.xhr?.abort(); } catch {}
+            cancelBtn.disabled = true;
+          };
+        }
+        const headEl = queue.querySelector(".upload-queue-head");
+        if (headEl && headEl.nextSibling) queue.insertBefore(row, headEl.nextSibling);
+        else queue.appendChild(row);
         const pctEl = row.querySelector(".up-pct");
         const barEl = row.querySelector(".upload-fill");
         const subLeftEl = row.querySelector(".up-sub-left");
@@ -966,10 +1028,11 @@
 
         try {
           if (useChunked) {
-            await uploadFileChunked(file, targetDir, pctEl, barEl, subLeftEl, subRightEl);
+            await uploadFileChunked(file, targetDir, pctEl, barEl, subLeftEl, subRightEl, undefined, ctrl);
           } else {
             await new Promise((resolve, reject) => {
               const xhr = new XMLHttpRequest();
+              ctrl.xhr = xhr;
               xhr.open("POST", `/api/files/upload?dir=${encodeURIComponent(targetDir)}&name=${encodeURIComponent(file.name)}`);
               xhr.withCredentials = true;
               xhr.upload.onprogress = (ev) => {
@@ -990,15 +1053,30 @@
                   reject(new Error(reason || `HTTP ${xhr.status}`));
                 }
               };
+              xhr.onabort = () => {
+                const ae = new Error("已取消上传");
+                ae.aborted = true;
+                reject(ae);
+              };
               xhr.onerror = () => reject(new Error("网络中断"));
               xhr.send(file);
             });
           }
+          row.classList.add("is-done");
+          if (cancelBtn) cancelBtn.remove();
         } catch (e) {
           failed++;
-          pctEl.textContent = `失败：${e.message}`;
-          barEl.style.background = "#f43f5e";
-          if (subLeftEl) subLeftEl.textContent = `错误：${e.message}`;
+          if (e && e.aborted) {
+            row.classList.add("is-aborted");
+            pctEl.textContent = "已取消";
+            barEl.style.background = "rgba(245,242,235,0.28)";
+            if (subLeftEl) subLeftEl.textContent = "已取消上传";
+          } else {
+            pctEl.textContent = `失败：${e.message}`;
+            barEl.style.background = "#f43f5e";
+            if (subLeftEl) subLeftEl.textContent = `错误：${e.message}`;
+          }
+          if (cancelBtn) cancelBtn.remove();
         }
       }
       toast(failed ? `上传成功 ${files.length - failed} 个，失败 ${failed} 个` : "上传完成");

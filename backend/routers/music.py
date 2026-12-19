@@ -118,6 +118,7 @@ def ncm_stream(ctx: RequestContext):
     ncm_client = domain.ncm_client()
     sid = ctx.q("id", "")
     lvl = ctx.q("level", "exhigh")
+    headers_sent = False
     try:
         info = ncm_client.get_song_url_info(DATA_DIR, sid, level=lvl)
         hdrs = {"User-Agent": "Mozilla/5.0"}
@@ -129,26 +130,36 @@ def ncm_stream(ctx: RequestContext):
             h.send_response(upstream.status)
             ct = upstream.headers.get("Content-Type") or ("audio/flac" if info["type"] == "flac" else "audio/mpeg")
             h.send_header("Content-Type", ct)
+            has_clen = False
             for hname in ("Content-Length", "Content-Range", "Accept-Ranges"):
                 hv = upstream.headers.get(hname)
                 if hv:
+                    if hname == "Content-Length":
+                        has_clen = True
                     h.send_header(hname, hv)
             if not upstream.headers.get("Accept-Ranges"):
                 h.send_header("Accept-Ranges", "bytes")
+            if not has_clen:
+                h.send_header("Connection", "close")
+                h.close_connection = True
             h.end_headers()
+            headers_sent = True
             if h.command != "HEAD":
                 while True:
                     chunk = upstream.read(131072)
                     if not chunk:
                         break
                     h.wfile.write(chunk)
-    except (BrokenPipeError, ConnectionResetError):
-        pass
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        h.close_connection = True
     except Exception as e:
-        try:
-            ctx.send_json({"error": str(e)}, 502)
-        except Exception:
-            pass
+        if headers_sent:
+            h.close_connection = True
+        else:
+            try:
+                ctx.send_json({"error": str(e)}, 502)
+            except Exception:
+                pass
 
 
 @router.post("/api/ncm/cookie")

@@ -58,12 +58,13 @@ def load_meta(base_dir: str) -> dict:
 
 
 def save_meta(base_dir: str, meta: dict) -> None:
+    from backend.atomic_io import save_json_file
     p = _meta_path(base_dir)
-    tmp = p + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(meta, f, ensure_ascii=False, indent=2)
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, p)
+    save_json_file(p, meta)
+    try:
+        os.chmod(p, 0o600)
+    except OSError:
+        pass
 
 
 def _get_lan_ip() -> str:
@@ -346,8 +347,8 @@ def control_service(base_dir: str, action: str, nas_proxy: str = "") -> dict:
             subprocess.run(["pkill", "-x", "mihomo"], check=False)
             time.sleep(0.5)
         if action in ("start", "restart") and os.path.isfile(MIHOMO_BIN):
-            log_f = open(os.path.join(HOME_DIR, "mihomo.log"), "a", encoding="utf-8")
-            subprocess.Popen([MIHOMO_BIN, "-d", MIHOMO_DIR], stdout=log_f, stderr=log_f, start_new_session=True)
+            with open(os.path.join(HOME_DIR, "mihomo.log"), "a", encoding="utf-8") as log_f:
+                subprocess.Popen([MIHOMO_BIN, "-d", MIHOMO_DIR], stdout=log_f, stderr=log_f, start_new_session=True)
 
     meta = load_meta(base_dir)
     if action in ("start", "restart"):

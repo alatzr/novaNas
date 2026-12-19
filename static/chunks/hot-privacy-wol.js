@@ -246,6 +246,7 @@
   function startVaultTotpTimer() {
     if (vaultTimer) clearInterval(vaultTimer);
     vaultTimer = setInterval(async () => {
+      if (document.hidden || state.activePage !== "privacy") return;
       if (!vaultMaster || $("#ptab-vault")?.classList.contains("hidden")) return;
       if (!vaultEntries.some((e) => e.totp_secret)) return;
       try {

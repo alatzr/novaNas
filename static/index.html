@@ -12,7 +12,8 @@
   <link rel="icon" type="image/svg+xml" href="/icon.svg?v=20261127gm11" />
   <link rel="apple-touch-icon" href="/icon.svg?v=20261127gm11" />
   <title>NovaNAS</title>
-  <link rel="stylesheet" href="/style.css?v=7745e952fa" />
+  <link rel="preload" as="script" href="/app.js?v=bf9ebe9c7d" />
+  <link rel="stylesheet" href="/style.css?v=c659e11222" />
 </head>
 <body>
   <div class="ambient-glow"></div>
@@ -123,6 +124,10 @@
             <button class="side-item" data-nav="camera" title="家庭监控">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
               <span>家庭监控</span>
+            </button>
+            <button class="side-item" data-nav="pets" title="萌宠管家">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="9" r="1.7"/><circle cx="17" cy="9" r="1.7"/><circle cx="10.2" cy="5.8" r="1.7"/><circle cx="13.8" cy="5.8" r="1.7"/><path d="M12 11.2c-3 0-5.2 2.2-5.2 4.5 0 1.6 1.2 2.7 2.9 2.7 1 0 1.6-.4 2.3-.4s1.3.4 2.3.4c1.7 0 2.9-1.1 2.9-2.7 0-2.3-2.2-4.5-5.2-4.5z"/></svg>
+              <span>萌宠管家</span>
             </button>
             <button class="side-item" data-nav="anime" title="影视中心">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2.5"/><polygon points="10 9 15 12 10 15 10 9"/></svg>
@@ -440,6 +445,16 @@
               <div class="tile-body">
                 <div class="tile-name">家庭监控</div>
                 <div class="tile-desc">手机摄像头实时监控、移动侦测与录像</div>
+              </div>
+            </button>
+
+            <button class="launch-tile" data-nav="pets" data-app-id="pets" data-cat="life">
+              <div class="tile-icon grad-amber">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="9" r="1.7"/><circle cx="17" cy="9" r="1.7"/><circle cx="10.2" cy="5.8" r="1.7"/><circle cx="13.8" cy="5.8" r="1.7"/><path d="M12 11.2c-3 0-5.2 2.2-5.2 4.5 0 1.6 1.2 2.7 2.9 2.7 1 0 1.6-.4 2.3-.4s1.3.4 2.3.4c1.7 0 2.9-1.1 2.9-2.7 0-2.3-2.2-4.5-5.2-4.5z"/></svg>
+              </div>
+              <div class="tile-body">
+                <div class="tile-name">萌宠管家</div>
+                <div class="tile-desc">CATLINK 喂粮机 · 宠有引力饮水机 2S</div>
               </div>
             </button>
 
@@ -1024,6 +1039,7 @@
                 <span id="cam-batt-pill" class="cam-batt-pill hidden" title="手机 NAS 电量与温度">
                   <span id="cam-batt-text">--%</span>
                 </span>
+                <button type="button" id="btn-cam-quick-feed" class="cam-batt-pill cam-quick-feed-pill" title="立即向 CATLINK 喂粮机下发 1 份出粮">🐱 喂粮</button>
               </div>
               <div id="cam-preset-seg" class="cam-preset-seg" title="画质与码率（3M 外网推荐流畅）">
                 <button type="button" class="cam-preset-btn active" data-cpreset="smooth">流畅</button>
@@ -1605,27 +1621,6 @@
               </main>
             </div>
           </div>
-
-          <!-- 仅手机端显示的 Apple Music 风格底部毛玻璃播放胶囊（含顺序/随机/单曲循环切换） -->
-          <div id="ym-mobile-dock" class="ym-mobile-dock hidden">
-            <img id="ym-dock-cover" class="ym-dock-cover hidden" alt="" />
-            <div id="ym-dock-ph" class="ym-dock-cover ym-dock-ph">🎵</div>
-            <div class="ym-dock-info">
-              <div id="ym-dock-title" class="ym-dock-title">未在播放</div>
-              <div id="ym-dock-sub" class="ym-dock-sub">点击展开全屏播放与歌词</div>
-            </div>
-            <div class="ym-dock-actions">
-              <button id="ym-dock-mode" class="ym-dock-btn" title="顺序播放 / 随机播放 / 单曲循环" aria-label="播放模式">
-                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
-              </button>
-              <button id="ym-dock-play" class="ym-dock-btn" aria-label="播放/暂停">
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><polygon points="7,4 20,12 7,20"/></svg>
-              </button>
-              <button id="ym-dock-next" class="ym-dock-btn" aria-label="下一首">
-                <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
-              </button>
-            </div>
-          </div>
         </section>
 
         <!-- 3.91 影视中心 (动漫影视多源聚合 + IPTV 电视直播) -->
@@ -1787,6 +1782,7 @@
                 <input id="ap-dm-opacity" type="range" min="20" max="100" value="85" title="弹幕透明度" style="width:62px;accent-color:#d4b483;" />
                 <button id="btn-ap-prev" class="btn btn-xs btn-soft">上一集</button>
                 <button id="btn-ap-next" class="btn btn-xs btn-primary">下一集</button>
+                <button type="button" id="btn-ap-fullscreen" class="btn btn-xs btn-primary tv-fs-btn" title="全屏播放">⛶ 全屏</button>
                 <select id="ap-speed" class="select-pill" style="height:28px;font-size:11.5px;">
                   <option value="0.75">0.75x</option>
                   <option value="1" selected>1.0x</option>
@@ -1864,6 +1860,7 @@
               </div>
 
               <div class="drama-controls-bar">
+                <button type="button" id="btn-sp-fullscreen" class="btn primary sm tv-fs-btn" title="全屏播放">⛶ 全屏播放</button>
                 <button type="button" id="btn-sp-prev" class="btn ghost sm">⏮ 上一集</button>
                 <button type="button" id="btn-sp-next" class="btn primary sm">⏭ 下一集</button>
                 <label class="drama-toggle-lbl">
@@ -1992,6 +1989,7 @@
                   </div>
                 </div>
                 <div class="drama-controls-bar">
+                  <button type="button" id="btn-dp-fullscreen" class="btn primary sm tv-fs-btn" title="全屏播放">⛶ 全屏播放</button>
                   <button type="button" id="btn-dp-prev" class="btn ghost sm">⏮ 上一集</button>
                   <button type="button" id="btn-dp-next" class="btn primary sm">⏭ 下一集</button>
                   <label class="drama-toggle-lbl" title="播完本集自动连播并预加载下一集">
@@ -2749,6 +2747,298 @@
                 <div id="bills-list" class="bills-day-groups"></div>
               </div>
             </details>
+          </div>
+        </section>
+
+        <!-- 3.7d 萌宠管家 (独立双设备极简曜石控制台) -->
+        <section id="page-pets" class="page">
+          <div class="surface-card pets-shell">
+            <!-- 精简顶栏 -->
+            <div class="pets-topbar">
+              <div class="pets-brand">
+                <div class="pets-brand-ico" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="#d4b483" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="9" r="1.7"/><circle cx="17" cy="9" r="1.7"/><circle cx="10.2" cy="5.8" r="1.7"/><circle cx="13.8" cy="5.8" r="1.7"/><path d="M12 11c-3.1 0-5.4 2.3-5.4 4.7 0 1.7 1.3 2.8 3 2.8 1 0 1.7-.4 2.4-.4s1.4.4 2.4.4c1.7 0 3-1.1 3-2.8C17.4 13.3 15.1 11 12 11z"/></svg>
+                </div>
+                <h2 class="pets-brand-title">萌宠管家</h2>
+                <div id="pets-pet-pill" class="pets-pet-pill hidden"></div>
+              </div>
+              <div class="pets-top-acts">
+                <button type="button" id="btn-pets-open-cam" class="pets-icon-btn" title="家庭监控">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2.5"/></svg>
+                  <span>监控</span>
+                </button>
+                <button type="button" id="btn-pets-refresh" class="pets-icon-btn" title="刷新状态">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                </button>
+                <button type="button" id="btn-pets-bind" class="pets-icon-btn" title="账号与设备设置">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- 独立设备分段切换器 -->
+            <div class="pets-dev-tabs" role="tablist" aria-label="切换萌宠设备">
+              <button type="button" id="pets-tab-feeder" class="pets-dev-tab active" data-pet-tab="feeder" role="tab" aria-selected="true">
+                <span class="pets-tab-ico pets-ico-gold" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12l1 12H5L6 3z"/><path d="M4 15h16v3a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-3z"/></svg>
+                </span>
+                <span class="pets-tab-text">
+                  <span class="pets-tab-name">自动喂粮机</span>
+                  <span id="pets-tab-cl-meta" class="pets-tab-meta">等待同步</span>
+                </span>
+                <span id="pets-tab-cl-dot" class="pets-dot"></span>
+              </button>
+
+              <button type="button" id="pets-tab-fountain" class="pets-dev-tab" data-pet-tab="fountain" role="tab" aria-selected="false">
+                <span class="pets-tab-ico pets-ico-cyan" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.7s6 6.4 6 11a6 6 0 1 1-12 0c0-4.6 6-11 6-11z"/></svg>
+                </span>
+                <span class="pets-tab-text">
+                  <span class="pets-tab-name">智能饮水机</span>
+                  <span id="pets-tab-pg-meta" class="pets-tab-meta">等待同步</span>
+                </span>
+                <span id="pets-tab-pg-dot" class="pets-dot"></span>
+              </button>
+            </div>
+
+            <!-- ================= 独立面板 1：CATLINK 自动喂粮机 ================= -->
+            <div id="pets-panel-feeder" class="pets-stage pets-stage-gold">
+              <div id="pets-cl-err" class="pets-alert hidden"></div>
+
+              <!-- 未绑定态 -->
+              <div id="pets-cl-empty" class="pets-empty-card hidden">
+                <div class="pets-empty-title">绑定 CATLINK 喂粮机</div>
+                <div class="pets-empty-desc">登录后可远程一键出粮、查看食盆余粮与进食记录（推荐使用共享小号）。</div>
+                <button type="button" id="btn-pets-cl-bind-inline" class="pets-primary-btn pets-btn-gold">绑定账号</button>
+              </div>
+
+              <!-- 已绑定控制台 -->
+              <div id="pets-cl-body" class="pets-panel-stack hidden">
+                <!-- 顶部概览卡 -->
+                <div class="pets-hero-card pets-hero-gold">
+                  <div class="pets-hero-head">
+                    <div class="pets-hero-title-row">
+                      <span id="pets-cl-name" class="pets-hero-name">FRESH2-Standard</span>
+                      <span id="pets-cl-badge" class="pets-status-pill">在线</span>
+                    </div>
+                    <span id="pets-cl-warn-pill" class="pets-warn-pill hidden">干燥剂已到期</span>
+                  </div>
+                  <div class="pets-metrics-3">
+                    <div class="pets-metric">
+                      <div class="pets-metric-lbl">食盆余粮</div>
+                      <div id="pets-cl-weight" class="pets-metric-val pets-gold">-- g</div>
+                    </div>
+                    <div class="pets-metric">
+                      <div class="pets-metric-lbl">储粮桶</div>
+                      <div id="pets-cl-balance" class="pets-metric-val">--</div>
+                    </div>
+                    <div class="pets-metric">
+                      <div class="pets-metric-lbl">今日进食</div>
+                      <div id="pets-cl-intake" class="pets-metric-val">-- g</div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 主动作卡：一键出粮 -->
+                <div class="pets-action-card pets-action-gold">
+                  <div class="pets-action-head">
+                    <span class="pets-action-title">手动出粮</span>
+                    <span class="pets-action-sub">每份约 10g</span>
+                  </div>
+                  <div class="pets-action-bar">
+                    <div id="pets-portion-pills" class="pets-seg-pills">
+                      <button type="button" class="pets-seg-btn active" data-portions="1">1 份</button>
+                      <button type="button" class="pets-seg-btn" data-portions="2">2 份</button>
+                      <button type="button" class="pets-seg-btn" data-portions="3">3 份</button>
+                      <button type="button" class="pets-seg-btn" data-portions="5">5 份</button>
+                    </div>
+                    <button type="button" id="btn-pets-feed-now" class="pets-primary-btn pets-btn-gold">立即出粮</button>
+                  </div>
+                </div>
+
+                <!-- 快捷开关 -->
+                <div class="pets-switch-grid">
+                  <button type="button" id="btn-cl-timing" class="pets-switch-tile" data-cl-act="all_timing">
+                    <div class="pets-sw-info">
+                      <span class="pets-sw-title">定时喂食</span>
+                      <span id="lbl-cl-timing" class="pets-sw-sub">--</span>
+                    </div>
+                    <span class="pets-sw-track"><span class="pets-sw-knob"></span></span>
+                  </button>
+                  <button type="button" id="btn-cl-lock" class="pets-switch-tile" data-cl-act="key_lock">
+                    <div class="pets-sw-info">
+                      <span class="pets-sw-title">童锁保护</span>
+                      <span id="lbl-cl-lock" class="pets-sw-sub">--</span>
+                    </div>
+                    <span class="pets-sw-track"><span class="pets-sw-knob"></span></span>
+                  </button>
+                  <button type="button" id="btn-cl-night" class="pets-switch-tile" data-cl-act="night_mode">
+                    <div class="pets-sw-info">
+                      <span class="pets-sw-title">夜间模式</span>
+                      <span id="lbl-cl-night" class="pets-sw-sub">--</span>
+                    </div>
+                    <span class="pets-sw-track"><span class="pets-sw-knob"></span></span>
+                  </button>
+                  <button type="button" id="btn-cl-desiccant" class="pets-switch-tile pets-action-tile" data-cl-act="desiccant_reset">
+                    <div class="pets-sw-info">
+                      <span class="pets-sw-title">干燥剂</span>
+                      <span id="lbl-cl-desiccant" class="pets-sw-sub">--</span>
+                    </div>
+                    <span class="pets-tile-chip">重置</span>
+                  </button>
+                </div>
+
+                <!-- 定时计划 + 进食记录 -->
+                <div class="pets-sub-grid">
+                  <div id="pets-cl-timings-wrap" class="pets-glass-box hidden">
+                    <div class="pets-box-title">每日定时计划</div>
+                    <div id="pets-cl-timings" class="pets-plan-pills"></div>
+                  </div>
+                  <div class="pets-glass-box">
+                    <div class="pets-box-title">最近进食记录</div>
+                    <div id="pets-cl-logs" class="pets-log-list">
+                      <div class="pets-muted-note">暂无记录</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ================= 独立面板 2：宠有引力 2S 智能饮水机 ================= -->
+            <div id="pets-panel-fountain" class="pets-stage pets-stage-cyan hidden">
+              <div id="pets-pg-err" class="pets-alert hidden"></div>
+
+              <!-- 未登录态 -->
+              <div id="pets-pg-empty" class="pets-empty-card hidden">
+                <div class="pets-empty-title">登录宠有引力账号</div>
+                <div class="pets-empty-desc">输入手机号验证一次，即可同步饮水数据并远程控制倾倒出水与加热设置。</div>
+                <div class="pets-sms-form">
+                  <div class="pets-sms-row">
+                    <input id="pets-pg-phone" type="tel" class="field-input" placeholder="宠有引力 App 手机号" autocomplete="off" />
+                    <button type="button" id="btn-pets-pg-sms" class="btn btn-xs btn-soft">发验证码</button>
+                  </div>
+                  <div class="pets-sms-row">
+                    <input id="pets-pg-code" type="text" inputmode="numeric" class="field-input" placeholder="6 位短信验证码" autocomplete="off" />
+                    <button type="button" id="btn-pets-pg-login" class="pets-primary-btn pets-btn-cyan">登录同步</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 已登录控制台 -->
+              <div id="pets-pg-body" class="pets-panel-stack hidden">
+                <!-- 顶部概览卡 -->
+                <div class="pets-hero-card pets-hero-cyan">
+                  <div class="pets-hero-head">
+                    <div class="pets-hero-title-row">
+                      <span id="pets-pg-name" class="pets-hero-name">倾倒式智能饮水机 2S</span>
+                      <span id="pets-pg-badge" class="pets-status-pill">在线</span>
+                    </div>
+                  </div>
+                  <div class="pets-metrics-3">
+                    <div class="pets-metric">
+                      <div class="pets-metric-lbl">今日饮水</div>
+                      <div id="pets-pg-drink-vol" class="pets-metric-val pets-cyan">-- mL</div>
+                    </div>
+                    <div class="pets-metric">
+                      <div class="pets-metric-lbl">饮水次数</div>
+                      <div id="pets-pg-drink-cnt" class="pets-metric-val">-- 次</div>
+                    </div>
+                    <div class="pets-metric">
+                      <div class="pets-metric-lbl">今日补水</div>
+                      <div id="pets-pg-repl" class="pets-metric-val">-- mL</div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 主动作卡：远程倾倒出水 -->
+                <div class="pets-action-card pets-action-cyan">
+                  <div class="pets-action-head">
+                    <span class="pets-action-title">倾倒出水</span>
+                    <span class="pets-action-sub">倒空旧水并注入新水</span>
+                  </div>
+                  <div class="pets-action-bar">
+                    <div id="pets-pg-vol-pills" class="pets-seg-pills pets-seg-cyan">
+                      <button type="button" class="pets-seg-btn" data-pg-vol="80">80 mL</button>
+                      <button type="button" class="pets-seg-btn active" data-pg-vol="100">100 mL</button>
+                      <button type="button" class="pets-seg-btn" data-pg-vol="120">120 mL</button>
+                      <button type="button" class="pets-seg-btn" data-pg-vol="150">150 mL</button>
+                    </div>
+                    <div class="pets-water-btns">
+                      <button type="button" id="btn-pg-tip-only" class="pets-ghost-btn" title="仅倾倒水碗旧水，不出新水">只倾倒</button>
+                      <button type="button" id="btn-pg-water-out" class="pets-primary-btn pets-btn-cyan">立即倾倒出水</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 快捷开关 -->
+                <div class="pets-switch-grid pets-sw-cyan">
+                  <button type="button" id="btn-pg-heat" class="pets-switch-tile" data-pg-toggle="autoHeating">
+                    <div class="pets-sw-info">
+                      <span class="pets-sw-title">自动加热</span>
+                      <span id="lbl-pg-heat" class="pets-sw-sub">--</span>
+                    </div>
+                    <span class="pets-sw-track"><span class="pets-sw-knob"></span></span>
+                  </button>
+                  <button type="button" id="btn-pg-repl" class="pets-switch-tile" data-pg-toggle="autoWaterReplenish">
+                    <div class="pets-sw-info">
+                      <span class="pets-sw-title">自动补水</span>
+                      <span id="lbl-pg-repl" class="pets-sw-sub">--</span>
+                    </div>
+                    <span class="pets-sw-track"><span class="pets-sw-knob"></span></span>
+                  </button>
+                  <button type="button" id="btn-pg-sense" class="pets-switch-tile" data-pg-toggle="sensingWater">
+                    <div class="pets-sw-info">
+                      <span class="pets-sw-title">感应出水</span>
+                      <span id="lbl-pg-sense" class="pets-sw-sub">--</span>
+                    </div>
+                    <span class="pets-sw-track"><span class="pets-sw-knob"></span></span>
+                  </button>
+                  <button type="button" id="btn-pg-beep" class="pets-switch-tile" data-pg-toggle="beep">
+                    <div class="pets-sw-info">
+                      <span class="pets-sw-title">提示音</span>
+                      <span id="lbl-pg-beep" class="pets-sw-sub">--</span>
+                    </div>
+                    <span class="pets-sw-track"><span class="pets-sw-knob"></span></span>
+                  </button>
+                  <button type="button" id="btn-pg-lock" class="pets-switch-tile" data-pg-toggle="childLock">
+                    <div class="pets-sw-info">
+                      <span class="pets-sw-title">童锁保护</span>
+                      <span id="lbl-pg-lock" class="pets-sw-sub">--</span>
+                    </div>
+                    <span class="pets-sw-track"><span class="pets-sw-knob"></span></span>
+                  </button>
+                </div>
+
+                <!-- 温度与换水周期微调 -->
+                <div class="pets-glass-box pets-tune-card">
+                  <div class="pets-tune-row">
+                    <span class="pets-tune-lbl">加热温度</span>
+                    <div id="pets-pg-temp-pills" class="pets-seg-pills pets-seg-cyan">
+                      <button type="button" class="pets-seg-btn" data-pg-temp="30">30°C</button>
+                      <button type="button" class="pets-seg-btn" data-pg-temp="35">35°C</button>
+                      <button type="button" class="pets-seg-btn" data-pg-temp="40">40°C</button>
+                    </div>
+                  </div>
+                  <div class="pets-tune-div"></div>
+                  <div class="pets-tune-row">
+                    <span class="pets-tune-lbl">定时换水</span>
+                    <div id="pets-pg-interval-pills" class="pets-seg-pills pets-seg-cyan">
+                      <button type="button" class="pets-seg-btn" data-pg-int="120">2h</button>
+                      <button type="button" class="pets-seg-btn" data-pg-int="240">4h</button>
+                      <button type="button" class="pets-seg-btn" data-pg-int="360">6h</button>
+                      <button type="button" class="pets-seg-btn" data-pg-int="480">8h</button>
+                      <button type="button" class="pets-seg-btn" data-pg-int="720">12h</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 近 7 日饮水趋势 -->
+                <div id="pets-pg-trend-wrap" class="pets-glass-box hidden">
+                  <div class="pets-box-title">近 7 日饮水趋势</div>
+                  <div id="pets-pg-trend" class="pets-spark-bars"></div>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -4136,6 +4426,20 @@
               </div>
 
               <div class="pc-hero-actions">
+                <button id="btn-pc-lan-cast" class="pc-cta-cast" type="button">
+                  <span class="pc-cta-ico">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M2 16.1A5 5 0 0 1 5.9 20M2 12.05A9 9 0 0 1 9.95 20M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"></path>
+                      <line x1="2" y1="20" x2="2.01" y2="20"></line>
+                    </svg>
+                  </span>
+                  <span class="pc-cta-text">
+                    <strong>局域网原画投屏</strong>
+                    <small>Arc B580 1080p60 · 声音 + 手柄直连</small>
+                  </span>
+                  <svg class="pc-cta-arrow" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </button>
+
                 <a href="/pc-desktop" target="_blank" rel="noopener" class="pc-cta-primary">
                   <span class="pc-cta-ico">
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -4281,6 +4585,30 @@
               </div>
             </div>
           </div>
+          <!-- 全屏局域网原画投屏舞台（WebRTC 直连 + 虚拟 Xbox 360 手柄透传） -->
+          <div id="pc-cast-overlay" class="pc-cast-overlay hidden" role="dialog" aria-modal="true" aria-label="电脑局域网原画投屏">
+            <video id="pc-cast-video" class="pc-cast-video" autoplay playsinline poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></video>
+            <div id="pc-cast-status-box" class="pc-cast-status-box">
+              <div class="pc-cast-spinner"></div>
+              <div id="pc-cast-status-title" class="pc-cast-status-title">正在连接电脑原画投屏…</div>
+              <div id="pc-cast-status-sub" class="pc-cast-status-sub">有线局域网直连 · Intel Arc B580 硬件编码</div>
+            </div>
+            <div id="pc-cast-hud" class="pc-cast-hud">
+              <div class="pc-cast-hud-left">
+                <span class="pc-cast-live-dot"></span>
+                <span id="pc-cast-stats-text" class="pc-cast-stats">1080p60 · 准备中</span>
+                <span id="pc-cast-gp-badge" class="pc-cast-gp-pill">🎮 等待手柄</span>
+              </div>
+              <div class="pc-cast-hud-actions">
+                <button type="button" id="btn-cast-q-1080p60" class="pc-cast-btn active" data-cast-q="1080p60">1080p60</button>
+                <button type="button" id="btn-cast-q-2k60" class="pc-cast-btn" data-cast-q="2k60">2K60</button>
+                <button type="button" id="btn-cast-q-1080p30" class="pc-cast-btn" data-cast-q="1080p30">流畅30</button>
+                <button type="button" id="btn-cast-mute" class="pc-cast-btn">🔊 声音开</button>
+                <button type="button" id="btn-cast-reconnect" class="pc-cast-btn">↻ 重连</button>
+                <button type="button" id="btn-cast-close" class="pc-cast-btn pc-cast-btn-exit">✕ 退出投屏</button>
+              </div>
+            </div>
+          </div>
         </section>
 
         <!-- 3.8 电视直播 IPTV -->
@@ -4320,6 +4648,7 @@
                     <div id="iptv-now-status" class="muted-text">支持自动切线与 HLS 跨域代理</div>
                   </div>
                   <div class="btn-group">
+                    <button type="button" id="btn-iptv-fullscreen" class="btn btn-xs btn-primary tv-fs-btn" title="全屏观看">⛶ 全屏</button>
                     <button id="btn-iptv-fav" class="btn btn-xs btn-soft hidden">☆ 收藏</button>
                     <button id="btn-iptv-next-line" class="btn btn-xs btn-soft hidden">换一条线路</button>
                   </div>
@@ -4875,6 +5204,27 @@
           <button id="mini-m-close" class="icon-btn" title="关闭播放器">✕</button>
         </div>
         <input id="mini-m-seek" class="mini-m-seek" type="range" min="0" max="100" value="0" />
+      </div>
+
+      <!-- 全局手机端底部毛玻璃播放胶囊（跨页持久显示） -->
+      <div id="ym-mobile-dock" class="ym-mobile-dock hidden">
+        <img id="ym-dock-cover" class="ym-dock-cover hidden" alt="" />
+        <div id="ym-dock-ph" class="ym-dock-cover ym-dock-ph">🎵</div>
+        <div class="ym-dock-info">
+          <div id="ym-dock-title" class="ym-dock-title">未在播放</div>
+          <div id="ym-dock-sub" class="ym-dock-sub">点击展开全屏播放与歌词</div>
+        </div>
+        <div class="ym-dock-actions">
+          <button id="ym-dock-mode" class="ym-dock-btn" title="顺序播放 / 随机播放 / 单曲循环" aria-label="播放模式">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+          </button>
+          <button id="ym-dock-play" class="ym-dock-btn" aria-label="播放/暂停">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><polygon points="7,4 20,12 7,20"/></svg>
+          </button>
+          <button id="ym-dock-next" class="ym-dock-btn" aria-label="下一首">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+          </button>
+        </div>
       </div>
 
       <!-- 移动端底部原生 Tab 导航栏（右手友好：概览置右，设置置左） -->
@@ -6443,11 +6793,11 @@
   <div id="context-menu" class="context-menu hidden"></div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js?v=7268a882df"></script>
+  <script src="/app.js?v=bf9ebe9c7d"></script>
   <script>
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("/static/sw.js").catch(() => {});
+        navigator.serviceWorker.register("/sw.js").catch(() => {});
       });
     }
   </script>

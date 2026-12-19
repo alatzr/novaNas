@@ -106,6 +106,396 @@
     } catch (err) { toast(err.message || "静音切换失败"); }
   });
 
+  // ============================================================
+  // 局域网原画投屏 (Intel Arc B580 WebRTC 直连 + 虚拟 Xbox 360 手柄)
+  // ============================================================
+  const pcCast = {
+    active: false,
+    pc: null,
+    dc: null,
+    castBase: "",
+    ticket: "",
+    sessionId: "",
+    quality: "1080p60",
+    muted: false,
+    hudTimer: null,
+    statsTimer: null,
+    gpRaf: 0,
+    prevBytes: 0,
+    prevStatsTs: 0,
+    prevGpKey: "",
+    lastGpSendTs: 0,
+    gpConnectedName: "",
+  };
+
+  function showPcCastHud(autoHide = true) {
+    const hud = $("#pc-cast-hud");
+    if (!hud) return;
+    hud.classList.remove("hud-hidden");
+    clearTimeout(pcCast.hudTimer);
+    if (autoHide) {
+      pcCast.hudTimer = setTimeout(() => {
+        if (pcCast.active) hud.classList.add("hud-hidden");
+      }, 4200);
+    }
+  }
+
+  function togglePcCastHud() {
+    const hud = $("#pc-cast-hud");
+    if (!hud) return false;
+    if (hud.classList.contains("hud-hidden")) {
+      showPcCastHud(true);
+      return true;
+    }
+    hud.classList.add("hud-hidden");
+    clearTimeout(pcCast.hudTimer);
+    return false;
+  }
+
+  function setPcCastStatus(title, sub, visible = true) {
+    const box = $("#pc-cast-status-box");
+    if (!box) return;
+    box.classList.toggle("hidden", !visible);
+    if ($("#pc-cast-status-title")) $("#pc-cast-status-title").textContent = title || "";
+    if ($("#pc-cast-status-sub")) $("#pc-cast-status-sub").textContent = sub || "";
+  }
+
+  function syncCastQualityButtons() {
+    $$("[data-cast-q]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.castQ === pcCast.quality);
+    });
+  }
+
+  function syncCastMuteButton() {
+    const btn = $("#btn-cast-mute");
+    const vid = $("#pc-cast-video");
+    if (vid) vid.muted = pcCast.muted;
+    if (btn) btn.textContent = pcCast.muted ? "🔇 已静音" : "🔊 声音开";
+  }
+
+  function updateGamepadBadge(name) {
+    if (pcCast.gpConnectedName === name) return;
+    pcCast.gpConnectedName = name;
+    const el = $("#pc-cast-gp-badge");
+    if (!el) return;
+    if (name) {
+      const short = name.replace(/\s*\(.*?\)\s*/g, " ").trim().slice(0, 18) || "无线手柄";
+      el.textContent = `🎮 ${short}`;
+      el.classList.add("connected");
+    } else {
+      el.textContent = "🎮 等待手柄";
+      el.classList.remove("connected");
+    }
+  }
+
+  function stopGamepadPump() {
+    if (pcCast.gpRaf) {
+      cancelAnimationFrame(pcCast.gpRaf);
+      pcCast.gpRaf = 0;
+    }
+    // Send neutral state before closing so no button stays held in-game
+    if (pcCast.dc && pcCast.dc.readyState === "open") {
+      try {
+        const buf = new ArrayBuffer(14);
+        pcCast.dc.send(buf);
+      } catch {}
+    }
+    pcCast.prevGpKey = "";
+  }
+
+  function startGamepadPump() {
+    stopGamepadPump();
+    const deadzone = (v) => (Math.abs(v) < 0.05 ? 0 : Math.max(-1, Math.min(1, v)));
+    const toI16 = (v) => Math.max(-32768, Math.min(32767, Math.round(deadzone(v) * 32767)));
+    const toU8 = (v) => Math.max(0, Math.min(255, Math.round(Math.max(0, Math.min(1, v)) * 255)));
+
+    const pktBuf = new ArrayBuffer(14);
+    const pktView = new DataView(pktBuf);
+
+    const tick = () => {
+      if (!pcCast.active) return;
+      pcCast.gpRaf = requestAnimationFrame(tick);
+      if (!navigator.getGamepads) return;
+      const pads = navigator.getGamepads();
+      let pad = null;
+      for (let i = 0; i < pads.length; i++) {
+        if (pads[i] && pads[i].connected) { pad = pads[i]; break; }
+      }
+      if (!pad) {
+        updateGamepadBadge("");
+        return;
+      }
+      updateGamepadBadge(pad.id || "Xbox Gamepad");
+      if (!pcCast.dc || pcCast.dc.readyState !== "open") return;
+
+      let mask = 0;
+      const btns = pad.buttons || [];
+      for (let i = 0; i < Math.min(btns.length, 17); i++) {
+        if (i === 6 || i === 7) continue; // LT/RT sent as analog uint8
+        if (btns[i] && (btns[i].pressed || btns[i].value > 0.5)) {
+          mask |= (1 << i);
+        }
+      }
+      const axes = pad.axes || [];
+      // Some Android TV gamepads map D-Pad to axes[6]/axes[7] or axes[4]/axes[5] when buttons[12..15] empty
+      if (axes.length >= 8 && !(mask & (0xF << 12))) {
+        if (axes[6] < -0.5) mask |= (1 << 14);
+        else if (axes[6] > 0.5) mask |= (1 << 15);
+        if (axes[7] < -0.5) mask |= (1 << 12);
+        else if (axes[7] > 0.5) mask |= (1 << 13);
+      }
+
+      const lx = toI16(axes[0] || 0);
+      const ly = toI16(axes[1] || 0);
+      const rx = toI16(axes[2] || 0);
+      const ry = toI16(axes[3] || 0);
+      const lt = btns[6] ? toU8(btns[6].value) : 0;
+      const rt = btns[7] ? toU8(btns[7].value) : 0;
+
+      const key = `${mask}|${lx}|${ly}|${rx}|${ry}|${lt}|${rt}`;
+      const now = performance.now();
+      if (key !== pcCast.prevGpKey || now - pcCast.lastGpSendTs > 250) {
+        pcCast.prevGpKey = key;
+        pcCast.lastGpSendTs = now;
+        pktView.setUint32(0, mask >>> 0, true);
+        pktView.setInt16(4, lx, true);
+        pktView.setInt16(6, ly, true);
+        pktView.setInt16(8, rx, true);
+        pktView.setInt16(10, ry, true);
+        pktView.setUint8(12, lt);
+        pktView.setUint8(13, rt);
+        try { pcCast.dc.send(pktBuf); } catch {}
+      }
+    };
+    pcCast.gpRaf = requestAnimationFrame(tick);
+  }
+
+  function startCastStatsMonitor() {
+    clearInterval(pcCast.statsTimer);
+    pcCast.prevBytes = 0;
+    pcCast.prevStatsTs = 0;
+    pcCast.statsTimer = setInterval(async () => {
+      if (!pcCast.active || !pcCast.pc) return;
+      try {
+        const stats = await pcCast.pc.getStats();
+        let fps = 0, bytes = 0, ts = 0, rttMs = 0, w = 0, h = 0;
+        stats.forEach((rep) => {
+          if (rep.type === "inbound-rtp" && rep.kind === "video") {
+            fps = Math.round(rep.framesPerSecond || 0);
+            bytes = rep.bytesReceived || 0;
+            ts = rep.timestamp || 0;
+            w = rep.frameWidth || 0;
+            h = rep.frameHeight || 0;
+          } else if (rep.type === "candidate-pair" && rep.state === "succeeded" && rep.currentRoundTripTime != null) {
+            rttMs = Math.round(rep.currentRoundTripTime * 1000);
+          }
+        });
+        let mbps = "";
+        if (pcCast.prevStatsTs > 0 && ts > pcCast.prevStatsTs && bytes >= pcCast.prevBytes) {
+          const bps = ((bytes - pcCast.prevBytes) * 8) / ((ts - pcCast.prevStatsTs) / 1000);
+          mbps = `${(bps / 1e6).toFixed(1)} Mbps`;
+        }
+        pcCast.prevBytes = bytes;
+        pcCast.prevStatsTs = ts;
+        const vid = $("#pc-cast-video");
+        const rw = w || vid?.videoWidth || 0;
+        const rh = h || vid?.videoHeight || 0;
+        const resTxt = rw && rh ? `${rw}×${rh}` : pcCast.quality;
+        const parts = [resTxt];
+        if (fps > 0) parts.push(`${fps} FPS`);
+        if (mbps) parts.push(mbps);
+        if (rttMs > 0) parts.push(`${rttMs}ms`);
+        if ($("#pc-cast-stats-text")) $("#pc-cast-stats-text").textContent = parts.join(" · ");
+      } catch {}
+    }, 1500);
+  }
+
+  function cleanupPcCastConnection(notifyServer = true) {
+    stopGamepadPump();
+    clearInterval(pcCast.statsTimer);
+    clearTimeout(pcCast.hudTimer);
+    if (notifyServer && pcCast.castBase && pcCast.ticket && pcCast.sessionId) {
+      const url = `${pcCast.castBase}/cast/stop?ticket=${encodeURIComponent(pcCast.ticket)}`;
+      const sid = pcCast.sessionId;
+      fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sid }),
+      }).catch(() => {});
+    }
+    try { pcCast.dc?.close(); } catch {}
+    try { pcCast.pc?.close(); } catch {}
+    pcCast.dc = null;
+    pcCast.pc = null;
+    pcCast.sessionId = "";
+    const vid = $("#pc-cast-video");
+    if (vid) {
+      try { vid.pause(); } catch {}
+      vid.srcObject = null;
+    }
+  }
+
+  function stopPcLanCast() {
+    pcCast.active = false;
+    cleanupPcCastConnection(true);
+    $("#pc-cast-overlay")?.classList.add("hidden");
+    try { window.NovaNASTV?.setCastMode?.(false); } catch {}
+    try { window.NovaNASTV?.setKeepScreenOn?.(false); } catch {}
+    updateGamepadBadge("");
+  }
+
+  async function startPcLanCast(qualityOverride) {
+    if (qualityOverride) pcCast.quality = qualityOverride;
+    const overlay = $("#pc-cast-overlay");
+    if (!overlay) return;
+    cleanupPcCastConnection(true);
+    pcCast.active = true;
+    overlay.classList.remove("hidden");
+    syncCastQualityButtons();
+    syncCastMuteButton();
+    showPcCastHud(false);
+    setPcCastStatus("正在请求局域网直连凭证…", "有线局域网直连 · Intel Arc B580 硬件编码", true);
+    try { window.NovaNASTV?.setCastMode?.(true); } catch {}
+    try { window.NovaNASTV?.setKeepScreenOn?.(true); } catch {}
+    syncNavGuard();
+
+    try {
+      const tk = await api("/api/pc/cast/ticket", { method: "POST", body: "{}" });
+      if (!pcCast.active) return;
+      if (!tk?.ok || !tk.ticket || !tk.cast_base) {
+        throw new Error(tk?.error || "获取投屏凭证失败");
+      }
+      pcCast.castBase = tk.cast_base;
+      pcCast.ticket = tk.ticket;
+
+      if (!tk.has_restore_token) {
+        setPcCastStatus(
+          "等待电脑桌面首次授权共享…",
+          "请在 Fedora 电脑屏幕上点击「共享」（勾选记住后，下次免弹窗秒连）",
+          true
+        );
+      } else {
+        setPcCastStatus("正在启动 Arc B580 硬件编码…", `直连 ${tk.cast_base} · ${pcCast.quality}`, true);
+      }
+
+      const pc = new RTCPeerConnection({ iceServers: [] });
+      pcCast.pc = pc;
+
+      // Unordered zero-retransmit DataChannel for <1ms Gamepad input
+      const dc = pc.createDataChannel("input", { ordered: false, maxRetransmits: 0 });
+      dc.binaryType = "arraybuffer";
+      pcCast.dc = dc;
+
+      pc.addTransceiver("video", { direction: "recvonly" });
+      pc.addTransceiver("audio", { direction: "recvonly" });
+
+      const remoteStream = new MediaStream();
+      pc.ontrack = (ev) => {
+        try {
+          if (ev.receiver && "playoutDelayHint" in ev.receiver) {
+            ev.receiver.playoutDelayHint = 0;
+          }
+        } catch {}
+        if (ev.streams && ev.streams[0]) {
+          ev.streams[0].getTracks().forEach((tr) => {
+            if (!remoteStream.getTrackById(tr.id)) remoteStream.addTrack(tr);
+          });
+        } else if (ev.track) {
+          remoteStream.addTrack(ev.track);
+        }
+        const vid = $("#pc-cast-video");
+        if (vid && vid.srcObject !== remoteStream) {
+          vid.srcObject = remoteStream;
+          vid.muted = pcCast.muted;
+          vid.play().catch(() => {
+            // Autoplay fallback: start muted if browser policy blocks unmuted autoplay
+            vid.muted = true;
+            pcCast.muted = true;
+            syncCastMuteButton();
+            vid.play().catch(() => {});
+          });
+        }
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        const st = pc.iceConnectionState;
+        if (st === "connected" || st === "completed") {
+          setPcCastStatus("", "", false);
+          showPcCastHud(true);
+          startGamepadPump();
+          startCastStatsMonitor();
+        } else if (st === "failed" || st === "disconnected") {
+          if (pcCast.active) {
+            setPcCastStatus("投屏连接已断开", "按遥控器「重连」或返回键退出", true);
+            showPcCastHud(false);
+          }
+        }
+      };
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      // Wait briefly for local LAN ICE candidates to finish gathering
+      await new Promise((resolve) => {
+        if (pc.iceGatheringState === "complete") { resolve(); return; }
+        const timer = setTimeout(resolve, 900);
+        pc.onicegatheringstatechange = () => {
+          if (pc.iceGatheringState === "complete") {
+            clearTimeout(timer);
+            resolve();
+          }
+        };
+      });
+
+      if (!pcCast.active) return;
+      const offerUrl = `${pcCast.castBase}/cast/offer?ticket=${encodeURIComponent(pcCast.ticket)}`;
+      const resp = await fetch(offerUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sdp: pc.localDescription.sdp,
+          quality: pcCast.quality,
+          audio: true,
+        }),
+      });
+      const ans = await resp.json().catch(() => ({}));
+      if (!pcCast.active) return;
+      if (!resp.ok || !ans.ok || !ans.sdp) {
+        throw new Error(ans.error || `电脑端返回错误 (HTTP ${resp.status})`);
+      }
+      pcCast.sessionId = ans.session_id || "";
+      await pc.setRemoteDescription({ type: "answer", sdp: ans.sdp });
+      if ($("#pc-cast-stats-text")) {
+        $("#pc-cast-stats-text").textContent = `${ans.width || 1920}×${ans.height || 1080} · ${ans.fps || 60} FPS`;
+      }
+    } catch (err) {
+      if (!pcCast.active) return;
+      setPcCastStatus("投屏连接失败", err?.message || String(err), true);
+      showPcCastHud(false);
+    }
+  }
+
+  $("#btn-pc-lan-cast")?.addEventListener("click", () => startPcLanCast());
+  $("#btn-cast-close")?.addEventListener("click", stopPcLanCast);
+  $("#btn-cast-reconnect")?.addEventListener("click", () => startPcLanCast());
+  $("#btn-cast-mute")?.addEventListener("click", () => {
+    pcCast.muted = !pcCast.muted;
+    syncCastMuteButton();
+    showPcCastHud(true);
+  });
+  $$("[data-cast-q]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const q = btn.dataset.castQ;
+      if (q && q !== pcCast.quality) startPcLanCast(q);
+    });
+  });
+  $("#pc-cast-video")?.addEventListener("click", () => togglePcCastHud());
+  window.addEventListener("beforeunload", () => { if (pcCast.active) cleanupPcCastConnection(true); });
+
+  window.__novanasStartPcCast = startPcLanCast;
+  window.__novanasStopPcCast = stopPcLanCast;
+  window.__novanasTogglePcCastHud = togglePcCastHud;
+
   // Service-stopped warning modal (intercepts clicks on stopped services like qBittorrent / OpenList)
   let pendingSvcGuard = null;
   function guardExternalService(svcKey, displayName, targetUrl) {
@@ -184,6 +574,9 @@
   }
   $("#ym-mobile-dock")?.addEventListener("click", (e) => {
     if (e.target.closest(".ym-dock-btn")) return;
+    if (state.activePage !== "music" && typeof switchPage === "function") {
+      switchPage("music");
+    }
     setMobileStageOpen(true);
   });
   $("#ym-dock-play")?.addEventListener("click", (e) => {

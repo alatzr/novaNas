@@ -51,17 +51,17 @@
   z-index: 3;
   width: 100%;
   max-width: 356px;
-  background: rgba(16, 13, 28, 0.56);
-  backdrop-filter: blur(24px) saturate(165%);
-  -webkit-backdrop-filter: blur(24px) saturate(165%);
-  border: 1px solid rgba(255, 224, 240, 0.22);
+  background: rgba(14, 15, 20, 0.72);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  border: 1px solid rgba(212, 180, 131, 0.24);
   border-radius: 28px;
   padding: 36px 26px 30px;
   text-align: center;
   box-shadow:
-    0 24px 64px rgba(0, 0, 0, 0.58),
-    0 0 42px rgba(244, 114, 182, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    0 24px 64px rgba(0, 0, 0, 0.62),
+    0 0 36px rgba(212, 180, 131, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
   animation: loginCardIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .login-panel::before {
@@ -70,7 +70,7 @@
   inset: -1px;
   border-radius: 28px;
   padding: 1px;
-  background: linear-gradient(135deg, rgba(244, 114, 182, 0.55), rgba(139, 92, 246, 0.35), rgba(56, 189, 248, 0.45));
+  background: linear-gradient(135deg, rgba(212, 180, 131, 0.48), rgba(245, 242, 235, 0.16), rgba(212, 180, 131, 0.28));
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
@@ -81,22 +81,22 @@
   height: 68px;
   margin: 0 auto 14px;
   border-radius: 20px;
-  background: linear-gradient(135deg, #f472b6 0%, #8b5cf6 55%, #38bdf8 100%);
-  color: #fff;
+  background: linear-gradient(135deg, #2a241b 0%, #d4b483 100%);
+  color: #0e0f14;
   display: flex;
   align-items: center;
   justify-content: center;
   box-shadow:
-    0 12px 30px rgba(244, 114, 182, 0.38),
-    0 0 24px rgba(139, 92, 246, 0.32),
-    inset 0 1px 1px rgba(255, 255, 255, 0.45);
+    0 12px 30px rgba(0, 0, 0, 0.45),
+    0 0 24px rgba(212, 180, 131, 0.22),
+    inset 0 1px 1px rgba(255, 255, 255, 0.35);
 }
 .login-title {
   font-size: 26px;
   font-weight: 800;
   letter-spacing: 0.4px;
   margin-bottom: 24px;
-  background: linear-gradient(120deg, #ffffff 0%, #fbcfe8 55%, #ddd6fe 100%);
+  background: linear-gradient(120deg, #faf6ef 0%, #e6c99b 58%, #d4b483 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -148,7 +148,8 @@
   height: 48px;
   border-radius: 14px;
   border: none;
-  background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 58%, #3b82f6 100%);
+  background: linear-gradient(135deg, #d4b483 0%, #c8a26c 55%, #b8925a 100%);
+  color: #0e0f14;
   color: #fff;
   font-size: 15px;
   font-weight: 700;
@@ -168,45 +169,85 @@
 }
 .login-submit:active { transform: translateY(0) scale(0.99); }
 
-/* ================= Main App Random Wallpaper & Glassmorphism ================= */
+/* ================= Main App Adaptive Dual-Layer Cinema Wallpaper ================= */
 .app-wallpaper {
   position: fixed;
   inset: 0;
   z-index: 0;
-  background-position: center center;
-  background-size: cover;
-  background-repeat: no-repeat;
+  overflow: hidden;
   opacity: 0;
-  transition: opacity 0.65s ease;
+  transition: opacity 0.55s ease;
   pointer-events: none;
+  background: #090a0f;
 }
 .app-wallpaper.loaded {
   opacity: 1;
 }
-.app-wallpaper.wp-ambient-fit {
-  background-size: contain !important;
-  background-position: center center !important;
+.app-wallpaper.wp-fading {
+  opacity: 0.25;
 }
-.app-wallpaper.wp-ambient-fit::before {
-  content: "";
+.app-wallpaper .wp-layer-bg,
+.app-wallpaper .wp-layer-fg {
   position: absolute;
-  inset: -40px;
-  background-image: var(--wp-url);
-  background-position: center center;
-  background-size: cover;
+  inset: 0;
+  pointer-events: none;
+}
+.app-wallpaper .wp-layer-fg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1;
+}
+.app-wallpaper .wp-layer-fg-img {
+  display: block;
+  user-select: none;
+  pointer-events: none;
+}
+/* Matched orientation: full-bleed cover, upper-center framed so portraits never lose heads */
+.app-wallpaper.wp-fit-cover .wp-layer-bg {
+  display: none;
+}
+.app-wallpaper.wp-fit-cover .wp-layer-fg-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+}
+/* Orientation mismatch (portrait art on widescreen TV/PC, or landscape art on portrait phone):
+   Ambient color-matched blurred backdrop + uncropped feathered hero foreground! */
+.app-wallpaper.wp-ambient-fit .wp-layer-bg {
+  inset: -36px;
   background-repeat: no-repeat;
-  filter: blur(44px) saturate(1.35) brightness(0.42);
-  transform: scale(1.1);
-  z-index: -1;
+  background-size: cover;
+  background-position: center center;
+  filter: blur(34px) saturate(1.38) brightness(0.56);
+  transform: scale(1.08);
+  z-index: 0;
+}
+.app-wallpaper.wp-fit-pillar .wp-layer-fg-img {
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.92) 7%, #000 14%, #000 86%, rgba(0, 0, 0, 0.92) 93%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.92) 7%, #000 14%, #000 86%, rgba(0, 0, 0, 0.92) 93%, transparent 100%);
+}
+.app-wallpaper.wp-fit-letter .wp-layer-fg-img {
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+  object-fit: contain;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.92) 7%, #000 14%, #000 86%, rgba(0, 0, 0, 0.92) 93%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.92) 7%, #000 14%, #000 86%, rgba(0, 0, 0, 0.92) 93%, transparent 100%);
 }
 .app-wallpaper::after {
   content: "";
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: 2;
   background:
-    radial-gradient(circle at 50% 25%, rgba(9, 9, 11, 0.2) 0%, rgba(9, 9, 11, 0.56) 100%),
-    linear-gradient(180deg, rgba(9, 9, 11, 0.24) 0%, rgba(9, 9, 11, 0.48) 100%);
+    radial-gradient(circle at 50% 35%, rgba(9, 10, 15, 0.14) 0%, rgba(9, 10, 15, 0.48) 100%),
+    linear-gradient(180deg, rgba(9, 10, 15, 0.18) 0%, rgba(9, 10, 15, 0.42) 100%);
 }
 body.has-wallpaper .sidebar {
   background: rgba(13, 17, 28, 0.46);
@@ -250,7 +291,7 @@ body.has-wallpaper .clock-badge {
   border-color: rgba(255, 255, 255, 0.13);
 }
 body.has-wallpaper .brand-mark {
-  background: linear-gradient(135deg, #f472b6, #8b5cf6, #38bdf8);
+  background: linear-gradient(135deg, #f5f2eb, #e6c99b, #d4b483);
 }
 
 .metric-clock {

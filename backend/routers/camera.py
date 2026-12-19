@@ -114,12 +114,14 @@ def camera_status(ctx: RequestContext):
 def camera_stream_fmp4(ctx: RequestContext):
     """Hardware H.264 Fragmented MP4 live stream for MSE / ManagedMediaSource <video>."""
     _tune_stream_socket(ctx, sndbuf=32768, timeout_sec=5.0)
+    ctx.handler.close_connection = True
     try:
         ctx.handler.send_response(200)
         ctx.handler.send_header("Content-Type", "video/mp4")
         ctx.handler.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
         ctx.handler.send_header("Pragma", "no-cache")
         ctx.handler.send_header("X-Accel-Buffering", "no")
+        ctx.handler.send_header("Connection", "close")
         ctx.handler.end_headers()
         for chunk in camera_service.fmp4_stream_generator():
             ctx.handler.wfile.write(chunk)
@@ -132,6 +134,7 @@ def camera_stream_fmp4(ctx: RequestContext):
 def camera_audio_stream(ctx: RequestContext):
     """On-demand live microphone audio stream (16 kHz G.711 u-law, ~16 KB/s)."""
     _tune_stream_socket(ctx, sndbuf=16384, timeout_sec=6.0)
+    ctx.handler.close_connection = True
     try:
         ctx.handler.send_response(200)
         ctx.handler.send_header("Content-Type", "audio/basic")
@@ -139,6 +142,7 @@ def camera_audio_stream(ctx: RequestContext):
         ctx.handler.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
         ctx.handler.send_header("Pragma", "no-cache")
         ctx.handler.send_header("X-Accel-Buffering", "no")
+        ctx.handler.send_header("Connection", "close")
         ctx.handler.end_headers()
         for chunk in camera_service.audio_ulaw_generator():
             ctx.handler.wfile.write(chunk)

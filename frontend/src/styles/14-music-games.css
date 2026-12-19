@@ -602,14 +602,14 @@
 #gm-status:not(:empty) { padding: 8px 16px; color: #e6cca0; font-size: 13px; overflow-wrap: anywhere; }
 .gm-body { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; overflow-y: auto; overscroll-behavior: contain; }
 .gm-body > * { flex-shrink: 0; min-width: 0; }
-.gm-body :is(.field-input, .select-pill) { width: 100%; min-width: 0; max-width: 100%; }
-.gm-body :is(small, .gm-save-name) { overflow-wrap: anywhere; }
+.gm-body .field-input, .gm-body .select-pill { width: 100%; min-width: 0; max-width: 100%; }
+.gm-body small, .gm-body .gm-save-name { overflow-wrap: anywhere; }
 .game-card.batch-mode .game-card-actions { display: none; }
 @media (max-width: 768px), (pointer: coarse) {
   .game-card-actions .game-del-btn { display: none; }
   .game-card-actions .btn, .gm-body .btn { min-height: 42px; }
   .game-card-actions .game-more-btn { min-width: 44px; font-size: 18px; }
-  .gm-body :is(.field-input, .select-pill) { min-height: 42px; font-size: 16px; }
+  .gm-body .field-input, .gm-body .select-pill { min-height: 42px; font-size: 16px; }
 }
 .gm-meta-line { font-size: 11.5px; word-break: break-all; }
 .gm-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: rgba(245, 242, 235, 0.8); }

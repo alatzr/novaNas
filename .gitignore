@@ -32,6 +32,7 @@ book_covers/
 zlib_config.json
 camera_config.json
 camera_events.json
+pet_config.json
 wol_devices.json
 wallpaper_config.json
 bills_data.json
@@ -66,3 +67,5 @@ venera_data/
 venera_rt/
 static/wallpapers/custom_*
 static/wallpapers/*_min.*
+android-tv/build/
+android-tv/dist/

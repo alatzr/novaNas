@@ -169,26 +169,36 @@ def sources_stream(ctx: RequestContext):
                 decode_shift = source == "beabox" and ctx.qs.get("beabox_shift") == ["1"]
                 h.send_response(up.status)
                 h.send_header("Content-Type", up.headers.get("Content-Type") or "application/octet-stream")
+                has_clen = False
                 for hname in ("Content-Length", "Content-Range", "Accept-Ranges"):
                     hv = up.headers.get(hname)
                     if hv:
+                        if hname == "Content-Length":
+                            has_clen = True
                         h.send_header(hname, hv)
                 if not up.headers.get("Accept-Ranges"):
                     h.send_header("Accept-Ranges", "bytes")
+                if not has_clen:
+                    h.send_header("Connection", "close")
+                    h.close_connection = True
                 h.end_headers()
+                headers_sent = True
                 if h.command != "HEAD":
                     while True:
                         chunk = up.read(131072)
                         if not chunk:
                             break
                         h.wfile.write(chunk.translate(drama_client.BEABOX_MP4_DECODE) if decode_shift else chunk)
-    except (BrokenPipeError, ConnectionResetError):
-        pass
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        h.close_connection = True
     except Exception as e:
-        try:
-            ctx.send_json({"error": str(e)}, 502)
-        except Exception:
-            pass
+        if 'headers_sent' in locals() and headers_sent:
+            h.close_connection = True
+        else:
+            try:
+                ctx.send_json({"error": str(e)}, 502)
+            except Exception:
+                pass
 
 
 @router.post("/api/sources/resolve")

@@ -7,23 +7,57 @@
     return wpState.list || [];
   }
 
+  function ensureWallpaperLayers(el) {
+    if (!el) return { bg: null, fg: null, imgEl: null };
+    let bg = el.querySelector(".wp-layer-bg");
+    let fg = el.querySelector(".wp-layer-fg");
+    let imgEl = el.querySelector(".wp-layer-fg-img");
+    if (!bg) {
+      bg = document.createElement("div");
+      bg.className = "wp-layer-bg";
+      el.appendChild(bg);
+    }
+    if (!fg) {
+      fg = document.createElement("div");
+      fg.className = "wp-layer-fg";
+      el.appendChild(fg);
+    }
+    if (!imgEl) {
+      imgEl = document.createElement("img");
+      imgEl.className = "wp-layer-fg-img";
+      imgEl.alt = "";
+      imgEl.decoding = "async";
+      fg.appendChild(imgEl);
+    }
+    return { bg, fg, imgEl };
+  }
+
   function updateWallpaperFit() {
     const el = $("#app-wallpaper");
     if (!el || !wpState.naturalRatio) return;
     const screenRatio = window.innerWidth / Math.max(1, window.innerHeight);
-    // Portrait wallpaper on landscape desktop -> activate dual-layer ambient blurred backdrop + uncropped contain
-    const mismatch = (wpState.naturalRatio < 0.92 && screenRatio > 1.2) || (wpState.naturalRatio > 1.35 && screenRatio < 0.72);
-    el.classList.toggle("wp-ambient-fit", mismatch);
+    const ratioDiff = Math.max(wpState.naturalRatio / screenRatio, screenRatio / wpState.naturalRatio);
+    el.classList.remove("wp-ambient-fit", "wp-fit-pillar", "wp-fit-letter", "wp-fit-cover");
+    if (ratioDiff <= 1.38) {
+      el.classList.add("wp-fit-cover");
+    } else if (wpState.naturalRatio < screenRatio) {
+      el.classList.add("wp-ambient-fit", "wp-fit-pillar");
+    } else {
+      el.classList.add("wp-ambient-fit", "wp-fit-letter");
+    }
   }
   window.addEventListener("resize", updateWallpaperFit);
 
   function renderWallpaperUrl(url, smooth = false) {
     const el = $("#app-wallpaper");
     if (!el) return;
+    const { bg, imgEl } = ensureWallpaperLayers(el);
     if (!url) {
       el.style.backgroundImage = "";
+      if (bg) bg.style.backgroundImage = "";
+      if (imgEl) imgEl.removeAttribute("src");
       el.style.removeProperty("--wp-url");
-      el.classList.remove("loaded", "wp-ambient-fit", "wp-fading");
+      el.classList.remove("loaded", "wp-ambient-fit", "wp-fit-pillar", "wp-fit-letter", "wp-fit-cover", "wp-fading");
       document.body.classList.remove("has-wallpaper");
       wpState.current = "";
       wpState.naturalRatio = 0;
@@ -31,14 +65,34 @@
     }
     const img = new Image();
     img.onload = () => {
+      const sampleBrightness = () => {
+        try {
+          const c = document.createElement("canvas");
+          c.width = 16; c.height = 16;
+          const g = c.getContext("2d", { willReadFrequently: true });
+          if (!g) return;
+          g.drawImage(img, 0, 0, 16, 16);
+          const d = g.getImageData(0, 0, 16, 16).data;
+          let sum = 0;
+          for (let i = 0; i < d.length; i += 4) {
+            sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+          }
+          const avg = sum / 256;
+          document.body.classList.toggle("wp-bright", avg > 155);
+        } catch {}
+      };
       const applyNow = () => {
         wpState.naturalRatio = (img.naturalWidth || 1) / Math.max(1, img.naturalHeight || 1);
-        el.style.setProperty("--wp-url", `url("${url}")`);
-        el.style.backgroundImage = `url("${url}")`;
+        const cssUrl = `url("${url}")`;
+        el.style.setProperty("--wp-url", cssUrl);
+        el.style.backgroundImage = "";
+        if (bg) bg.style.backgroundImage = cssUrl;
+        if (imgEl) imgEl.src = url;
         updateWallpaperFit();
         el.classList.add("loaded");
         el.classList.remove("wp-fading");
         document.body.classList.add("has-wallpaper");
+        sampleBrightness();
         wpState.current = url;
       };
       if (smooth && el.classList.contains("loaded")) {
@@ -115,6 +169,7 @@
       if (!wpState.previewAlbumDir) wpState.previewAlbumDir = wpState.albumDir;
       if (Array.isArray(data.album_list) && (wpState.source === "album" || data.album_list.length)) {
         wpState.albumPhotos = data.album_list;
+        wpState._loadedAlbumDir = wpState.albumDir || "";
       }
       if (wpState.source === "album" && !forceRandom) wpState.src = "album";
       syncWallpaperManagerUI();
@@ -172,7 +227,7 @@
       c.classList.toggle("active", parseInt(c.dataset.wpiv, 10) === wpState.interval);
     });
     const grid = $("#wp-gallery");
-    if (!grid) return;
+    if (!grid || state.activePage !== "settings") return;
 
     let items = [];
     if (wpState.src === "album") {

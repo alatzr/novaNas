@@ -87,6 +87,14 @@ def pc_rdp_mint(ctx: RequestContext):
         ctx.send_json({"error": str(e)}, 400)
 
 
+@router.post("/api/pc/cast/ticket")
+def pc_cast_ticket(ctx: RequestContext):
+    try:
+        ctx.send_json(domain.life_tools().mint_pc_cast_ticket(DATA_DIR))
+    except Exception as e:
+        ctx.send_json({"error": str(e)}, 400)
+
+
 # ---- Wake-on-LAN ----
 @router.get("/api/wol/devices")
 def wol_devices_get(ctx: RequestContext):

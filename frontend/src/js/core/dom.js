@@ -1,3 +1,26 @@
+  // Chromium 83+ (Android TV WebView) lightweight polyfills
+  if (!Array.prototype.at) {
+    Object.defineProperty(Array.prototype, "at", {
+      value(n) { n = Math.trunc(n) || 0; if (n < 0) n += this.length; return (n < 0 || n >= this.length) ? undefined : this[n]; },
+      writable: true, enumerable: false, configurable: true,
+    });
+  }
+  if (!String.prototype.at) {
+    Object.defineProperty(String.prototype, "at", {
+      value(n) { n = Math.trunc(n) || 0; if (n < 0) n += this.length; return (n < 0 || n >= this.length) ? undefined : this.charAt(n); },
+      writable: true, enumerable: false, configurable: true,
+    });
+  }
+  if (!String.prototype.replaceAll) {
+    Object.defineProperty(String.prototype, "replaceAll", {
+      value(search, replacement) { return search instanceof RegExp ? this.replace(search, replacement) : this.split(String(search)).join(String(replacement)); },
+      writable: true, enumerable: false, configurable: true,
+    });
+  }
+  if (!Object.hasOwn) {
+    Object.hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+  }
+
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
@@ -18,6 +41,7 @@
     ytdlp: "全网下载",
     memo: "备忘录",
     bills: "账单统计",
+    pets: "萌宠管家",
     fitness: "健身与饮食",
     imgstudio: "图片工坊",
     hot: "全网热榜",

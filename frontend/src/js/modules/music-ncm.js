@@ -88,12 +88,14 @@
           if ($("#ym-list-title")) $("#ym-list-title").textContent = card.dataset.plName || "歌单";
           const box = $("#music-list");
           if (box) box.innerHTML = `<div class="muted-text" style="padding:24px;text-align:center;">正在加载歌单...</div>`;
+          const seq = ++ncmListSeq;
           try {
             const r = await api(`/api/ncm/playlist?id=${encodeURIComponent(pid)}`);
-            musicState.tracks = r.tracks || [];
-            musicState.idx = -1;
+            if (seq !== ncmListSeq) return;
+            if (musicState.viewTracks) musicState.viewTracks = r.tracks || [];
+            else musicState.tracks = r.tracks || [];
             renderMusicList();
-          } catch (err) { toast(err.message || "加载歌单失败"); }
+          } catch (err) { if (seq === ncmListSeq) toast(err.message || "加载歌单失败"); }
         }
       });
     });
@@ -108,7 +110,9 @@
     }
   }
 
+  let ncmListSeq = 0;
   async function loadNcmDaily() {
+    const seq = ++ncmListSeq;
     musicState.activePl = "daily";
     $("#btn-music-upload")?.classList.add("hidden");
     if ($("#ym-list-title")) $("#ym-list-title").textContent = "✨ 每日推荐";
@@ -116,10 +120,12 @@
     if (box) box.innerHTML = `<div class="muted-text" style="padding:24px;text-align:center;">正在加载网易云每日推荐...</div>`;
     try {
       const d = await api("/api/ncm/daily");
-      musicState.tracks = d.tracks || [];
-      musicState.idx = -1;
+      if (seq !== ncmListSeq) return;
+      if (musicState.viewTracks) musicState.viewTracks = d.tracks || [];
+      else musicState.tracks = d.tracks || [];
       renderMusicList();
     } catch (err) {
+      if (seq !== ncmListSeq) return;
       if (box) box.innerHTML = `<div class="muted-text" style="padding:24px;text-align:center;">${escapeHtml(err.message || "加载失败")}</div>`;
     }
   }
@@ -152,17 +158,19 @@
           loadNcmStatus(true);
         });
         if (!musicState.activePl) musicState.activePl = "daily";
-        await loadNcmPlaylists();
-        api("/api/ncm/likelist").then((ll) => {
-          ncmLikedSet.clear();
-          (ll.ids || []).forEach((id) => ncmLikedSet.add(String(id)));
-          syncStageLikeBtn();
-          renderMusicList();
-        }).catch(() => {});
-        if (autoLoadTracks && !musicState.tracks.length) {
-          if (musicState.activePl === "local") await loadLocalPlaylist();
-          else await loadNcmDaily();
+        const tasks = [
+          loadNcmPlaylists(),
+          api("/api/ncm/likelist").then((ll) => {
+            ncmLikedSet.clear();
+            (ll.ids || []).forEach((id) => ncmLikedSet.add(String(id)));
+            syncStageLikeBtn();
+            renderMusicList();
+          }).catch(() => {}),
+        ];
+        if (autoLoadTracks && !(musicState.viewTracks || musicState.tracks || []).length) {
+          tasks.push(musicState.activePl === "local" ? loadLocalPlaylist() : loadNcmDaily());
         }
+        await Promise.allSettled(tasks);
       } else {
         box.innerHTML = `
           <button id="btn-ncm-qr-open" class="ym-pill-btn ym-pill-accent" style="height:30px;padding:0 11px;font-size:12px;">扫码登录</button>

@@ -90,7 +90,7 @@ def synthesize_mp3(text: str, voice: str = DEFAULT_VOICE, rate: float = 1.0) -> 
     last_err: Optional[Exception] = None
     for cand_px in proxies:
         try:
-            audio = asyncio.run(_synth_once(clean_text, v, rate_str, cand_px))
+            audio = asyncio.run(asyncio.wait_for(_synth_once(clean_text, v, rate_str, cand_px), timeout=20.0))
             with _cache_lock:
                 _audio_cache[cache_key] = audio
                 _audio_cache.move_to_end(cache_key)
