@@ -17,6 +17,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
@@ -33,6 +34,10 @@ CMS_DRAMA_SOURCES = [
 CMS_SOURCE_MAP = {s["id"]: s for s in CMS_DRAMA_SOURCES}
 
 _state_lock = threading.Lock()
+_src_cache_lock = threading.Lock()
+_src_list_cache = {}  # bool -> (ts, data)
+_src_cat_cache: "OrderedDict[str, tuple[float, dict]]" = OrderedDict()
+_src_detail_cache: "OrderedDict[str, tuple[float, dict]]" = OrderedDict()
 _cms_cat_cache = {}  # src_id -> (ts, [{"id": tid, "name": name}, ...])
 _CMS_CAT_TTL = 6 * 3600
 
@@ -51,12 +56,12 @@ def _load_state(base_dir: str) -> dict:
         with open(_state_path(base_dir), encoding="utf-8") as f:
             state = json.load(f)
     except FileNotFoundError:
-        return {"favorites": [], "history": [], "source_favorites": []}
+        return {"favorites": [], "history": [], "source_favorites": [], "source_history": []}
     except ValueError as exc:
         raise ValueError("短剧记录无法解析，请检查 drama_state.json") from exc
     if not isinstance(state, dict):
         raise ValueError("短剧记录格式无效，请检查 drama_state.json")
-    for key in ("favorites", "history", "source_favorites"):
+    for key in ("favorites", "history", "source_favorites", "source_history"):
         if state.get(key) is None:
             state[key] = []
         if not isinstance(state[key], list):
@@ -402,6 +407,7 @@ def get_library(base_dir: str) -> dict:
         "favorites": st.get("favorites") or [],
         "history": st.get("history") or [],
         "source_favorites": st["source_favorites"],
+        "source_history": st.get("source_history") or [],
     }
 
 
@@ -451,6 +457,37 @@ def set_source_favorite(base_dir: str, item: dict) -> dict:
         elif not wanted and index is not None:
             entries.pop(index)
         return {"ok": True, "favorited": wanted}
+
+
+def save_source_history(base_dir: str, item: dict) -> dict:
+    action = str(item.get("action") or "save").strip().lower()
+    with _edit_state(base_dir) as st:
+        hist = list(st.get("source_history") or [])
+        if action == "clear":
+            st["source_history"] = []
+            return {"ok": True, "history": []}
+        source = str(item.get("source") or "").strip()
+        source_id = str(item.get("sourceId") or "").strip()
+        if not source or not source_id:
+            raise ValueError("缺少片源或影片 ID")
+        hist = [h for h in hist if (h.get("source"), h.get("sourceId")) != (source, source_id)]
+        if action == "delete":
+            st["source_history"] = hist
+            return {"ok": True, "history": hist}
+        hist.insert(0, {
+            "source": source,
+            "sourceId": source_id,
+            "title": str(item.get("title") or source_id)[:240],
+            "cover": str(item.get("cover") or ""),
+            "source_name": str(item.get("source_name") or source)[:100],
+            "ep_index": int(item.get("ep_index") or 0),
+            "ep_title": str(item.get("ep_title") or "")[:100],
+            "position": round(float(item.get("position") or 0), 1),
+            "duration": round(float(item.get("duration") or 0), 1),
+            "updated_at": int(time.time()),
+        })
+        st["source_history"] = hist[:80]
+        return {"ok": True, "history": st["source_history"]}
 
 
 def save_history(base_dir: str, item: dict) -> dict:
@@ -555,11 +592,34 @@ def _node_post(path: str, body: dict, timeout: int = 26) -> dict:
 
 
 def sources_list(include_extended: bool = True) -> dict:
-    return _node_get("/sources/list", {"extended": "1" if include_extended else "0"}, timeout=6)
+    key = bool(include_extended)
+    now = time.time()
+    with _src_cache_lock:
+        hit = _src_list_cache.get(key)
+        if hit and (now - hit[0]) < 300:
+            return hit[1]
+    data = _node_get("/sources/list", {"extended": "1" if key else "0"}, timeout=6)
+    with _src_cache_lock:
+        _src_list_cache[key] = (now, data)
+    return data
 
 
 def sources_categories(source: str) -> dict:
-    return _node_get("/sources/categories", {"source": source}, timeout=24)
+    key = str(source or "").strip()
+    now = time.time()
+    with _src_cache_lock:
+        hit = _src_cat_cache.get(key)
+        if hit and (now - hit[0]) < 600:
+            _src_cat_cache.move_to_end(key)
+            return hit[1]
+    data = _node_get("/sources/categories", {"source": source}, timeout=24)
+    if data.get("categories"):
+        with _src_cache_lock:
+            _src_cat_cache[key] = (now, data)
+            _src_cat_cache.move_to_end(key)
+            while len(_src_cat_cache) > 48:
+                _src_cat_cache.popitem(last=False)
+    return data
 
 
 def sources_catalog(source: str, category: str = "", page: int = 1) -> dict:
@@ -571,7 +631,21 @@ def sources_search(source: str, keyword: str, page: int = 1) -> dict:
 
 
 def sources_detail(source: str, source_id: str) -> dict:
-    return _node_get("/sources/detail", {"source": source, "id": source_id}, timeout=24)
+    key = f"{source}::{source_id}"
+    now = time.time()
+    with _src_cache_lock:
+        hit = _src_detail_cache.get(key)
+        if hit and (now - hit[0]) < 300:
+            _src_detail_cache.move_to_end(key)
+            return hit[1]
+    data = _node_get("/sources/detail", {"source": source, "id": source_id}, timeout=24)
+    if data.get("chapters"):
+        with _src_cache_lock:
+            _src_detail_cache[key] = (now, data)
+            _src_detail_cache.move_to_end(key)
+            while len(_src_detail_cache) > 48:
+                _src_detail_cache.popitem(last=False)
+    return data
 
 
 def sources_resolve(source: str, drama_id: str, chapter: dict, index: int = 0) -> dict:

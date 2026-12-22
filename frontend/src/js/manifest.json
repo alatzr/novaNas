@@ -35,6 +35,7 @@
     },
     "anime": {
       "files": [
+        "modules/cinema-core.js",
         "modules/iptv.js",
         "modules/drama.js",
         "modules/media-hub.js",

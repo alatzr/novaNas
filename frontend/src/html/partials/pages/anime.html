@@ -6,7 +6,7 @@
             <button type="button" class="media-hub-tab" data-hub-mode="sources">🌐 多源影视库</button>
             <button type="button" class="media-hub-tab" data-hub-mode="drama">🎞️ 短剧剧场</button>
             <button type="button" class="media-hub-tab" data-hub-mode="live">📺 电视直播</button>
-            <button type="button" class="media-hub-tab" data-hub-mode="favorites">★ 收藏夹</button>
+            <button type="button" class="media-hub-tab" data-hub-mode="favorites">★ 收藏夹 <span id="hub-fav-count" class="cinema-tab-badge hidden">0</span></button>
           </div>
 
           <div id="media-favorites-slot" class="surface-card anime-hub hidden">
@@ -16,6 +16,41 @@
           <div id="anime-vod-slot">
           <!-- 列表/大厅视图 -->
           <div id="anime-lobby-view" class="surface-card anime-hub">
+            <!-- 影院级 Hero Spotlight 轮播区 -->
+            <section id="cinema-hero" class="cinema-hero hidden" aria-label="精选推荐">
+              <div id="cinema-hero-bg" class="cinema-hero-bg"></div>
+              <div class="cinema-hero-scrim"></div>
+              <div class="cinema-hero-inner">
+                <div class="cinema-hero-copy">
+                  <div class="cinema-hero-meta-row">
+                    <span id="cinema-hero-badge" class="cinema-hero-badge">🔥 热门精选</span>
+                    <span id="cinema-hero-sub-meta" class="cinema-hero-sub-meta"></span>
+                  </div>
+                  <h2 id="cinema-hero-title" class="cinema-hero-title">精选番剧</h2>
+                  <p id="cinema-hero-sub" class="cinema-hero-sub"></p>
+                  <div id="cinema-hero-actions" class="cinema-hero-actions">
+                    <button type="button" id="btn-hero-play" class="cinema-hero-cta primary">▶ 立即观看</button>
+                    <button type="button" id="btn-hero-sources" class="cinema-hero-cta ghost">🌐 多源直搜</button>
+                  </div>
+                </div>
+                <div class="cinema-hero-poster-wrap">
+                  <img id="cinema-hero-poster" class="cinema-hero-poster" src="" alt="" decoding="async" referrerpolicy="no-referrer" />
+                </div>
+              </div>
+              <button type="button" id="btn-hero-prev" class="cinema-hero-arrow left" aria-label="上一张推荐">‹</button>
+              <button type="button" id="btn-hero-next" class="cinema-hero-arrow right" aria-label="下一张推荐">›</button>
+              <div id="cinema-hero-dots" class="cinema-hero-dots"></div>
+            </section>
+
+            <!-- 跨源继续观看横向轨道 -->
+            <section id="cinema-continue-section" class="cinema-rail-section hidden">
+              <div class="cinema-rail-head">
+                <h4 class="cinema-rail-title">🕒 继续观看</h4>
+                <span class="cinema-rail-sub">跨动漫 / 多源影视 / 短剧同步续播</span>
+              </div>
+              <div id="cinema-continue-rail" class="cinema-continue-rail"></div>
+            </section>
+
             <div class="anime-hero">
               <div>
                 <h3 class="games-heading" style="margin:0;">🎬 影视中心</h3>
@@ -78,6 +113,7 @@
               </select>
               <button type="submit" class="btn btn-xs btn-primary" style="height:34px;padding:0 14px;">搜索</button>
             </form>
+            <div id="anime-recent-searches" class="cinema-recent-bar hidden"></div>
 
             <!-- 频道标签 (Kazumi 风格) -->
             <div class="games-filter-bar" id="anime-tabs">
@@ -104,17 +140,23 @@
 
           <!-- Bangumi 番剧详情与一键匹配源视图 -->
           <div id="anime-bgm-view" class="surface-card anime-bgm-detail hidden">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
               <button id="btn-bgm-back" class="btn btn-xs btn-soft">← 返回列表</button>
-              <span id="bgm-rank-pill" class="games-stats-pill">Bangumi</span>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <button type="button" id="btn-bgm-cross-src" class="btn btn-xs btn-primary">🌐 多源影视库搜索</button>
+                <span id="bgm-rank-pill" class="games-stats-pill">Bangumi</span>
+              </div>
             </div>
-            <div class="bgm-detail-hero">
-              <img id="bgm-det-poster" class="bgm-det-poster" src="" alt="" />
-              <div class="bgm-det-info">
-                <h2 id="bgm-det-title" style="margin:0;font-size:18px;color:#f8f5ef;"></h2>
-                <div id="bgm-det-sub" class="muted-text" style="font-size:12px;"></div>
-                <div id="bgm-det-tags" class="anime-sources-list"></div>
-                <p id="bgm-det-summary" class="muted-text" style="font-size:12.5px;line-height:1.65;margin:4px 0 0;"></p>
+            <div class="bgm-hero-stage">
+              <div id="bgm-hero-ambient" class="bgm-hero-ambient"></div>
+              <div class="bgm-detail-hero">
+                <img id="bgm-det-poster" class="bgm-det-poster" src="" alt="" referrerpolicy="no-referrer" />
+                <div class="bgm-det-info">
+                  <h2 id="bgm-det-title" style="margin:0;font-size:20px;color:#f8f5ef;"></h2>
+                  <div id="bgm-det-sub" class="muted-text" style="font-size:12.5px;"></div>
+                  <div id="bgm-det-tags" class="anime-sources-list"></div>
+                  <p id="bgm-det-summary" class="muted-text" style="font-size:12.5px;line-height:1.68;margin:4px 0 0;"></p>
+                </div>
               </div>
             </div>
             <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:12px;display:flex;flex-direction:column;gap:10px;">
@@ -141,9 +183,13 @@
             </div>
 
             <div class="anime-stage">
+              <div id="ap-ambient" class="cinema-stage-ambient"></div>
               <video id="anime-video" class="anime-video" controls playsinline webkit-playsinline></video>
               <iframe id="anime-iframe" class="anime-video hidden" allowfullscreen referrerpolicy="no-referrer" style="border:none;"></iframe>
               <div id="anime-dm-layer" class="anime-dm-layer" aria-hidden="true"></div>
+              <div id="ap-osd" class="cinema-osd" aria-hidden="true"></div>
+              <div id="ap-stage-overlay" class="cinema-stage-overlay hidden"></div>
+              <div id="ap-next-overlay" class="cinema-next-overlay hidden"></div>
             </div>
 
             <div class="anime-ctrl-bar">
@@ -152,12 +198,43 @@
                 <span id="ap-dm-status" class="muted-text" style="font-size:11.5px;">💬 弹幕就绪</span>
               </div>
               <div class="anime-ctrl-right" style="flex-wrap:wrap;">
-                <button id="btn-ap-dm-toggle" class="btn btn-xs btn-primary" title="开关实时弹幕">💬 弹幕开</button>
-                <button id="btn-ap-dm-search" class="btn btn-xs btn-soft" title="手动输入番名重新匹配弹幕">🔍 换弹幕</button>
-                <input id="ap-dm-opacity" type="range" min="20" max="100" value="85" title="弹幕透明度" style="width:62px;accent-color:#d4b483;" />
-                <button id="btn-ap-prev" class="btn btn-xs btn-soft">上一集</button>
-                <button id="btn-ap-next" class="btn btn-xs btn-primary">下一集</button>
-                <button type="button" id="btn-ap-fullscreen" class="btn btn-xs btn-primary tv-fs-btn" title="全屏播放">⛶ 全屏</button>
+                <div class="cinema-dm-anchor">
+                  <button type="button" id="btn-ap-dm-toggle" class="btn btn-xs btn-primary" title="开关实时弹幕 (D)">💬 弹幕开</button>
+                  <button type="button" id="btn-ap-dm-opts" class="btn btn-xs btn-soft" title="弹幕外观设置">⚙ 弹幕</button>
+                  <div id="ap-dm-popover" class="cinema-dm-popover hidden">
+                    <div class="cinema-dm-row">
+                      <span>透明度</span>
+                      <input id="ap-dm-opacity" type="range" min="20" max="100" value="85" />
+                      <span id="ap-dm-opacity-val">85%</span>
+                    </div>
+                    <div class="cinema-dm-row">
+                      <span>字号</span>
+                      <div class="cinema-dm-seg" id="ap-dm-size-group">
+                        <button type="button" data-dm-size="14">小</button>
+                        <button type="button" data-dm-size="18" class="active">中</button>
+                        <button type="button" data-dm-size="22">大</button>
+                      </div>
+                    </div>
+                    <div class="cinema-dm-row">
+                      <span>区域</span>
+                      <div class="cinema-dm-seg" id="ap-dm-area-group">
+                        <button type="button" data-dm-area="25">25%</button>
+                        <button type="button" data-dm-area="50">50%</button>
+                        <button type="button" data-dm-area="75" class="active">75%</button>
+                        <button type="button" data-dm-area="100">全屏</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <button type="button" id="btn-ap-dm-search" class="btn btn-xs btn-soft" title="手动输入番名重新匹配弹幕">🔍 换弹幕</button>
+                <button type="button" id="btn-ap-skip-intro" class="btn btn-xs btn-soft" title="跳过片头 +85s (S)">⏭ +85s</button>
+                <label class="drama-toggle-lbl cinema-inline-toggle" title="播完自动连播下一集">
+                  <input type="checkbox" id="ap-autonext" checked />
+                  <span>连播</span>
+                </label>
+                <button type="button" id="btn-ap-prev" class="btn btn-xs btn-soft">上一集</button>
+                <button type="button" id="btn-ap-next" class="btn btn-xs btn-primary">下一集</button>
+                <button type="button" id="btn-ap-fullscreen" class="btn btn-xs btn-primary tv-fs-btn" title="全屏播放 (F)">⛶ 全屏</button>
                 <select id="ap-speed" class="select-pill" style="height:28px;font-size:11.5px;">
                   <option value="0.75">0.75x</option>
                   <option value="1" selected>1.0x</option>
@@ -169,6 +246,10 @@
             </div>
 
             <div class="anime-lines-bar" id="ap-lines"></div>
+            <div class="cinema-ep-toolbar">
+              <div id="ap-ep-ranges" class="drama-ep-ranges"></div>
+              <button type="button" id="btn-ap-ep-sort" class="btn btn-xs btn-soft">⇅ 正序</button>
+            </div>
             <div class="anime-eps-grid" id="ap-episodes"></div>
             <p id="ap-desc" class="muted-text" style="font-size:12px;line-height:1.65;margin:4px 0 0;"></p>
           </div>
@@ -227,17 +308,22 @@
               </div>
 
               <div class="src-video-wrap">
+                <div id="sp-ambient" class="cinema-stage-ambient"></div>
                 <video id="src-video" controls playsinline webkit-playsinline preload="metadata"></video>
+                <div id="sp-osd" class="cinema-osd" aria-hidden="true"></div>
                 <div id="sp-loading" class="drama-loading hidden">
                   <div class="drama-spinner"></div>
                   <span id="sp-loading-text">正在解析播放线路...</span>
                 </div>
+                <div id="sp-stage-overlay" class="cinema-stage-overlay hidden"></div>
+                <div id="sp-next-overlay" class="cinema-next-overlay hidden"></div>
               </div>
 
               <div class="drama-controls-bar">
-                <button type="button" id="btn-sp-fullscreen" class="btn primary sm tv-fs-btn" title="全屏播放">⛶ 全屏播放</button>
+                <button type="button" id="btn-sp-fullscreen" class="btn primary sm tv-fs-btn" title="全屏播放 (F)">⛶ 全屏播放</button>
                 <button type="button" id="btn-sp-prev" class="btn ghost sm">⏮ 上一集</button>
                 <button type="button" id="btn-sp-next" class="btn primary sm">⏭ 下一集</button>
+                <button type="button" id="btn-sp-skip-intro" class="btn ghost sm" title="跳过片头 +85s (S)">⏭ +85s</button>
                 <label class="drama-toggle-lbl">
                   <input type="checkbox" id="sp-autonext" checked />
                   <span>自动连播</span>
@@ -253,7 +339,10 @@
               </div>
 
               <div id="sp-variants" class="src-variants-bar hidden"></div>
-              <div id="sp-ep-ranges" class="drama-ep-ranges"></div>
+              <div class="cinema-ep-toolbar">
+                <div id="sp-ep-ranges" class="drama-ep-ranges"></div>
+                <button type="button" id="btn-sp-ep-sort" class="btn btn-xs btn-soft">⇅ 正序</button>
+              </div>
               <div id="sp-ep-grid" class="drama-ep-grid"></div>
               <p id="sp-desc" class="drama-intro-text"></p>
             </div>
@@ -358,6 +447,7 @@
                 <div class="drama-video-stage">
                   <div id="dp-ambient" class="drama-ambient"></div>
                   <video id="drama-video" controls playsinline webkit-playsinline preload="metadata"></video>
+                  <div id="dp-osd" class="cinema-osd" aria-hidden="true"></div>
                   <div id="dp-loading" class="drama-loading hidden">
                     <div class="drama-spinner"></div>
                     <span id="dp-loading-text">正在解析片源...</span>
@@ -395,7 +485,10 @@
                 </div>
 
                 <div id="dp-panel-episodes" class="drama-side-panel">
-                  <div id="dp-ep-ranges" class="drama-ep-ranges"></div>
+                  <div class="cinema-ep-toolbar">
+                    <div id="dp-ep-ranges" class="drama-ep-ranges"></div>
+                    <button type="button" id="btn-dp-ep-sort" class="btn btn-xs btn-soft">⇅ 正序</button>
+                  </div>
                   <div id="dp-ep-grid" class="drama-ep-grid"></div>
                 </div>
 

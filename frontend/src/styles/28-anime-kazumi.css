@@ -84,10 +84,10 @@
   font-weight: 700;
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(12, 14, 19, 0.84);
-  border: 1px solid rgba(212, 180, 131, 0.42);
+  background: rgba(10, 12, 18, 0.86);
+  border: 1px solid rgba(212, 180, 131, 0.45);
   color: #ebd4a8;
-  backdrop-filter: blur(8px);
+  z-index: 3;
 }
 .anime-badge-br {
   position: absolute;

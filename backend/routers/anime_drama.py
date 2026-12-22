@@ -1,5 +1,6 @@
 """Domain routes for Anime Hub (/api/anime/*) and Short Drama (/api/drama/*)."""
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 import ssl
@@ -10,7 +11,8 @@ from urllib.parse import quote, urlencode, urljoin, urlparse
 from ..core.config import DATA_DIR, NAS_ROOT
 from ..core.http import RequestContext
 from ..core.router import Router
-from ..services import comics_service, domain
+from ..services import comics_service, domain, poster_cache
+from ..services import iptv_tvbox_service as iptv
 
 router = Router()
 
@@ -19,19 +21,56 @@ router = Router()
 @router.get("/api/anime/home")
 def anime_home(ctx: RequestContext):
     anime_hub = domain.anime_hub()
+    drama_client = domain.drama_client()
     px = (comics_service.load_pica_config().get("proxy") or "").strip()
     src = ctx.q("source", "modu")
     page = int(ctx.q("page", "1") or 1)
     latest = {"items": [], "page": 1, "pagecount": 1}
+    trending = []
+
+    def _get_latest():
+        return anime_hub.get_latest_anime(DATA_DIR, source_key=src, page=page, proxy_url=px)
+
+    def _get_trending():
+        return anime_hub.get_bgm_trending(limit=24, offset=0, proxy_url=px)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fut_latest = pool.submit(_get_latest)
+        fut_trend = pool.submit(_get_trending)
+        try:
+            latest = fut_latest.result(timeout=12)
+        except Exception as e:
+            latest["error"] = str(e)
+        try:
+            trending = fut_trend.result(timeout=12) or []
+        except Exception:
+            trending = []
+
+    userdata = anime_hub.load_userdata(DATA_DIR)
+    drama_history = []
+    source_history = []
+    favorites_count = len(userdata.get("favorites") or [])
     try:
-        latest = anime_hub.get_latest_anime(DATA_DIR, source_key=src, page=page, proxy_url=px)
-    except Exception as e:
-        latest["error"] = str(e)
+        lib = drama_client.get_library(DATA_DIR)
+        drama_history = lib.get("history") or []
+        source_history = lib.get("source_history") or []
+        favorites_count += len(lib.get("favorites") or []) + len(lib.get("source_favorites") or [])
+    except Exception:
+        pass
+    try:
+        favorites_count += len(iptv.favorite_channels() or [])
+    except Exception:
+        pass
+
     ctx.send_json({
         "sources": anime_hub.list_sources(DATA_DIR),
-        "userdata": anime_hub.load_userdata(DATA_DIR),
+        "userdata": userdata,
         "config": anime_hub.load_anime_config(DATA_DIR),
         "latest": latest,
+        "trending": trending,
+        "drama_history": drama_history,
+        "source_history": source_history,
+        "favorites_count": favorites_count,
     })
 
 
@@ -141,37 +180,14 @@ def anime_detail(ctx: RequestContext):
 
 @router.get("/api/anime/img")
 def anime_img(ctx: RequestContext):
-    h = ctx.handler
-    target_url = ctx.q("url", "")
+    target_url = ctx.q("url", "").strip()
     parsed_t = urlparse(target_url)
     if parsed_t.scheme not in ("http", "https"):
-        h.send_error(400)
+        ctx.handler.send_error(400)
         return
     px = (comics_service.load_pica_config().get("proxy") or "").strip()
-    ssl_ctx = ssl._create_unverified_context()
-    modes = [px, ""] if px else [""]
-    data = None
-    ctype = "image/jpeg"
-    for mpx in modes:
-        try:
-            handlers = [
-                urllib.request.ProxyHandler({"http": mpx, "https": mpx}) if mpx else urllib.request.ProxyHandler({}),
-                urllib.request.HTTPSHandler(context=ssl_ctx),
-            ]
-            req = urllib.request.Request(
-                target_url,
-                headers={"User-Agent": "Mozilla/5.0", "Referer": f"{parsed_t.scheme}://{parsed_t.netloc}/"},
-            )
-            with urllib.request.build_opener(*handlers).open(req, timeout=8) as r:
-                ctype = r.headers.get("Content-Type", "image/jpeg")
-                data = r.read(4 * 1024 * 1024)
-                break
-        except Exception:
-            continue
-    if not data:
-        h.send_error(404)
-        return
-    ctx.send_bytes(data, ctype, 200, extra_headers=[("Cache-Control", "public, max-age=86400")])
+    ref = f"{parsed_t.scheme}://{parsed_t.netloc}/"
+    poster_cache.serve_poster(ctx, target_url, referer=ref, proxy_url=px, source="anime", timeout=9)
 
 
 @router.get("/api/anime/stream")

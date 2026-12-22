@@ -25,8 +25,8 @@
       const list = data.sources || [];
       const grp = $("#venera-optgroup");
       if (grp) {
-        grp.label = `Venera 漫画源 (${list.length})`;
-        grp.innerHTML = "";
+        grp.label = `Venera 精选高速源 (${list.length})`;
+        grp.replaceChildren();
         for (const s of list) {
           const opt = document.createElement("option");
           opt.value = `venera:${s.key}`;
@@ -344,7 +344,9 @@
         toast(`加载更多失败：${e.message}`);
         updateLoadMoreUI();
       } else {
-        shelf.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">加载失败：${escapeHtml(e.message)}</div>`;
+        shelf.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">加载失败：${escapeHtml(e.message)}<div style="margin-top:12px;"><button type="button" class="btn btn-sm btn-primary" id="btn-comic-retry">↻ 重试</button></div></div>`;
+        const retryBtn = $("#btn-comic-retry");
+        if (retryBtn) retryBtn.onclick = () => loadComics(false);
       }
     }
   }
@@ -411,6 +413,7 @@
       }
     }
 
+    const frag = document.createDocumentFragment();
     for (const book of state.comicBooks) {
       const src = book.source || (tab === "local" ? "local" : "online");
       const card = document.createElement("button");
@@ -436,8 +439,9 @@
         }
       }
       card.onclick = () => openComicDetail(book, src);
-      shelf.appendChild(card);
+      frag.appendChild(card);
     }
+    shelf.replaceChildren(frag);
   }
 
   function isBookFavorited(id, source) {
@@ -849,10 +853,10 @@
       const img = document.createElement("img");
       img.src = pages[state.reader.pageIndex];
       stage.appendChild(img);
-      // Preload next 2 pages
-      for (let off = 1; off <= 2; off++) {
+      // Preload next 3 pages silently for zero-latency turning
+      for (let off = 1; off <= 3; off++) {
         const nu = pages[state.reader.pageIndex + off];
-        if (nu) { const pre = new Image(); pre.src = nu; }
+        if (nu) { const pre = new Image(); pre.decoding = "async"; pre.src = nu; }
       }
     }
   }

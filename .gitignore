@@ -69,3 +69,5 @@ static/wallpapers/custom_*
 static/wallpapers/*_min.*
 android-tv/build/
 android-tv/dist/
+psv-vita/build/
+psv-vita/dist/

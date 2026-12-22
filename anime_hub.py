@@ -84,9 +84,36 @@ _bgm_trend_cache = {"ts": 0.0, "data": None}
 _shop_cache = {"ts": 0.0, "data": None}
 _latest_cache: "OrderedDict[str, dict]" = OrderedDict()
 _dm_cache: "OrderedDict[str, dict]" = OrderedDict()
+_browse_cache: "OrderedDict[str, dict]" = OrderedDict()
+_subject_cache: "OrderedDict[str, dict]" = OrderedDict()
+_detail_cache: "OrderedDict[str, dict]" = OrderedDict()
+_search_cache: "OrderedDict[str, dict]" = OrderedDict()
 _LATEST_CACHE_MAX = 64
 _DM_CACHE_MAX = 32
+_BROWSE_CACHE_MAX = 48
+_SUBJECT_CACHE_MAX = 64
+_DETAIL_CACHE_MAX = 64
+_SEARCH_CACHE_MAX = 40
 _cache_lock = threading.Lock()
+
+
+def _lru_get(cache: "OrderedDict[str, dict]", key: str, ttl: float):
+    now = time.time()
+    with _cache_lock:
+        entry = cache.get(key)
+        if entry and (now - entry["ts"]) < ttl:
+            cache.move_to_end(key)
+            return entry["data"]
+    return None
+
+
+def _lru_put(cache: "OrderedDict[str, dict]", key: str, data, max_items: int):
+    now = time.time()
+    with _cache_lock:
+        cache[key] = {"ts": now, "data": data}
+        cache.move_to_end(key)
+        while len(cache) > max_items:
+            cache.popitem(last=False)
 
 
 def _load_json(path: str, default):
@@ -719,10 +746,19 @@ def toggle_favorite(base_dir: str, item: dict) -> dict:
 
 
 def save_watch_progress(base_dir: str, item: dict) -> dict:
-    uid = f"{item.get('source_key')}:{item.get('vod_id')}"
+    action = str(item.get("action") or "save").strip().lower()
     with _lock:
         d = load_userdata(base_dir)
+        if action == "clear":
+            d["history"] = []
+            _save_json(_userdata_path(base_dir), d)
+            return {"ok": True, "history": []}
+        uid = f"{item.get('source_key')}:{item.get('vod_id')}"
         hist = [x for x in d["history"] if f"{x.get('source_key')}:{x.get('vod_id')}" != uid]
+        if action == "delete":
+            d["history"] = hist
+            _save_json(_userdata_path(base_dir), d)
+            return {"ok": True, "history": hist}
         hist.insert(0, {
             "source_key": str(item.get("source_key") or ""),
             "source_name": str(item.get("source_name") or ""),
@@ -871,6 +907,10 @@ def get_bgm_browse(tag: str = "", sort: str = "rank", page: int = 1, proxy_url: 
     limit = 20
     offset = max(0, (int(page) - 1) * limit)
     sort_mode = sort if sort in ("rank", "heat", "score") else "rank"
+    ck = f"{tag}|{sort_mode}|{int(page)}"
+    cached = _lru_get(_browse_cache, ck, 1800)
+    if cached is not None:
+        return cached
     flt = {"type": [2]}
     if sort_mode in ("rank", "score"):
         # Bangumi sorts unranked items (rank=0) before rank=1 unless filtered with rank>0
@@ -904,16 +944,23 @@ def get_bgm_browse(tag: str = "", sort: str = "rank", page: int = 1, proxy_url: 
             "tags": tags,
         })
     total = int(raw.get("total") or len(items))
-    return {"items": items, "page": int(page), "total": total, "pagecount": max(1, (total + limit - 1) // limit)}
+    result = {"items": items, "page": int(page), "total": total, "pagecount": max(1, (total + limit - 1) // limit)}
+    if items:
+        _lru_put(_browse_cache, ck, result, _BROWSE_CACHE_MAX)
+    return result
 
 
 def get_bgm_subject(subject_id: int, proxy_url: str = "") -> dict:
+    ck = str(int(subject_id))
+    cached = _lru_get(_subject_cache, ck, 3600)
+    if cached is not None:
+        return cached
     sub = _fetch_json(f"https://api.bgm.tv/v0/subjects/{int(subject_id)}", proxy_url=proxy_url, timeout=10)
     rating = sub.get("rating") or {}
     name_cn = str(sub.get("name_cn") or "").strip()
     name_jp = str(sub.get("name") or "").strip()
     tags = [t.get("name") for t in (sub.get("tags") or [])[:10] if isinstance(t, dict) and t.get("name")]
-    return {
+    result = {
         "bgm_id": sub.get("id"),
         "name": name_cn or name_jp,
         "name_jp": name_jp,
@@ -926,6 +973,8 @@ def get_bgm_subject(subject_id: int, proxy_url: str = "") -> dict:
         "summary": str(sub.get("summary") or "").strip(),
         "tags": tags,
     }
+    _lru_put(_subject_cache, ck, result, _SUBJECT_CACHE_MAX)
+    return result
 
 
 # ================= Multi-Source Latest / Search / Detail =================
@@ -968,6 +1017,10 @@ def search_anime(base_dir: str, keyword: str, source_key: str = "all", proxy_url
     kw = (keyword or "").strip()
     if not kw:
         return {"keyword": "", "items": []}
+    sck = f"{source_key or 'all'}::{kw.lower()}"
+    cached = _lru_get(_search_cache, sck, 300)
+    if cached is not None:
+        return cached
     sources = [s for s in list_sources(base_dir) if s.get("enabled", True)]
     if source_key and source_key != "all":
         targets = [s for s in sources if s["key"] == source_key]
@@ -1009,16 +1062,25 @@ def search_anime(base_dir: str, keyword: str, source_key: str = "all", proxy_url
         return (is_ani, exact, has_m, -int(it.get("ep_count") or 0))
 
     all_items.sort(key=_rank)
-    return {"keyword": kw, "items": all_items[:70]}
+    result = {"keyword": kw, "items": all_items[:70]}
+    if all_items:
+        _lru_put(_search_cache, sck, result, _SEARCH_CACHE_MAX)
+    return result
 
 
 def get_anime_detail(base_dir: str, source_key: str, vod_id: str, proxy_url: str = "") -> dict:
+    dck = f"{source_key}::{vod_id}"
+    cached = _lru_get(_detail_cache, dck, 600)
+    if cached is not None:
+        return cached
     sources = list_sources(base_dir)
     src = next((s for s in sources if s["key"] == source_key), None)
     if not src:
         raise ValueError(f"未找到番剧源：{source_key}")
     if src.get("kind") == "kazumi":
-        return _detail_kazumi_source(src, vod_id, proxy_url=proxy_url)
+        item = _detail_kazumi_source(src, vod_id, proxy_url=proxy_url)
+        _lru_put(_detail_cache, dck, item, _DETAIL_CACHE_MAX)
+        return item
     sep = "&" if "?" in src["api"] else "?"
     url = f"{src['api']}{sep}ac=detail&ids={quote(str(vod_id))}"
     raw = _fetch_json(url, proxy_url=proxy_url, timeout=9)
@@ -1031,6 +1093,7 @@ def get_anime_detail(base_dir: str, source_key: str, vod_id: str, proxy_url: str
     item["actor"] = str(v.get("vod_actor") or "").strip()
     item["director"] = str(v.get("vod_director") or "").strip()
     item["lines"] = _parse_play_lines(v.get("vod_play_from", ""), v.get("vod_play_url", ""))
+    _lru_put(_detail_cache, dck, item, _DETAIL_CACHE_MAX)
     return item
 
 

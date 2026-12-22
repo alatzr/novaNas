@@ -4,17 +4,334 @@
   if (!__b || !__b.helpers) throw new Error("NovaNAS bridge not initialized for chunk: anime");
   const { $, $$, state, api, toast, fmtBytes, fmtTime, fmtShortDate, fmtUptime, fmtAudioTime, escapeHtml, esc, copyText, loadResource, loadHls, watchMediaQueue, renderSimpleMd, syncNavGuard, switchPage, resetFloatingModalPos, initFloatingModalDrag, closeStorageModal } = __b.helpers;
 
+  /* ====== [chunk-module: modules/cinema-core.js] ====== */
+  // ================= Flagship Cinema Core Helpers (ES2020 / Chromium 83 safe) =================
+  const CINEMA_PREFS_KEY = "novanas_cinema_prefs_v1";
+  const DEFAULT_CINEMA_PREFS = {
+    speed: 1,
+    autonext: true,
+    dmEnabled: true,
+    dmOpacity: 0.85,
+    dmSize: 18,
+    dmArea: 75,
+    recentSearches: [],
+    recentIptv: [],
+  };
+
+  function loadCinemaPrefs() {
+    try {
+      const raw = localStorage.getItem(CINEMA_PREFS_KEY);
+      if (!raw) return Object.assign({}, DEFAULT_CINEMA_PREFS);
+      const parsed = JSON.parse(raw);
+      return Object.assign({}, DEFAULT_CINEMA_PREFS, parsed && typeof parsed === "object" ? parsed : {});
+    } catch (_) {
+      return Object.assign({}, DEFAULT_CINEMA_PREFS);
+    }
+  }
+
+  function saveCinemaPrefs(patch) {
+    const next = Object.assign(loadCinemaPrefs(), patch || {});
+    try {
+      localStorage.setItem(CINEMA_PREFS_KEY, JSON.stringify(next));
+    } catch (_) {}
+    return next;
+  }
+
+  function cinemaRenderSkeletons(container, count = 12) {
+    if (!container) return;
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < count; i++) {
+      const card = document.createElement("div");
+      card.className = "cinema-skeleton-card";
+      card.innerHTML =
+        '<div class="cinema-skeleton-poster"></div>' +
+        '<div class="cinema-skeleton-lines">' +
+        '<div class="cinema-skeleton-line"></div>' +
+        '<div class="cinema-skeleton-line short"></div>' +
+        '</div>';
+      frag.appendChild(card);
+    }
+    container.replaceChildren(frag);
+  }
+
+  function cinemaAttachImgFade(img, fallbackText = "🎬") {
+    if (!img) return;
+    img.classList.add("cinema-poster-img");
+    const markLoaded = () => img.classList.add("is-loaded");
+    if (img.complete && img.naturalWidth > 0) {
+      markLoaded();
+      return;
+    }
+    img.addEventListener("load", markLoaded, { once: true });
+    img.addEventListener("error", () => {
+      if (img.dataset.fallbackDone === "1") {
+        const parent = img.parentElement;
+        if (parent) {
+          const ph = document.createElement("div");
+          ph.className = "drama-poster-fallback";
+          ph.textContent = fallbackText;
+          img.replaceWith(ph);
+        }
+        return;
+      }
+      img.dataset.fallbackDone = "1";
+      const parent = img.parentElement;
+      if (parent && !img.dataset.retrySrc) {
+        const ph = document.createElement("div");
+        ph.className = "drama-poster-fallback";
+        ph.textContent = fallbackText;
+        img.replaceWith(ph);
+      }
+    }, { once: true });
+  }
+
+  function cinemaAddRecentSearch(kw) {
+    const clean = String(kw || "").trim();
+    if (!clean) return;
+    const prefs = loadCinemaPrefs();
+    const list = Array.isArray(prefs.recentSearches) ? prefs.recentSearches.slice() : [];
+    const next = [clean].concat(list.filter((x) => x !== clean)).slice(0, 10);
+    saveCinemaPrefs({ recentSearches: next });
+  }
+
+  function cinemaRenderRecentSearches(box, onSelect) {
+    if (!box) return;
+    const prefs = loadCinemaPrefs();
+    const list = Array.isArray(prefs.recentSearches) ? prefs.recentSearches : [];
+    if (!list.length) {
+      box.classList.add("hidden");
+      box.replaceChildren();
+      return;
+    }
+    box.classList.remove("hidden");
+    const frag = document.createDocumentFragment();
+    const lbl = document.createElement("span");
+    lbl.className = "cinema-recent-label";
+    lbl.textContent = "最近搜索:";
+    frag.appendChild(lbl);
+    for (const kw of list) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "cinema-recent-chip";
+      btn.textContent = kw;
+      btn.addEventListener("click", () => onSelect(kw));
+      frag.appendChild(btn);
+    }
+    const clr = document.createElement("button");
+    clr.type = "button";
+    clr.className = "cinema-recent-clear";
+    clr.textContent = "清空";
+    clr.addEventListener("click", () => {
+      saveCinemaPrefs({ recentSearches: [] });
+      cinemaRenderRecentSearches(box, onSelect);
+    });
+    frag.appendChild(clr);
+    box.replaceChildren(frag);
+  }
+
+  const _cinemaOsdTimers = new WeakMap();
+  function cinemaShowOsd(osdEl, text) {
+    if (!osdEl || !text) return;
+    osdEl.textContent = text;
+    osdEl.classList.add("visible");
+    const prev = _cinemaOsdTimers.get(osdEl);
+    if (prev) clearTimeout(prev);
+    const tid = setTimeout(() => {
+      osdEl.classList.remove("visible");
+    }, 1150);
+    _cinemaOsdTimers.set(osdEl, tid);
+  }
+
+  function cinemaFormatSec(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const rem = s % 60;
+    const pad = (n) => (n < 10 ? "0" + n : String(n));
+    return h > 0 ? `${h}:${pad(m)}:${pad(rem)}` : `${pad(m)}:${pad(rem)}`;
+  }
+
+  function cinemaFormatProgress(pos, dur) {
+    const p = Math.max(0, Number(pos) || 0);
+    const d = Math.max(0, Number(dur) || 0);
+    const pct = d > 1 ? Math.max(2, Math.min(100, Math.round((p / d) * 100))) : 0;
+    const text = d > 1
+      ? `${cinemaFormatSec(p)} / ${cinemaFormatSec(d)}`
+      : (p > 2 ? `已看 ${cinemaFormatSec(p)}` : "");
+    return { pct, text };
+  }
+
+  function cinemaBindPlayerHotkeys(getCtx) {
+    document.addEventListener("keydown", (e) => {
+      if (document.documentElement.classList.contains("tv-mode")) return;
+      const tag = ((e.target && e.target.tagName) || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || (e.target && e.target.isContentEditable)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const ctx = getCtx();
+      if (!ctx || !ctx.video) return;
+      const v = ctx.video;
+      const osd = ctx.osd;
+      const k = e.key;
+      const low = k.toLowerCase();
+      if (k === " " || low === "k") {
+        e.preventDefault();
+        if (v.paused) {
+          v.play().catch(() => {});
+          cinemaShowOsd(osd, "▶ 播放");
+        } else {
+          v.pause();
+          cinemaShowOsd(osd, "⏸ 暂停");
+        }
+      } else if (k === "ArrowRight") {
+        e.preventDefault();
+        const next = Math.min(Number.isFinite(v.duration) ? v.duration : v.currentTime + 10, v.currentTime + 10);
+        v.currentTime = next;
+        cinemaShowOsd(osd, `快进 +10s · ${cinemaFormatSec(next)}`);
+      } else if (k === "ArrowLeft") {
+        e.preventDefault();
+        const next = Math.max(0, v.currentTime - 10);
+        v.currentTime = next;
+        cinemaShowOsd(osd, `快退 -10s · ${cinemaFormatSec(next)}`);
+      } else if (k === "ArrowUp") {
+        e.preventDefault();
+        v.volume = Math.min(1, Number((v.volume + 0.1).toFixed(2)));
+        cinemaShowOsd(osd, `音量 ${Math.round(v.volume * 100)}%`);
+      } else if (k === "ArrowDown") {
+        e.preventDefault();
+        v.volume = Math.max(0, Number((v.volume - 0.1).toFixed(2)));
+        cinemaShowOsd(osd, `音量 ${Math.round(v.volume * 100)}%`);
+      } else if (low === "m") {
+        e.preventDefault();
+        v.muted = !v.muted;
+        cinemaShowOsd(osd, v.muted ? "🔇 静音" : "🔊 取消静音");
+      } else if (low === "f") {
+        e.preventDefault();
+        if (typeof ctx.onFullscreen === "function") ctx.onFullscreen();
+        else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        else if (v.requestFullscreen) v.requestFullscreen().catch(() => {});
+      } else if (low === "d" && typeof ctx.onDanmaku === "function") {
+        e.preventDefault();
+        ctx.onDanmaku();
+      } else if (low === "n" && typeof ctx.onNext === "function") {
+        e.preventDefault();
+        ctx.onNext();
+      } else if (low === "p" && typeof ctx.onPrev === "function") {
+        e.preventDefault();
+        ctx.onPrev();
+      } else if (low === "s" && typeof ctx.onSkipIntro === "function") {
+        e.preventDefault();
+        ctx.onSkipIntro();
+      } else if (k === "Escape" && typeof ctx.onExit === "function") {
+        e.preventDefault();
+        ctx.onExit();
+      }
+    });
+  }
+
+  function cinemaAttachDoubleTap(video, osdEl) {
+    if (!video || video.dataset.dtapBound === "1") return;
+    video.dataset.dtapBound = "1";
+    let lastTapTs = 0;
+    let lastTapX = 0;
+    video.addEventListener("touchend", (ev) => {
+      if (!ev.changedTouches || ev.changedTouches.length !== 1 || !video.readyState) return;
+      const t = ev.changedTouches[0];
+      const rect = video.getBoundingClientRect();
+      if (t.clientY >= rect.bottom - 48) return;
+      const now = Date.now();
+      const dt = now - lastTapTs;
+      if (dt > 40 && dt < 290 && Math.abs(t.clientX - lastTapX) < 60) {
+        lastTapTs = 0;
+        const rel = (t.clientX - rect.left) / Math.max(1, rect.width);
+        if (rel < 0.34) {
+          const next = Math.max(0, video.currentTime - 10);
+          video.currentTime = next;
+          cinemaShowOsd(osdEl, `↺ -10s · ${cinemaFormatSec(next)}`);
+        } else if (rel > 0.66) {
+          const cap = Number.isFinite(video.duration) ? video.duration : video.currentTime + 10;
+          const next = Math.min(cap, video.currentTime + 10);
+          video.currentTime = next;
+          cinemaShowOsd(osdEl, `↻ +10s · ${cinemaFormatSec(next)}`);
+        } else {
+          if (video.paused) {
+            video.play().catch(() => {});
+            cinemaShowOsd(osdEl, "▶ 播放");
+          } else {
+            video.pause();
+            cinemaShowOsd(osdEl, "⏸ 暂停");
+          }
+        }
+        if (ev.cancelable) ev.preventDefault();
+      } else {
+        lastTapTs = now;
+        lastTapX = t.clientX;
+      }
+    }, { passive: false });
+  }
+
   /* ====== [chunk-module: modules/iptv.js] ====== */
   // ================= IPTV Live TV =================
   let iptvPlayVersion = 0;
+  let iptvVisibleChannels = [];
   function stopIptvPlayer() {
     iptvPlayVersion++;
+    $("#iptv-live-dot")?.classList.add("hidden");
     if (state.iptv.hls) {
       try { state.iptv.hls.destroy(); } catch (_) {}
       state.iptv.hls = null;
     }
     const v = $("#iptv-video");
     if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
+  }
+
+  function renderIptvRecentBar() {
+    const bar = $("#iptv-recent-bar");
+    if (!bar) return;
+    const prefs = loadCinemaPrefs();
+    const rec = Array.isArray(prefs.recentIptv) ? prefs.recentIptv : [];
+    if (!rec.length) {
+      bar.classList.add("hidden");
+      bar.replaceChildren();
+      return;
+    }
+    bar.classList.remove("hidden");
+    const frag = document.createDocumentFragment();
+    const lbl = document.createElement("span");
+    lbl.className = "iptv-recent-label";
+    lbl.textContent = "最近:";
+    frag.appendChild(lbl);
+    for (const item of rec) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "iptv-recent-pill";
+      btn.textContent = item.name;
+      btn.addEventListener("click", () => {
+        const ch = state.iptv.channels.find((c) => c.id === item.id);
+        if (ch) playIptvChannel(ch, 0);
+        else toast("当前源中暂未找到该频道");
+      });
+      frag.appendChild(btn);
+    }
+    bar.replaceChildren(frag);
+  }
+
+  function rememberIptvChannel(ch) {
+    if (!ch || !ch.id) return;
+    const prefs = loadCinemaPrefs();
+    const rec = Array.isArray(prefs.recentIptv) ? prefs.recentIptv : [];
+    const next = [{ id: ch.id, name: ch.name }].concat(rec.filter((x) => x.id !== ch.id)).slice(0, 10);
+    saveCinemaPrefs({ recentIptv: next });
+    renderIptvRecentBar();
+  }
+
+  function stepIptvChannel(delta) {
+    const list = iptvVisibleChannels.length ? iptvVisibleChannels : state.iptv.channels;
+    if (!list.length) return;
+    const curId = state.iptv.currentChannel ? state.iptv.currentChannel.id : "";
+    let idx = list.findIndex((c) => c.id === curId);
+    if (idx < 0) idx = 0;
+    else idx = (idx + delta + list.length) % list.length;
+    playIptvChannel(list[idx], 0);
   }
 
   let iptvLoadSeq = 0;
@@ -34,6 +351,7 @@
       state.iptv.channels = data.channels || [];
       state.iptv.favorites = data.favorites || [];
       $("#iptv-source-select").value = state.iptv.activeSource;
+      renderIptvRecentBar();
       renderIptvGroups();
       renderIptvChannels();
       if (favoriteId && viewSeq === favoriteViewSeq && state.activePage === "anime") {
@@ -79,6 +397,7 @@
       list = list.filter((c) => c.group === state.iptv.activeGroup);
     }
     if (q) list = list.filter((c) => c.name.toLowerCase().includes(q) || c.group.toLowerCase().includes(q));
+    iptvVisibleChannels = list.slice(0, 300);
 
     _lastActiveIptvBtn = null;
     box.innerHTML = "";
@@ -88,7 +407,7 @@
     }
 
     const frag = document.createDocumentFragment();
-    for (const ch of list.slice(0, 300)) {
+    for (const ch of iptvVisibleChannels) {
       const isCur = state.iptv.currentChannel && state.iptv.currentChannel.id === ch.id;
       const btn = document.createElement("button");
       btn.className = `iptv-ch-btn ${isCur ? "active" : ""}`;
@@ -152,13 +471,20 @@
     }
 
     _syncActiveIptvChannelO1(ch.id);
+    rememberIptvChannel(ch);
 
     const rawUrl = ch.urls[safeIdx];
     const proxyUrl = `/api/iptv/stream?url=${encodeURIComponent(rawUrl)}`;
     const video = $("#iptv-video");
 
+    const markLive = () => {
+      $("#iptv-now-status").textContent = `直播中 · ${ch.group}`;
+      $("#iptv-live-dot")?.classList.remove("hidden");
+    };
+
     const tryNextLine = (reason) => {
       if (state.iptv.currentChannel?.id !== ch.id || state.iptv.lineIndex !== safeIdx) return;
+      $("#iptv-live-dot")?.classList.add("hidden");
       if (safeIdx + 1 < ch.urls.length) {
         $("#iptv-now-status").textContent = `线路 ${safeIdx + 1} 不可用，自动切换线路 ${safeIdx + 2}...`;
         playIptvChannel(ch, safeIdx + 1);
@@ -182,7 +508,7 @@
       hls.loadSource(proxyUrl);
       hls.attachMedia(video);
       hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
-        $("#iptv-now-status").textContent = `直播中 · ${ch.group}`;
+        markLive();
         video.play().catch(() => {});
       });
       hls.on(window.Hls.Events.ERROR, (_, data) => {
@@ -195,13 +521,14 @@
     } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
       video.src = proxyUrl;
       video.onloadedmetadata = () => {
-        $("#iptv-now-status").textContent = `直播中 · ${ch.group}`;
+        markLive();
         video.play().catch(() => {});
       };
       video.onerror = () => tryNextLine("格式不支持或源失效");
     } else {
       video.src = proxyUrl;
       video.play().catch(() => {});
+      markLive();
     }
   }
 
@@ -233,6 +560,8 @@
     clearTimeout(_iptvSearchTimer);
     _iptvSearchTimer = setTimeout(renderIptvChannels, 150);
   });
+  $("#btn-iptv-prev-ch")?.addEventListener("click", () => stepIptvChannel(-1));
+  $("#btn-iptv-next-ch")?.addEventListener("click", () => stepIptvChannel(1));
   $("#btn-iptv-next-line")?.addEventListener("click", () => {
     if (state.iptv.currentChannel) playIptvChannel(state.iptv.currentChannel, state.iptv.lineIndex + 1);
   });
@@ -267,6 +596,7 @@
     series: null,
     epIdx: -1,
     epRangeStart: 0,
+    epReversed: false,
     hls: null,
     playSeq: 0,
     lastSaveTs: 0,
@@ -397,7 +727,10 @@
         duration: dur,
       }),
     }).then((r) => {
-      if (r?.history) dramaState.history = r.history;
+      if (r?.history) {
+        dramaState.history = r.history;
+        if (typeof renderContinueWatchingRail === "function") renderContinueWatchingRail();
+      }
     }).catch(() => {});
   }
 
@@ -413,11 +746,12 @@
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">${msg}</div>`;
       return;
     }
-    grid.innerHTML = "";
+    const frag = document.createDocumentFragment();
     list.forEach((it, idx) => {
       const card = document.createElement("div");
       card.className = "drama-card";
       const rankNum = it.rank || (dramaState.view === "discover" && dramaState.source === "hongguo" && dramaState.category.startsWith("hot-") && idx < 10 ? idx + 1 : 0);
+      const prog = mode === "history" ? cinemaFormatProgress(it.position, it.duration) : { pct: 0, text: "" };
       const epText = mode === "history"
         ? `看到第 ${it.ep_index || 1} 集${it.position > 5 ? ` · ${fmtTime(it.position)}` : ""}`
         : (it.episode_label || (it.total_episodes ? `全 ${it.total_episodes} 集` : ""));
@@ -426,23 +760,28 @@
         : ((it.tags && it.tags.length) ? it.tags.join(" · ") : (it.heat || it.intro || it.source_label || ""));
       card.innerHTML = `
         <div class="drama-poster-wrap">
-          ${it.cover ? `<img src="${escapeHtml(it.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" />` : `<div class="drama-poster-fallback">🎬</div>`}
+          ${it.cover ? `<img src="${escapeHtml(it.cover)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />` : `<div class="drama-poster-fallback">🎬</div>`}
+          <span class="cinema-card-play-overlay" aria-hidden="true">▶</span>
           ${rankNum ? `<span class="drama-badge-rank">#${rankNum}</span>` : ""}
           <span class="drama-badge-src">${escapeHtml(it.source_label || it.source || "短剧")}</span>
           ${epText ? `<div class="drama-badge-ep"><span>${escapeHtml(epText)}</span></div>` : ""}
+          ${prog.pct > 0 ? `<div class="cinema-card-progress"><span style="width:${prog.pct}%"></span></div>` : ""}
         </div>
         <div class="drama-card-body">
           <div class="drama-card-title">${escapeHtml(it.title)}</div>
           <div class="drama-card-sub">${escapeHtml(subText)}</div>
         </div>
       `;
+      const img = card.querySelector("img");
+      if (img) cinemaAttachImgFade(img, "🎬");
       card.addEventListener("click", () => {
         const startEp = mode === "history" ? Math.max(0, (Number(it.ep_index) || 1) - 1) : 0;
         const resumeSec = mode === "history" ? (Number(it.position) || 0) : 0;
         openDramaSeries(it.id, { fallbackCard: it, startEp, resumeSec });
       });
-      grid.appendChild(card);
+      frag.appendChild(card);
     });
+    grid.replaceChildren(frag);
   }
 
   function renderDramaGenres(genres = []) {
@@ -477,7 +816,7 @@
     const moreWrap = $("#drama-more-wrap");
     $("#drama-hg-cats")?.classList.toggle("hidden", dramaState.source !== "hongguo");
     if (!append && grid) {
-      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">正在拉取片单...</div>`;
+      cinemaRenderSkeletons(grid, 10);
     }
     if (meta) meta.textContent = "加载中...";
     try {
@@ -519,7 +858,7 @@
     const src = $("#drama-search-source")?.value || "all";
     const grid = $("#drama-grid");
     const meta = $("#drama-result-meta");
-    if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">正在全源检索「${escapeHtml(kw)}」...</div>`;
+    if (grid) cinemaRenderSkeletons(grid, 10);
     if (meta) meta.textContent = `正在检索「${kw}」...`;
     try {
       const d = await api(`/api/drama/search?q=${encodeURIComponent(kw)}&source=${encodeURIComponent(src)}`);
@@ -588,18 +927,22 @@
       rangesBox.innerHTML = "";
     }
 
-    const slice = eps.slice(dramaState.epRangeStart, dramaState.epRangeStart + chunk);
-    grid.innerHTML = "";
-    slice.forEach((ep, offset) => {
-      const idx = dramaState.epRangeStart + offset;
+    const sortBtn = $("#btn-dp-ep-sort");
+    if (sortBtn) sortBtn.textContent = dramaState.epReversed ? "⇅ 倒序" : "⇅ 正序";
+    const indexed = eps.map((ep, idx) => ({ ep, idx }));
+    if (dramaState.epReversed) indexed.reverse();
+    const slice = indexed.slice(dramaState.epRangeStart, dramaState.epRangeStart + chunk);
+    const frag = document.createDocumentFragment();
+    slice.forEach(({ ep, idx }) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `drama-ep-btn ${idx === dramaState.epIdx ? "active" : ""} ${ep.locked ? "locked" : ""}`;
       btn.textContent = String(ep.vid_index || idx + 1);
       btn.title = ep.title || `第 ${idx + 1} 集`;
       btn.addEventListener("click", () => playDramaEpisode(idx, 0));
-      grid.appendChild(btn);
+      frag.appendChild(btn);
     });
+    grid.replaceChildren(frag);
   }
 
   let _dramaCommentsSeq = 0;
@@ -635,7 +978,8 @@
     if (!ep) return;
     const seq = ++dramaState.playSeq;
     dramaState.epIdx = safeIdx;
-    dramaState.epRangeStart = Math.floor(safeIdx / 30) * 30;
+    const dispPos = dramaState.epReversed ? (s.episodes.length - 1 - safeIdx) : safeIdx;
+    dramaState.epRangeStart = Math.floor(dispPos / 30) * 30;
     renderDramaEpisodes();
 
     if ($("#dp-ep-badge")) $("#dp-ep-badge").textContent = `第 ${ep.vid_index || safeIdx + 1} / ${s.episodes.length} 集`;
@@ -945,9 +1289,26 @@
       });
 
       $("#dp-speed")?.addEventListener("change", (e) => {
+        const val = Number(e.target.value || 1);
+        saveCinemaPrefs({ speed: val });
         const v = $("#drama-video");
-        if (v) v.playbackRate = Number(e.target.value || 1);
+        if (v) v.playbackRate = val;
+        cinemaShowOsd($("#dp-osd"), `倍速 ${val}x`);
       });
+
+      $("#btn-dp-ep-sort")?.addEventListener("click", () => {
+        dramaState.epReversed = !dramaState.epReversed;
+        dramaState.epRangeStart = 0;
+        renderDramaEpisodes();
+      });
+
+      const dpPrefs = loadCinemaPrefs();
+      if ($("#dp-speed") && dpPrefs.speed) $("#dp-speed").value = String(dpPrefs.speed);
+      if ($("#dp-autonext")) $("#dp-autonext").checked = dpPrefs.autonext !== false;
+      $("#dp-autonext")?.addEventListener("change", (e) => {
+        saveCinemaPrefs({ autonext: !!e.target.checked });
+      });
+      cinemaAttachDoubleTap($("#drama-video"), $("#dp-osd"));
 
       $("#dp-quality")?.addEventListener("change", () => {
         const v = $("#drama-video");
@@ -1002,18 +1363,23 @@
         if (e.key === "ArrowDown" || e.key === "PageDown") {
           e.preventDefault();
           $("#btn-dp-next")?.click();
+          cinemaShowOsd($("#dp-osd"), "⏭ 下一集");
         } else if (e.key === "ArrowUp" || e.key === "PageUp") {
           e.preventDefault();
           $("#btn-dp-prev")?.click();
+          cinemaShowOsd($("#dp-osd"), "⏮ 上一集");
         } else if (e.key === " " && v) {
           e.preventDefault();
-          if (v.paused) v.play().catch(() => {}); else v.pause();
+          if (v.paused) { v.play().catch(() => {}); cinemaShowOsd($("#dp-osd"), "▶ 播放"); }
+          else { v.pause(); cinemaShowOsd($("#dp-osd"), "⏸ 暂停"); }
         } else if (e.key === "ArrowRight" && v) {
           e.preventDefault();
           v.currentTime = Math.min(v.duration || v.currentTime + 5, v.currentTime + 5);
+          cinemaShowOsd($("#dp-osd"), `快进 +5s · ${cinemaFormatSec(v.currentTime)}`);
         } else if (e.key === "ArrowLeft" && v) {
           e.preventDefault();
           v.currentTime = Math.max(0, v.currentTime - 5);
+          cinemaShowOsd($("#dp-osd"), `快退 -5s · ${cinemaFormatSec(v.currentTime)}`);
         }
       });
     }
@@ -1032,7 +1398,7 @@
   }
 
   /* ====== [chunk-module: modules/media-hub.js] ====== */
-  // ================= Multi-Source Media Hub (影视中心多源库) =================
+  // ================= Multi-Source Media Hub (影视中心多源库 · 2.0) =================
   const srcHub = {
     inited: false,
     catalogPosition: null,
@@ -1045,41 +1411,117 @@
     page: 1,
     hasMore: false,
     items: [],
+    history: [],
     detail: null,
+    fallbackCard: null,
     epIdx: -1,
     epRangeStart: 0,
+    epReversed: false,
     variants: [],
     varIdx: 0,
     hls: null,
     playSeq: 0,
+    lastSaveTs: 0,
+    nextPromptCancelled: false,
+    pendingResumeSec: 0,
+    categoriesCache: new Map(),
+    catalogCache: new Map(),
+    resolveCache: new Map(),
   };
 
   const SRC_PROXY_COVER_IDS = new Set([
     "ikanbot", "hanime1", "missav", "huangguoai", "huangguo-video",
     "jinguoduanju", "huangju", "dsd", "yeguo", "heitao", "beabox", "sorani",
   ]);
+  const SRC_CATALOG_TTL = 2 * 60 * 1000;
 
   function destroySourcesHls() {
     if (srcHub.hls) {
-      try { srcHub.hls.destroy(); } catch {}
+      try { srcHub.hls.destroy(); } catch (_) {}
       srcHub.hls = null;
     }
   }
 
+  function hideSrcStageOverlay() {
+    const ov = $("#sp-stage-overlay");
+    if (ov) { ov.classList.add("hidden"); ov.replaceChildren(); }
+  }
+
+  function showSrcStageError(msg, onRetry) {
+    const ov = $("#sp-stage-overlay");
+    if (!ov) return;
+    ov.replaceChildren();
+    const txt = document.createElement("div");
+    txt.textContent = msg;
+    const actions = document.createElement("div");
+    actions.className = "cinema-stage-overlay-actions";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-xs btn-primary cinema-stage-retry-btn";
+    btn.textContent = "↻ 重试当前集";
+    btn.addEventListener("click", () => { hideSrcStageOverlay(); onRetry(); });
+    actions.appendChild(btn);
+    ov.appendChild(txt);
+    ov.appendChild(actions);
+    ov.classList.remove("hidden");
+  }
+
+  function hideSrcNextOverlay() {
+    const ov = $("#sp-next-overlay");
+    if (ov) { ov.classList.add("hidden"); ov.replaceChildren(); }
+  }
+
+  function saveSourceProgressNow() {
+    const det = srcHub.detail;
+    const v = $("#src-video");
+    if (!det || !v || !v.currentSrc || !v.readyState || srcHub.epIdx < 0) return;
+    const ch = (det.chapters || [])[srcHub.epIdx];
+    const source = det.source || "";
+    const sourceId = (det.drama && det.drama.sourceId) || (srcHub.fallbackCard && srcHub.fallbackCard.sourceId) || "";
+    if (!source || !sourceId) return;
+    const pos = Number.isFinite(v.currentTime) ? v.currentTime : 0;
+    const dur = Number.isFinite(v.duration) ? v.duration : 0;
+    api("/api/sources/history", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "save",
+        source,
+        sourceId,
+        source_name: det.source_name || (srcHub.fallbackCard && srcHub.fallbackCard.source_name) || source,
+        title: (det.drama && det.drama.title) || (srcHub.fallbackCard && srcHub.fallbackCard.title) || sourceId,
+        cover: (det.drama && det.drama.cover) || (srcHub.fallbackCard && srcHub.fallbackCard.cover) || "",
+        ep_index: srcHub.epIdx,
+        ep_title: (ch && ch.title) || `第 ${srcHub.epIdx + 1} 集`,
+        position: pos,
+        duration: dur,
+      }),
+    }).then((res) => {
+      if (res && Array.isArray(res.history)) {
+        srcHub.history = res.history;
+        if (typeof renderContinueWatchingRail === "function") renderContinueWatchingRail();
+      }
+    }).catch(() => {});
+  }
+
   function stopSourcesPlayer(restorePosition = false) {
+    saveSourceProgressNow();
     ++srcHub.playSeq;
+    hideSrcStageOverlay();
+    hideSrcNextOverlay();
     $("#src-player-view")?.classList.add("hidden");
     $("#src-lobby-view")?.classList.remove("hidden");
     destroySourcesHls();
     const v = $("#src-video");
     if (v) {
-      try { v.pause(); v.removeAttribute("src"); v.load(); } catch {}
+      v.onloadedmetadata = v.oncanplay = v.onerror = null;
+      try { v.pause(); v.removeAttribute("src"); v.load(); } catch (_) {}
     }
     const position = srcHub.catalogPosition;
     srcHub.catalogPosition = null;
     if (restorePosition && position) {
       const shift = position.card.isConnected ? position.card.offsetTop - position.cardTop : 0;
-      $(".content-scroll").scrollTop = position.scrollTop + shift;
+      const scroller = $(".content-scroll");
+      if (scroller) scroller.scrollTop = position.scrollTop + shift;
     }
   }
 
@@ -1114,13 +1556,23 @@
     try {
       const data = await api("/api/sources/favorites");
       if (revision !== sourceFavoriteRevision) return;
-      sourceFavoriteKeys = new Set(data.sources.map((x) => JSON.stringify([x.source, x.sourceId])));
+      sourceFavoriteKeys = new Set((data.sources || []).map((x) => JSON.stringify([x.source, x.sourceId])));
       sourceFavoritesReady = true;
       syncSourceFavoriteButtons();
     } catch (err) { toast(`读取收藏失败：${err.message}`); }
   }
 
+  async function loadSourceHistory() {
+    try {
+      const data = await api("/api/sources/history");
+      if (data && Array.isArray(data.history)) {
+        srcHub.history = data.history;
+      }
+    } catch (_) {}
+  }
+
   function bindSourceFavorite(btn, item) {
+    if (!btn) return;
     const key = JSON.stringify([item.source, item.sourceId]);
     btn.dataset.sourceFavorite = key;
     btn.dataset.title = item.title;
@@ -1148,13 +1600,13 @@
   function renderSourcePills() {
     const box = $("#src-source-pills");
     if (!box) return;
-    box.innerHTML = "";
+    const frag = document.createDocumentFragment();
     srcHub.sources.forEach((s) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `drama-chip ${s.adult ? "src-ext-chip" : ""} ${srcHub.activeSource === s.id ? "active" : ""}`;
       btn.textContent = s.name;
-      btn.title = s.adult ? `${s.name}（扩展/限制级源）` : s.name;
+      btn.title = s.adult ? `${s.name}（扩展源）` : s.name;
       btn.addEventListener("click", () => {
         srcHub.activeSource = s.id;
         srcHub.activeCategory = "";
@@ -1165,8 +1617,9 @@
         renderSourcePills();
         loadSourceCategoriesAndCatalog();
       });
-      box.appendChild(btn);
+      frag.appendChild(btn);
     });
+    box.replaceChildren(frag);
   }
 
   function renderSourceCards(list, append = false) {
@@ -1176,19 +1629,27 @@
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">暂无内容 · 可切换分类/片源或点击「↻ 刷新」</div>`;
       return;
     }
-    if (!append) grid.innerHTML = "";
+    const histMap = new Map();
+    for (const h of srcHub.history) {
+      histMap.set(`${h.source}:${h.sourceId}`, h);
+    }
+    const frag = document.createDocumentFragment();
     const missingCover = '<div class="drama-poster-fallback" title="暂无封面">🎬</div>';
     list.forEach((it) => {
       const card = document.createElement("div");
       card.className = "drama-card";
       const cov = srcCoverUrl(it.cover, it.source);
       const sub = (it.tags && it.tags.length) ? it.tags.join(" · ") : (it.desc || it.source_name || "");
+      const hEntry = histMap.get(`${it.source}:${it.sourceId}`);
+      const prog = hEntry ? cinemaFormatProgress(hEntry.position, hEntry.duration) : { pct: 0 };
       card.innerHTML = `
         <div class="drama-poster-wrap">
-          ${cov ? `<img src="${escapeHtml(cov)}" alt="" loading="lazy" referrerpolicy="no-referrer" />` : missingCover}
+          ${cov ? `<img src="${escapeHtml(cov)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />` : missingCover}
+          <span class="cinema-card-play-overlay" aria-hidden="true">▶</span>
           <button type="button" class="source-favorite-star"></button>
           <span class="drama-badge-src">${escapeHtml(it.source_name || it.source)}</span>
           ${it.remark ? `<div class="drama-badge-ep"><span>${escapeHtml(it.remark)}</span></div>` : ""}
+          ${prog.pct > 0 ? `<div class="cinema-card-progress"><span style="width:${prog.pct}%"></span></div>` : ""}
         </div>
         <div class="drama-card-body">
           <div class="drama-card-title">${escapeHtml(it.title)}</div>
@@ -1197,18 +1658,23 @@
       `;
       const img = card.querySelector("img");
       if (img) {
-        img.onerror = () => {
-          if (img.getAttribute("src").startsWith("/api/sources/img?")) {
-            img.outerHTML = missingCover;
-          } else {
+        img.dataset.retrySrc = cov;
+        cinemaAttachImgFade(img, "🎬");
+        img.addEventListener("error", () => {
+          const curSrc = img.getAttribute("src") || "";
+          if (!curSrc.startsWith("/api/sources/img?") && it.cover) {
             img.src = `/api/sources/img?${new URLSearchParams({ url: it.cover, source: it.source })}`;
+          } else {
+            img.outerHTML = missingCover;
           }
-        };
+        }, { once: true });
       }
       card.addEventListener("click", () => openSourceDetail(it.source, it.sourceId, it, card));
       bindSourceFavorite(card.querySelector(".source-favorite-star"), it);
-      grid.appendChild(card);
+      frag.appendChild(card);
     });
+    if (!append) grid.replaceChildren(frag);
+    else grid.appendChild(frag);
     syncSourceFavoriteButtons();
   }
 
@@ -1217,10 +1683,7 @@
       const d = await api("/api/sources/list");
       srcHub.sources = d.sources || [];
       const pill = $("#src-count-pill");
-      if (pill) {
-        pill.textContent = `${srcHub.sources.length} 个可选源`;
-
-      }
+      if (pill) pill.textContent = `${srcHub.sources.length} 个可选源`;
       if (!srcHub.sources.some((s) => s.id === srcHub.activeSource) && srcHub.sources.length) {
         srcHub.activeSource = srcHub.sources[0].id;
       }
@@ -1230,63 +1693,97 @@
     }
   }
 
+  function _renderSourceCatPills(cats, catBox) {
+    if (!cats.length || !catBox) return;
+    if (!cats.some((c) => c.id === srcHub.activeCategory)) {
+      srcHub.activeCategory = cats[0].id;
+    }
+    catBox.classList.remove("hidden");
+    const frag = document.createDocumentFragment();
+    cats.slice(0, 48).forEach((c) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `drama-sub-chip ${srcHub.activeCategory === c.id ? "active" : ""}`;
+      btn.dataset.scat = c.id;
+      btn.textContent = c.name;
+      btn.addEventListener("click", () => {
+        srcHub.activeCategory = c.id || "";
+        srcHub.page = 1;
+        srcHub.searchQuery = "";
+        $("#btn-src-clear-search")?.classList.add("hidden");
+        catBox.querySelectorAll("[data-scat]").forEach((b) => b.classList.toggle("active", b === btn));
+        loadSourceCatalog(false);
+      });
+      frag.appendChild(btn);
+    });
+    catBox.replaceChildren(frag);
+  }
+
   async function loadSourceCategoriesAndCatalog() {
     const source = srcHub.activeSource;
     const seq = ++srcHub.catalogSeq;
     srcHub.hasMore = false;
-    $("#src-more-wrap").classList.add("hidden");
+    $("#src-more-wrap")?.classList.add("hidden");
     const catBox = $("#src-cat-pills");
     const grid = $("#src-grid");
     const meta = $("#src-meta-text");
-    if (catBox) { catBox.innerHTML = ""; catBox.classList.add("hidden"); }
-    if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">正在拉取片源分类与列表...</div>`;
+    if (catBox && !srcHub.categoriesCache.has(source)) {
+      catBox.replaceChildren();
+      catBox.classList.add("hidden");
+    }
+    if (grid) cinemaRenderSkeletons(grid, 10);
     if (meta) meta.textContent = "加载中...";
 
-    let cats = [];
-    try {
-      const cd = await api(`/api/sources/categories?source=${encodeURIComponent(srcHub.activeSource)}`);
-      cats = cd.categories || [];
-    } catch {}
+    let cats = srcHub.categoriesCache.get(source) || [];
+    if (!cats.length) {
+      try {
+        const cd = await api(`/api/sources/categories?source=${encodeURIComponent(source)}`);
+        cats = cd.categories || [];
+        if (cats.length) srcHub.categoriesCache.set(source, cats);
+      } catch (_) {}
+    }
 
     if (seq !== srcHub.catalogSeq) return;
-    if (cats.length && catBox) {
-      if (!cats.some((c) => c.id === srcHub.activeCategory)) {
-        srcHub.activeCategory = cats[0].id;
-      }
-      catBox.classList.remove("hidden");
-      catBox.innerHTML = cats.slice(0, 48).map((c) => `
-        <button type="button" class="drama-sub-chip ${srcHub.activeCategory === c.id ? "active" : ""}" data-scat="${escapeHtml(c.id)}">${escapeHtml(c.name)}</button>
-      `).join("");
-      catBox.querySelectorAll("[data-scat]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          srcHub.activeCategory = btn.dataset.scat || "";
-          srcHub.page = 1;
-          srcHub.searchQuery = "";
-          $("#btn-src-clear-search")?.classList.add("hidden");
-          catBox.querySelectorAll("[data-scat]").forEach((b) => b.classList.toggle("active", b === btn));
-          loadSourceCatalog(false);
-        });
-      });
-    }
+    _renderSourceCatPills(cats, catBox);
     await loadSourceCatalog(false);
   }
 
   let sourcePageObserver;
-  async function loadSourceCatalog(append = false) {
+  async function loadSourceCatalog(append = false, forceFresh = false) {
     if (append && (srcHub.catalogLoading || !srcHub.hasMore)) return;
     const page = append ? srcHub.page + 1 : 1;
+    const cacheKey = `${srcHub.activeSource}|${srcHub.activeCategory}|${srcHub.searchQuery}|${page}`;
     srcHub.catalogLoading = true;
     const grid = $("#src-grid");
     const meta = $("#src-meta-text");
     const moreWrap = $("#src-more-wrap");
     const moreButton = $("#btn-src-more");
-    moreButton.disabled = true;
-    moreButton.textContent = "加载中…";
+    if (moreButton) { moreButton.disabled = true; moreButton.textContent = "加载中…"; }
     const seq = ++srcHub.catalogSeq;
+
+    const cached = !forceFresh && !append ? srcHub.catalogCache.get(cacheKey) : null;
+    if (cached && Date.now() - cached.ts < SRC_CATALOG_TTL) {
+      const d = cached.data;
+      srcHub.page = page;
+      srcHub.items = d.items || [];
+      srcHub.hasMore = !!d.has_more && srcHub.items.length > 0;
+      renderSourceCards(srcHub.items, false);
+      const sObj = srcHub.sources.find((s) => s.id === srcHub.activeSource);
+      if (meta) {
+        meta.textContent = srcHub.searchQuery
+          ? `${(sObj && sObj.name) || srcHub.activeSource} · 搜索「${srcHub.searchQuery}」共 ${srcHub.items.length} 条`
+          : `${(sObj && sObj.name) || srcHub.activeSource} · 已加载 ${srcHub.items.length} 部（第 ${srcHub.page} 页）`;
+      }
+      moreWrap?.classList.toggle("hidden", !srcHub.hasMore);
+      if (moreButton) { moreButton.disabled = false; moreButton.textContent = "加载下一页"; }
+      srcHub.catalogLoading = false;
+      return;
+    }
+
     if (!append && grid) {
       srcHub.hasMore = false;
-      moreWrap.classList.add("hidden");
-      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">正在加载目录...</div>`;
+      moreWrap?.classList.add("hidden");
+      cinemaRenderSkeletons(grid, 10);
     }
     try {
       const endpoint = srcHub.searchQuery
@@ -1294,6 +1791,12 @@
         : `/api/sources/catalog?source=${encodeURIComponent(srcHub.activeSource)}&category=${encodeURIComponent(srcHub.activeCategory)}&page=${page}`;
       const d = await api(endpoint);
       if (seq !== srcHub.catalogSeq) return;
+      if (!append) {
+        srcHub.catalogCache.set(cacheKey, { ts: Date.now(), data: d });
+        if (srcHub.catalogCache.size > 32) {
+          srcHub.catalogCache.delete(srcHub.catalogCache.keys().next().value);
+        }
+      }
       const seen = new Set(append ? srcHub.items.map((item) => item.sourceId) : []);
       const rows = (d.items || []).filter((item) => {
         if (seen.has(item.sourceId)) return false;
@@ -1304,16 +1807,15 @@
       srcHub.items = append ? srcHub.items.concat(rows) : rows;
       srcHub.hasMore = !!d.has_more && rows.length > 0;
       if (!append || rows.length) renderSourceCards(rows, append);
-      moreButton.textContent = "加载下一页";
+      if (moreButton) moreButton.textContent = "加载下一页";
       const sObj = srcHub.sources.find((s) => s.id === srcHub.activeSource);
       if (meta) {
         meta.textContent = srcHub.searchQuery
-          ? `${sObj?.name || srcHub.activeSource} · 搜索「${srcHub.searchQuery}」共 ${srcHub.items.length} 条`
-          : `${sObj?.name || srcHub.activeSource} · 已加载 ${srcHub.items.length} 部（第 ${srcHub.page} 页）`;
+          ? `${(sObj && sObj.name) || srcHub.activeSource} · 搜索「${srcHub.searchQuery}」共 ${srcHub.items.length} 条`
+          : `${(sObj && sObj.name) || srcHub.activeSource} · 已加载 ${srcHub.items.length} 部（第 ${srcHub.page} 页）`;
       }
       moreWrap?.classList.toggle("hidden", !srcHub.hasMore);
-      if (srcHub.hasMore && sourcePageObserver) {
-        // Recheck the footer even if a short page still fits on screen.
+      if (srcHub.hasMore && sourcePageObserver && moreWrap) {
         sourcePageObserver.unobserve(moreWrap);
         sourcePageObserver.observe(moreWrap);
       }
@@ -1323,12 +1825,12 @@
       if (!append && grid) {
         grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">${escapeHtml(err.message)}</div>`;
       }
-      moreWrap.classList.toggle("hidden", !append);
-      moreButton.textContent = "重试加载下一页";
+      moreWrap?.classList.toggle("hidden", !append);
+      if (moreButton) moreButton.textContent = "重试加载下一页";
     } finally {
       if (seq === srcHub.catalogSeq) {
         srcHub.catalogLoading = false;
-        moreButton.disabled = false;
+        if (moreButton) moreButton.disabled = false;
       }
     }
   }
@@ -1339,6 +1841,8 @@
     const grid = $("#sp-ep-grid");
     if (!det || !grid || !rangesBox) return;
     const chs = det.chapters || [];
+    const sortBtn = $("#btn-sp-ep-sort");
+    if (sortBtn) sortBtn.textContent = srcHub.epReversed ? "⇅ 倒序" : "⇅ 正序";
     const chunk = 40;
     const totalChunks = Math.max(1, Math.ceil(chs.length / chunk));
     if (srcHub.epRangeStart >= chs.length) srcHub.epRangeStart = 0;
@@ -1347,7 +1851,7 @@
       rangesBox.innerHTML = Array.from({ length: totalChunks }, (_, ci) => {
         const a = ci * chunk;
         const b = Math.min(chs.length, a + chunk);
-        return `<button type="button" class="drama-range-btn ${srcHub.epRangeStart === a ? "active" : ""}" data-sr="${a}">${a + 1}-${b}</button>`;
+        return `<button type="button" class="cinema-ep-range-btn ${srcHub.epRangeStart === a ? "active" : ""}" data-sr="${a}">${a + 1}-${b}</button>`;
       }).join("");
       rangesBox.querySelectorAll("[data-sr]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -1359,18 +1863,20 @@
       rangesBox.innerHTML = "";
     }
 
-    const slice = chs.slice(srcHub.epRangeStart, srcHub.epRangeStart + chunk);
-    grid.innerHTML = "";
-    slice.forEach((ch, off) => {
-      const idx = srcHub.epRangeStart + off;
+    const indexed = chs.map((ch, idx) => ({ ch, idx }));
+    if (srcHub.epReversed) indexed.reverse();
+    const slice = indexed.slice(srcHub.epRangeStart, srcHub.epRangeStart + chunk);
+    const frag = document.createDocumentFragment();
+    slice.forEach(({ ch, idx }) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `drama-ep-btn ${idx === srcHub.epIdx ? "active" : ""}`;
       btn.textContent = ch.title || String(ch.currentEpisode || idx + 1);
       btn.title = ch.title || `第 ${idx + 1} 集`;
-      btn.addEventListener("click", () => playSourceChapter(idx));
-      grid.appendChild(btn);
+      btn.addEventListener("click", () => playSourceChapter(idx, 0));
+      frag.appendChild(btn);
     });
+    grid.replaceChildren(frag);
   }
 
   function renderSourceVariants() {
@@ -1378,39 +1884,77 @@
     if (!bar) return;
     if (!srcHub.variants || srcHub.variants.length <= 1) {
       bar.classList.add("hidden");
-      bar.innerHTML = "";
+      bar.replaceChildren();
       return;
     }
     bar.classList.remove("hidden");
-    bar.innerHTML = `<span class="muted-text" style="font-size:12px;">线路/清晰度：</span>` + srcHub.variants.map((v, i) => `
-      <button type="button" class="drama-sub-chip ${i === srcHub.varIdx ? "active" : ""}" data-svar="${i}">${escapeHtml(v.label || `线路 ${i + 1}`)}</button>
-    `).join("");
-    bar.querySelectorAll("[data-svar]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const vi = Number(btn.dataset.svar || 0);
-        playSourceVariant(vi);
-      });
+    const frag = document.createDocumentFragment();
+    const lbl = document.createElement("span");
+    lbl.className = "muted-text";
+    lbl.style.fontSize = "12px";
+    lbl.textContent = "线路/清晰度：";
+    frag.appendChild(lbl);
+    srcHub.variants.forEach((v, i) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `drama-sub-chip ${i === srcHub.varIdx ? "active" : ""}`;
+      btn.textContent = v.label || `线路 ${i + 1}`;
+      btn.addEventListener("click", () => playSourceVariant(i, srcHub.pendingResumeSec));
+      frag.appendChild(btn);
+    });
+    bar.replaceChildren(frag);
+  }
+
+  function _resolveSrcChapterCached(det, idx) {
+    const ch = (det.chapters || [])[idx];
+    if (!ch) return Promise.reject(new Error("无效集数"));
+    const dramaId = (det.drama && det.drama.id) || `${det.source}:${(det.drama && det.drama.sourceId) || ""}`;
+    const ck = `${det.source}|${dramaId}|${idx}`;
+    const hit = srcHub.resolveCache.get(ck);
+    if (hit && Date.now() - hit.ts < 8 * 60 * 1000) return Promise.resolve(hit.data);
+    return api("/api/sources/resolve", {
+      method: "POST",
+      body: JSON.stringify({
+        source: det.source,
+        dramaId,
+        chapter: ch,
+        index: idx,
+      }),
+    }).then((med) => {
+      srcHub.resolveCache.set(ck, { ts: Date.now(), data: med });
+      if (srcHub.resolveCache.size > 32) {
+        srcHub.resolveCache.delete(srcHub.resolveCache.keys().next().value);
+      }
+      return med;
     });
   }
 
-  async function playSourceVariant(vi) {
+  function _prefetchNextSourceChapter(det, curIdx) {
+    if (!det || !det.chapters || curIdx + 1 >= det.chapters.length) return;
+    _resolveSrcChapterCached(det, curIdx + 1).catch(() => {});
+  }
+
+  async function playSourceVariant(vi, resumeSec = 0) {
     const vObj = srcHub.variants[vi];
     const video = $("#src-video");
     const loadEl = $("#sp-loading");
     if (!vObj || !video) return;
     video.onloadedmetadata = video.oncanplay = video.onerror = null;
     srcHub.varIdx = vi;
+    srcHub.pendingResumeSec = resumeSec || 0;
     renderSourceVariants();
     destroySourcesHls();
+    hideSrcStageOverlay();
+    hideSrcNextOverlay();
 
     const q = new URLSearchParams({ url: vObj.url });
-    if (srcHub.detail?.source === "beabox") q.set("source", "beabox");
+    if (srcHub.detail && srcHub.detail.source === "beabox") q.set("source", "beabox");
     if (vObj.referer) q.set("referer", vObj.referer);
     if (vObj.userAgent) q.set("ua", vObj.userAgent);
-    if (srcHub.credentials?.cookie) q.set("cookie", srcHub.credentials.cookie);
+    if (srcHub.credentials && srcHub.credentials.cookie) q.set("cookie", srcHub.credentials.cookie);
     const streamUrl = `/api/sources/stream?${q.toString()}`;
     const isHls = vObj.format === "hls" || /\.m3u8(?:$|\?)/i.test(vObj.url);
-    const speed = Number($("#sp-speed")?.value || 1);
+    const speed = Number(($("#sp-speed") && $("#sp-speed").value) || loadCinemaPrefs().speed || 1);
     const seq = srcHub.playSeq;
 
     if (loadEl) loadEl.classList.remove("hidden");
@@ -1418,7 +1962,11 @@
       if (seq !== srcHub.playSeq) return;
       if (loadEl) loadEl.classList.add("hidden");
       video.playbackRate = speed;
+      if (resumeSec > 3 && (!Number.isFinite(video.duration) || resumeSec < video.duration - 8)) {
+        try { video.currentTime = resumeSec; } catch (_) {}
+      }
       video.play().catch(() => {});
+      _prefetchNextSourceChapter(srcHub.detail, srcHub.epIdx);
     };
 
     if (isHls) await loadHls();
@@ -1430,13 +1978,13 @@
       hls.attachMedia(video);
       hls.on(window.Hls.Events.MANIFEST_PARSED, onReady);
       hls.on(window.Hls.Events.ERROR, (_, errData) => {
-        if (errData?.fatal) {
+        if (errData && errData.fatal) {
           if (loadEl) loadEl.classList.add("hidden");
           if (srcHub.varIdx + 1 < srcHub.variants.length) {
             toast("当前线路失败，自动切换下一条线路...");
-            playSourceVariant(srcHub.varIdx + 1);
+            playSourceVariant(srcHub.varIdx + 1, video.currentTime || resumeSec);
           } else {
-            toast("播放流加载失败，可切换其他线路或片源");
+            showSrcStageError("播放流加载失败，可点击重试或切换片源", () => playSourceChapter(srcHub.epIdx, video.currentTime || resumeSec));
           }
         }
       });
@@ -1445,23 +1993,61 @@
       video.oncanplay = () => { if (seq === srcHub.playSeq && loadEl) loadEl.classList.add("hidden"); };
       video.onerror = () => {
         if (seq !== srcHub.playSeq || srcHub.varIdx !== vi) return;
-        if (vi + 1 < srcHub.variants.length) return playSourceVariant(vi + 1);
+        if (vi + 1 < srcHub.variants.length) return playSourceVariant(vi + 1, resumeSec);
         if (loadEl) loadEl.classList.add("hidden");
-        toast("当前线路无法起播，请切换其他片源");
+        showSrcStageError("当前线路无法起播，可点击重试或切换片源", () => playSourceChapter(srcHub.epIdx, resumeSec));
       };
       video.src = streamUrl;
       video.load();
     }
   }
 
-  async function playSourceChapter(idx) {
+  function _updateSrcNextOverlay() {
+    const v = $("#src-video");
+    const ov = $("#sp-next-overlay");
     const det = srcHub.detail;
-    if (!det || !det.chapters?.length) return;
+    if (!v || !ov || !det || !det.chapters) return;
+    const autoOn = !$("#sp-autonext") || $("#sp-autonext").checked;
+    const hasNext = srcHub.epIdx + 1 < det.chapters.length;
+    const rem = Number.isFinite(v.duration) ? v.duration - v.currentTime : 999;
+    if (autoOn && hasNext && !srcHub.nextPromptCancelled && v.duration > 30 && rem > 0 && rem <= 12) {
+      const nextCh = det.chapters[srcHub.epIdx + 1];
+      const nextLabel = (nextCh && nextCh.title) || `第 ${srcHub.epIdx + 2} 集`;
+      ov.replaceChildren();
+      const txt = document.createElement("span");
+      txt.className = "cinema-next-overlay-txt";
+      txt.innerHTML = `即将连播 <strong>${escapeHtml(nextLabel)}</strong> · ${Math.ceil(rem)}s`;
+      const goBtn = document.createElement("button");
+      goBtn.type = "button";
+      goBtn.className = "btn btn-xs btn-primary";
+      goBtn.textContent = "立即播放";
+      goBtn.addEventListener("click", () => playSourceChapter(srcHub.epIdx + 1, 0));
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "btn btn-xs btn-soft";
+      cancelBtn.textContent = "取消";
+      cancelBtn.addEventListener("click", () => { srcHub.nextPromptCancelled = true; hideSrcNextOverlay(); });
+      ov.appendChild(txt);
+      ov.appendChild(goBtn);
+      ov.appendChild(cancelBtn);
+      ov.classList.remove("hidden");
+    } else if (rem > 14 || !hasNext) {
+      hideSrcNextOverlay();
+    }
+  }
+
+  async function playSourceChapter(idx, resumeSec = 0) {
+    const det = srcHub.detail;
+    if (!det || !det.chapters || !det.chapters.length) return;
     const safeIdx = Math.max(0, Math.min(det.chapters.length - 1, idx));
     const ch = det.chapters[safeIdx];
     const seq = ++srcHub.playSeq;
     srcHub.epIdx = safeIdx;
-    srcHub.epRangeStart = Math.floor(safeIdx / 40) * 40;
+    srcHub.nextPromptCancelled = false;
+    const dispPos = srcHub.epReversed ? (det.chapters.length - 1 - safeIdx) : safeIdx;
+    srcHub.epRangeStart = Math.floor(dispPos / 40) * 40;
+    hideSrcStageOverlay();
+    hideSrcNextOverlay();
     renderSourceEpisodes();
 
     if ($("#sp-ep-badge")) $("#sp-ep-badge").textContent = ch.title || `第 ${safeIdx + 1} 集`;
@@ -1471,52 +2057,67 @@
     if (loadTxt) loadTxt.textContent = `正在解析「${ch.title || `第 ${safeIdx + 1} 集`}」播放地址...`;
 
     try {
-      const med = await api("/api/sources/resolve", {
-        method: "POST",
-        body: JSON.stringify({
-          source: det.source,
-          dramaId: det.drama?.id || `${det.source}:${det.drama?.sourceId || ""}`,
-          chapter: ch,
-          index: safeIdx,
-        }),
-      });
+      const med = await _resolveSrcChapterCached(det, safeIdx);
       if (seq !== srcHub.playSeq) return;
       srcHub.credentials = med.credentials || null;
       srcHub.variants = med.variants || (med.url ? [{ url: med.url, format: med.format, referer: med.referer, userAgent: med.userAgent, label: "默认线路" }] : []);
       if (!srcHub.variants.length) throw new Error("未解析到有效播放线路");
-      playSourceVariant(0);
+      playSourceVariant(0, resumeSec);
     } catch (err) {
       if (seq !== srcHub.playSeq) return;
       if (loadEl) loadEl.classList.add("hidden");
-      toast(`解析播放失败：${err.message}`);
+      showSrcStageError(`解析失败：${err.message}`, () => playSourceChapter(safeIdx, resumeSec));
     }
   }
 
-  async function openSourceDetail(srcId, sourceId, fallbackCard, card = null) {
+  async function openSourceDetail(srcId, sourceId, fallbackCard, card = null, opts = null) {
     const scroller = $(".content-scroll");
-    srcHub.catalogPosition = card ? { card, cardTop: card.offsetTop, scrollTop: scroller.scrollTop } : null;
-    bindSourceFavorite($("#btn-sp-favorite"), { ...fallbackCard, source: srcId, sourceId });
+    srcHub.catalogPosition = card && scroller ? { card, cardTop: card.offsetTop, scrollTop: scroller.scrollTop } : null;
+    srcHub.fallbackCard = Object.assign({}, fallbackCard || {}, { source: srcId, sourceId });
+    bindSourceFavorite($("#btn-sp-favorite"), srcHub.fallbackCard);
     syncSourceFavoriteButtons();
     $("#src-lobby-view")?.classList.add("hidden");
     $("#src-player-view")?.classList.remove("hidden");
-    scroller.scrollTop = 0;
+    if (scroller) scroller.scrollTop = 0;
+    const amb = $("#sp-ambient");
+    if (amb) {
+      const cov = srcCoverUrl((fallbackCard && fallbackCard.cover) || "", srcId);
+      amb.style.backgroundImage = cov ? `url("${cov.replace(/"/g, "")}")` : "none";
+    }
     const loadEl = $("#sp-loading");
     const loadTxt = $("#sp-loading-text");
     if (loadEl) loadEl.classList.remove("hidden");
     if (loadTxt) loadTxt.textContent = "正在拉取剧集详情与分集...";
-    if ($("#sp-title")) $("#sp-title").textContent = fallbackCard?.title || "加载中...";
-    if ($("#sp-src-badge")) $("#sp-src-badge").textContent = fallbackCard?.source_name || srcId;
+    if ($("#sp-title")) $("#sp-title").textContent = (fallbackCard && fallbackCard.title) || "加载中...";
+    if ($("#sp-src-badge")) $("#sp-src-badge").textContent = (fallbackCard && fallbackCard.source_name) || srcId;
 
     const seq = ++srcHub.playSeq;
     try {
       const det = await api(`/api/sources/detail?source=${encodeURIComponent(srcId)}&id=${encodeURIComponent(sourceId)}`);
       if (seq !== srcHub.playSeq) return;
       srcHub.detail = det;
-      if ($("#sp-title")) $("#sp-title").textContent = det.drama?.title || fallbackCard?.title || sourceId;
+      if ($("#sp-title")) $("#sp-title").textContent = (det.drama && det.drama.title) || (fallbackCard && fallbackCard.title) || sourceId;
       if ($("#sp-src-badge")) $("#sp-src-badge").textContent = det.source_name || srcId;
-      if ($("#sp-desc")) $("#sp-desc").textContent = det.drama?.desc || fallbackCard?.desc || "";
-      if (!det.chapters?.length) throw new Error("该片暂无可播分集");
-      await playSourceChapter(0);
+      if ($("#sp-desc")) $("#sp-desc").textContent = (det.drama && det.drama.desc) || (fallbackCard && fallbackCard.desc) || "";
+      if (amb && det.drama && det.drama.cover) {
+        const cov = srcCoverUrl(det.drama.cover, srcId);
+        amb.style.backgroundImage = cov ? `url("${cov.replace(/"/g, "")}")` : "none";
+      }
+      if (!det.chapters || !det.chapters.length) throw new Error("该片暂无可播分集");
+
+      let startEp = opts && Number.isFinite(opts.startEp) ? Math.max(0, opts.startEp) : -1;
+      let resumeSec = opts && Number.isFinite(opts.resumeSec) ? Math.max(0, opts.resumeSec) : 0;
+      if (startEp < 0) {
+        const hist = srcHub.history.find((h) => h.source === srcId && h.sourceId === sourceId);
+        if (hist) {
+          startEp = Math.max(0, Math.min(det.chapters.length - 1, Number(hist.ep_index) || 0));
+          resumeSec = Number(hist.position) || 0;
+          if (resumeSec > 5) toast(`已续播上次进度：${cinemaFormatSec(resumeSec)}`);
+        } else {
+          startEp = 0;
+        }
+      }
+      await playSourceChapter(startEp, resumeSec);
     } catch (err) {
       if (seq !== srcHub.playSeq) return;
       if (loadEl) loadEl.classList.add("hidden");
@@ -1525,29 +2126,49 @@
     }
   }
 
+  async function searchInSourcesHub(keyword) {
+    const kw = String(keyword || "").trim();
+    if (!kw) return;
+    setMediaHubMode("sources");
+    if (!srcHub.sources.length) await loadSourcesList();
+    srcHub.searchQuery = kw;
+    srcHub.page = 1;
+    const inp = $("#src-search-input");
+    if (inp) inp.value = kw;
+    $("#btn-src-clear-search")?.classList.remove("hidden");
+    await loadSourceCatalog(false, true);
+  }
+
   async function initSourcesHub() {
-    loadSourceFavorites();
+    Promise.all([loadSourceFavorites(), loadSourceHistory()]).catch(() => {});
     if (!srcHub.inited) {
       srcHub.inited = true;
+      const prefs = loadCinemaPrefs();
+      if ($("#sp-speed") && prefs.speed) $("#sp-speed").value = String(prefs.speed);
+      if ($("#sp-autonext")) $("#sp-autonext").checked = prefs.autonext !== false;
+
       const cols = $("#src-grid-columns");
       const grid = $("#src-grid");
       try {
         const saved = localStorage.getItem("novanas.sourceGridColumns");
-        if (["2", "3", "4"].includes(saved)) cols.value = saved;
-      } catch {}
-      grid.style.setProperty("--source-columns", cols.value);
-      cols.addEventListener("change", () => {
+        if (cols && ["2", "3", "4"].includes(saved)) cols.value = saved;
+      } catch (_) {}
+      if (grid && cols) {
         grid.style.setProperty("--source-columns", cols.value);
-        try { localStorage.setItem("novanas.sourceGridColumns", cols.value); } catch {}
-      });
+        cols.addEventListener("change", () => {
+          grid.style.setProperty("--source-columns", cols.value);
+          try { localStorage.setItem("novanas.sourceGridColumns", cols.value); } catch (_) {}
+        });
+      }
       $("#src-search-form")?.addEventListener("submit", (e) => {
         e.preventDefault();
         const kw = ($("#src-search-input")?.value || "").trim();
         if (!kw) return;
+        cinemaAddRecentSearch(kw);
         srcHub.searchQuery = kw;
         srcHub.page = 1;
         $("#btn-src-clear-search")?.classList.remove("hidden");
-        loadSourceCatalog(false);
+        loadSourceCatalog(false, true);
       });
 
       $("#btn-src-clear-search")?.addEventListener("click", () => {
@@ -1560,12 +2181,12 @@
 
       $("#btn-src-refresh")?.addEventListener("click", () => {
         srcHub.page = 1;
-        loadSourceCatalog(false);
+        loadSourceCatalog(false, true);
       });
 
-      $("#btn-src-more").addEventListener("click", () => loadSourceCatalog(true));
+      $("#btn-src-more")?.addEventListener("click", () => loadSourceCatalog(true));
       const more = $("#src-more-wrap");
-      if ("IntersectionObserver" in window) {
+      if (more && "IntersectionObserver" in window) {
         sourcePageObserver = new IntersectionObserver((entries) => {
           const entry = entries[entries.length - 1];
           if (entry.isIntersecting && more.getClientRects().length) loadSourceCatalog(true);
@@ -1578,31 +2199,68 @@
       });
 
       $("#btn-sp-prev")?.addEventListener("click", () => {
-        if (srcHub.epIdx > 0) playSourceChapter(srcHub.epIdx - 1);
+        if (srcHub.epIdx > 0) playSourceChapter(srcHub.epIdx - 1, 0);
         else toast("已经是第 1 集了");
       });
 
       $("#btn-sp-next")?.addEventListener("click", () => {
-        const tot = srcHub.detail?.chapters?.length || 0;
-        if (srcHub.epIdx + 1 < tot) playSourceChapter(srcHub.epIdx + 1);
+        const tot = (srcHub.detail && srcHub.detail.chapters && srcHub.detail.chapters.length) || 0;
+        if (srcHub.epIdx + 1 < tot) playSourceChapter(srcHub.epIdx + 1, 0);
         else toast("已经是最后一集了");
       });
 
-      $("#sp-speed")?.addEventListener("change", (e) => {
+      $("#btn-sp-skip-intro")?.addEventListener("click", () => {
         const v = $("#src-video");
-        if (v) v.playbackRate = Number(e.target.value || 1);
+        if (!v || !v.readyState) return;
+        const cap = Number.isFinite(v.duration) ? v.duration - 2 : v.currentTime + 85;
+        v.currentTime = Math.min(cap, v.currentTime + 85);
+        cinemaShowOsd($("#sp-osd"), `跳过片头 +85s · ${cinemaFormatSec(v.currentTime)}`);
+      });
+
+      $("#btn-sp-ep-sort")?.addEventListener("click", () => {
+        srcHub.epReversed = !srcHub.epReversed;
+        srcHub.epRangeStart = 0;
+        renderSourceEpisodes();
+      });
+
+      $("#sp-speed")?.addEventListener("change", (e) => {
+        const val = Number(e.target.value || 1);
+        saveCinemaPrefs({ speed: val });
+        const v = $("#src-video");
+        if (v) v.playbackRate = val;
+        cinemaShowOsd($("#sp-osd"), `倍速 ${val}x`);
+      });
+
+      $("#sp-autonext")?.addEventListener("change", (e) => {
+        saveCinemaPrefs({ autonext: !!e.target.checked });
       });
 
       $("#btn-sp-reload")?.addEventListener("click", () => {
-        if (srcHub.epIdx >= 0) playSourceChapter(srcHub.epIdx);
+        const v = $("#src-video");
+        const cur = v && Number.isFinite(v.currentTime) ? v.currentTime : 0;
+        if (srcHub.epIdx >= 0) playSourceChapter(srcHub.epIdx, cur);
       });
 
-      $("#src-video")?.addEventListener("ended", () => {
-        if ($("#sp-autonext")?.checked) {
-          const tot = srcHub.detail?.chapters?.length || 0;
-          if (srcHub.epIdx + 1 < tot) playSourceChapter(srcHub.epIdx + 1);
-        }
-      });
+      const sv = $("#src-video");
+      if (sv) {
+        sv.addEventListener("timeupdate", () => {
+          _updateSrcNextOverlay();
+          const now = Date.now();
+          if (now - srcHub.lastSaveTs > 10000 && !sv.paused && sv.currentTime > 3) {
+            srcHub.lastSaveTs = now;
+            saveSourceProgressNow();
+          }
+        });
+        sv.addEventListener("pause", () => saveSourceProgressNow());
+        sv.addEventListener("ended", () => {
+          hideSrcNextOverlay();
+          if ((!$("#sp-autonext") || $("#sp-autonext").checked) && !srcHub.nextPromptCancelled) {
+            const tot = (srcHub.detail && srcHub.detail.chapters && srcHub.detail.chapters.length) || 0;
+            if (srcHub.epIdx + 1 < tot) playSourceChapter(srcHub.epIdx + 1, 0);
+          }
+        });
+        cinemaAttachDoubleTap(sv, $("#sp-osd"));
+      }
     }
 
     if (!srcHub.sources.length) {
@@ -1612,8 +2270,9 @@
   }
 
   /* ====== [chunk-module: modules/anime.js] ====== */
-  // ================= 2b. Kazumi-Powered Media & Anime Center =================
+  // ================= 2b. Flagship Kazumi-Powered Media & Anime Center 2.0 =================
   const BGM_TAGS = ["全部", "奇幻", "科幻", "恋爱", "搞笑", "悬疑", "战斗", "日常", "治愈", "校园", "异世界", "剧场版"];
+  const _initCinemaPrefs = loadCinemaPrefs();
   const animeState = {
     loaded: false,
     tab: "trending", // trending | calendar | browse | latest | favorites | history | search
@@ -1638,15 +2297,27 @@
     curDetail: null,
     curLineIdx: 0,
     curEpIdx: 0,
+    epRangeStart: 0,
+    epReversed: false,
     hls: null,
     progressTimer: null,
+    triedLines: new Set(),
+    resolveCache: new Map(),
+    nextPromptCancelled: false,
+    // Hero carousel
+    heroItems: [],
+    heroIdx: 0,
+    heroTimer: null,
+    heroHover: false,
     // Danmaku engine state
-    dmEnabled: true,
-    dmOpacity: 0.85,
+    dmEnabled: _initCinemaPrefs.dmEnabled !== false,
+    dmOpacity: Number(_initCinemaPrefs.dmOpacity) || 0.85,
+    dmSize: Number(_initCinemaPrefs.dmSize) || 18,
+    dmArea: Number(_initCinemaPrefs.dmArea) || 75,
     dmComments: [],
     dmCursor: 0,
     dmLastTime: 0,
-    dmTrackBusyUntil: new Array(10).fill(0),
+    dmTrackBusyUntil: new Array(16).fill(0),
     dmTopBusyUntil: new Array(4).fill(0),
     dmBotBusyUntil: new Array(4).fill(0),
   };
@@ -1656,12 +2327,252 @@
     return `/api/anime/img?url=${encodeURIComponent(pic)}`;
   }
 
+  function _updateHubFavBadge(count) {
+    const badge = $("#hub-fav-count");
+    if (!badge) return;
+    const n = Number(count) || 0;
+    if (n > 0) {
+      badge.textContent = n > 99 ? "99+" : String(n);
+      badge.classList.remove("hidden");
+    } else {
+      badge.classList.add("hidden");
+    }
+  }
+
+  // ---------------- Hero Spotlight Carousel ----------------
+  function _stopHeroTimer() {
+    if (animeState.heroTimer) {
+      clearInterval(animeState.heroTimer);
+      animeState.heroTimer = null;
+    }
+  }
+
+  function _startHeroTimer() {
+    _stopHeroTimer();
+    if (animeState.heroItems.length <= 1) return;
+    animeState.heroTimer = setInterval(() => {
+      if (document.hidden || animeState.heroHover) return;
+      if (state.activePage !== "anime" || mediaHubMode !== "vod") return;
+      const lobby = $("#anime-lobby-view");
+      if (!lobby || lobby.classList.contains("hidden")) return;
+      _paintHeroSlide((animeState.heroIdx + 1) % animeState.heroItems.length);
+    }, 8000);
+  }
+
+  function _paintHeroSlide(idx) {
+    const items = animeState.heroItems;
+    if (!items.length) return;
+    const safeIdx = ((idx % items.length) + items.length) % items.length;
+    animeState.heroIdx = safeIdx;
+    const it = items[safeIdx];
+    const posterUrl = it.pic ? animeImgUrl(it.pic) : "";
+    const bg = $("#cinema-hero-bg");
+    if (bg) bg.style.backgroundImage = posterUrl ? `url("${posterUrl.replace(/"/g, "")}")` : "none";
+    const posterEl = $("#cinema-hero-poster");
+    if (posterEl) {
+      if (posterUrl) {
+        posterEl.src = posterUrl;
+        posterEl.style.visibility = "visible";
+      } else {
+        posterEl.style.visibility = "hidden";
+      }
+    }
+    const badge = $("#cinema-hero-badge");
+    if (badge) {
+      const scoreTxt = it.score ? `★ ${Number(it.score).toFixed(1)}` : "";
+      const rankTxt = it.rank ? `Rank #${it.rank}` : `精选 #${safeIdx + 1}`;
+      badge.textContent = [scoreTxt, rankTxt].filter(Boolean).join(" · ") || "🔥 热门精选";
+    }
+    const subMeta = $("#cinema-hero-sub-meta");
+    if (subMeta) subMeta.textContent = it.name_jp && it.name_jp !== it.name ? it.name_jp : (it.date || "");
+    const titleEl = $("#cinema-hero-title");
+    if (titleEl) titleEl.textContent = it.name || "精选番剧";
+    const subEl = $("#cinema-hero-sub");
+    if (subEl) subEl.textContent = it.info || "Bangumi 实时热播榜单 · 一键并发匹配高清播放源与弹幕";
+
+    $$("#cinema-hero-dots .cinema-hero-dot").forEach((d, i) => {
+      d.classList.toggle("active", i === safeIdx);
+    });
+  }
+
+  function renderCinemaHero(list) {
+    const hero = $("#cinema-hero");
+    if (!hero) return;
+    const picks = (list || []).filter((x) => x && x.name).slice(0, 6);
+    if (!picks.length) {
+      hero.classList.add("hidden");
+      _stopHeroTimer();
+      return;
+    }
+    animeState.heroItems = picks;
+    hero.classList.remove("hidden");
+    const dotsBox = $("#cinema-hero-dots");
+    if (dotsBox) {
+      const frag = document.createDocumentFragment();
+      picks.forEach((_, i) => {
+        const dot = document.createElement("button");
+        dot.type = "button";
+        dot.className = "cinema-hero-dot" + (i === 0 ? " active" : "");
+        dot.setAttribute("aria-label", `切换至第 ${i + 1} 张推荐`);
+        dot.addEventListener("click", () => {
+          _paintHeroSlide(i);
+          _startHeroTimer();
+        });
+        frag.appendChild(dot);
+      });
+      dotsBox.replaceChildren(frag);
+    }
+    _paintHeroSlide(animeState.heroIdx >= picks.length ? 0 : animeState.heroIdx);
+    _startHeroTimer();
+  }
+
+  // ---------------- Cross-Hub Continue Watching Rail ----------------
+  function renderContinueWatchingRail() {
+    const section = $("#cinema-continue-section");
+    const rail = $("#cinema-continue-rail");
+    if (!section || !rail) return;
+
+    const merged = [];
+    for (const h of (animeState.userdata && animeState.userdata.history) || []) {
+      merged.push({
+        kind: "vod",
+        tag: "动漫",
+        title: h.name || h.vod_id,
+        cover: h.pic ? animeImgUrl(h.pic) : "",
+        epText: h.ep_title || `第 ${(Number(h.ep_index) || 0) + 1} 集`,
+        position: Number(h.position) || 0,
+        duration: Number(h.duration) || 0,
+        updated_at: Number(h.updated_at) || 0,
+        raw: h,
+      });
+    }
+    const srcHist = (typeof srcHub !== "undefined" && Array.isArray(srcHub.history)) ? srcHub.history : [];
+    for (const h of srcHist) {
+      merged.push({
+        kind: "sources",
+        tag: h.source_name || "多源",
+        title: h.title || h.sourceId,
+        cover: typeof srcCoverUrl === "function" ? srcCoverUrl(h.cover, h.source) : (h.cover || ""),
+        epText: h.ep_title || `第 ${(Number(h.ep_index) || 0) + 1} 集`,
+        position: Number(h.position) || 0,
+        duration: Number(h.duration) || 0,
+        updated_at: Number(h.updated_at) || 0,
+        raw: h,
+      });
+    }
+    const drHist = (typeof dramaState !== "undefined" && Array.isArray(dramaState.history)) ? dramaState.history : [];
+    for (const h of drHist) {
+      merged.push({
+        kind: "drama",
+        tag: h.source_label || "短剧",
+        title: h.title || h.id,
+        cover: h.cover || "",
+        epText: `第 ${Number(h.ep_index) || 1} 集`,
+        position: Number(h.position) || 0,
+        duration: Number(h.duration) || 0,
+        updated_at: Number(h.updated_at) || 0,
+        raw: h,
+      });
+    }
+
+    merged.sort((a, b) => b.updated_at - a.updated_at);
+    const top = merged.slice(0, 15);
+    if (!top.length) {
+      section.classList.add("hidden");
+      rail.replaceChildren();
+      return;
+    }
+    section.classList.remove("hidden");
+    const frag = document.createDocumentFragment();
+    for (const item of top) {
+      const prog = cinemaFormatProgress(item.position, item.duration);
+      const card = document.createElement("div");
+      card.className = "cinema-continue-card";
+      card.innerHTML =
+        `<div class="cinema-continue-thumb">${item.cover ? `<img src="${escapeHtml(item.cover)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />` : "🎬"}</div>` +
+        `<div class="cinema-continue-info">` +
+          `<span class="cinema-continue-tag">${escapeHtml(item.tag)}</span>` +
+          `<div class="cinema-continue-title">${escapeHtml(item.title)}</div>` +
+          `<div class="cinema-continue-meta">${escapeHtml([item.epText, prog.text].filter(Boolean).join(" · "))}</div>` +
+        `</div>` +
+        `<button type="button" class="cinema-continue-remove" aria-label="移除续播记录" title="移除">×</button>` +
+        (prog.pct > 0 ? `<div class="cinema-continue-prog"><span style="width:${prog.pct}%"></span></div>` : "");
+      const img = card.querySelector("img");
+      if (img) cinemaAttachImgFade(img, "🎬");
+
+      card.addEventListener("click", () => {
+        if (item.kind === "vod") {
+          setMediaHubMode("vod");
+          openAnimeDetail(item.raw.source_key, item.raw.vod_id, item.raw);
+        } else if (item.kind === "sources") {
+          setMediaHubMode("sources");
+          openSourceDetail(item.raw.source, item.raw.sourceId, item.raw, null, {
+            startEp: Number(item.raw.ep_index) || 0,
+            resumeSec: Number(item.raw.position) || 0,
+          });
+        } else if (item.kind === "drama") {
+          setMediaHubMode("drama");
+          openDramaSeries(item.raw.id, {
+            fallbackCard: item.raw,
+            startEp: Math.max(0, (Number(item.raw.ep_index) || 1) - 1),
+            resumeSec: Number(item.raw.position) || 0,
+          });
+        }
+      });
+
+      card.querySelector(".cinema-continue-remove")?.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        try {
+          if (item.kind === "vod") {
+            const r = await api("/api/anime/progress", {
+              method: "POST",
+              body: JSON.stringify({ action: "delete", source_key: item.raw.source_key, vod_id: item.raw.vod_id }),
+            });
+            if (r && r.history) animeState.userdata.history = r.history;
+          } else if (item.kind === "sources") {
+            const r = await api("/api/sources/history", {
+              method: "POST",
+              body: JSON.stringify({ action: "delete", source: item.raw.source, sourceId: item.raw.sourceId }),
+            });
+            if (r && r.history && typeof srcHub !== "undefined") srcHub.history = r.history;
+          } else if (item.kind === "drama") {
+            const r = await api("/api/drama/history", {
+              method: "POST",
+              body: JSON.stringify({ action: "delete", id: item.raw.id }),
+            });
+            if (r && r.history && typeof dramaState !== "undefined") dramaState.history = r.history;
+          }
+          renderContinueWatchingRail();
+        } catch (err) {
+          toast("移除失败：" + err.message);
+        }
+      });
+      frag.appendChild(card);
+    }
+    rail.replaceChildren(frag);
+  }
+
+  // ---------------- Enhanced Danmaku Engine ----------------
   function clearDanmakuLayer() {
     const layer = $("#anime-dm-layer");
-    if (layer) layer.innerHTML = "";
+    if (layer) layer.replaceChildren();
     animeState.dmTrackBusyUntil.fill(0);
     animeState.dmTopBusyUntil.fill(0);
     animeState.dmBotBusyUntil.fill(0);
+  }
+
+  function syncDanmakuControlsUI() {
+    const op = Math.round((animeState.dmOpacity || 0.85) * 100);
+    const slider = $("#ap-dm-opacity");
+    const opVal = $("#ap-dm-opacity-val");
+    if (slider) slider.value = String(op);
+    if (opVal) opVal.textContent = `${op}%`;
+    $$("#ap-dm-size-group button").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.dmSize) === animeState.dmSize);
+    });
+    $$("#ap-dm-area-group button").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.dmArea) === animeState.dmArea);
+    });
   }
 
   function spawnDanmakuItem(dm) {
@@ -1669,13 +2580,18 @@
     if (!layer || !animeState.dmEnabled) return;
     const now = performance.now();
     const h = layer.clientHeight || 300;
-    const rowH = window.innerWidth <= 768 ? 22 : 28;
-    const maxScrollRows = Math.max(3, Math.min(10, Math.floor((h * 0.72) / rowH)));
+    const w = layer.clientWidth || 720;
+    const fontSize = window.innerWidth <= 768 ? Math.max(12, animeState.dmSize - 4) : animeState.dmSize;
+    const rowH = fontSize + 10;
+    const areaRatio = Math.max(0.25, Math.min(1, (animeState.dmArea || 75) / 100));
+    const maxScrollRows = Math.max(2, Math.min(16, Math.floor((h * areaRatio) / rowH)));
+
     const el = document.createElement("span");
     el.className = "anime-dm-item";
     el.textContent = dm.s;
     el.style.color = dm.c || "#ffffff";
     el.style.opacity = String(animeState.dmOpacity);
+    el.style.fontSize = `${fontSize}px`;
 
     if (dm.m === 5 || dm.m === 4) {
       const arr = dm.m === 5 ? animeState.dmTopBusyUntil : animeState.dmBotBusyUntil;
@@ -1693,11 +2609,16 @@
         if (animeState.dmTrackBusyUntil[i] <= now) { track = i; break; }
       }
       if (track < 0) return;
-      const dur = Math.max(6.2, Math.min(9.5, 7.6 - (dm.s.length * 0.04)));
-      animeState.dmTrackBusyUntil[track] = now + Math.max(1200, dm.s.length * 140);
+      // Uniform speed relative to actual stage width across phone, desktop, and 72" TV
+      const estWidth = Math.max(60, dm.s.length * fontSize * 0.96);
+      const travel = Math.ceil(w + estWidth + 48);
+      const speedPx = window.innerWidth <= 768 ? 96 : 128;
+      const dur = Math.max(5.5, Math.min(13, travel / speedPx));
+      animeState.dmTrackBusyUntil[track] = now + Math.max(950, (estWidth / speedPx) * 1000 + 260);
       el.classList.add("dm-scroll");
       el.style.top = `${8 + track * rowH}px`;
-      el.style.animationDuration = `${dur}s`;
+      el.style.setProperty("--dm-travel", `-${travel}px`);
+      el.style.animationDuration = `${dur.toFixed(2)}s`;
       el.addEventListener("animationend", () => el.remove());
       layer.appendChild(el);
     }
@@ -1707,10 +2628,14 @@
     if (!animeState.dmEnabled || !animeState.dmComments.length) return;
     if (Math.abs(curTime - animeState.dmLastTime) > 1.8) {
       clearDanmakuLayer();
-      // Binary-like jump to current playback time
-      let idx = 0;
-      while (idx < animeState.dmComments.length && animeState.dmComments[idx].t < curTime - 0.3) idx++;
-      animeState.dmCursor = idx;
+      let lo = 0;
+      let hi = animeState.dmComments.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (animeState.dmComments[mid].t < curTime - 0.3) lo = mid + 1;
+        else hi = mid;
+      }
+      animeState.dmCursor = lo;
     }
     animeState.dmLastTime = curTime;
     let emitted = 0;
@@ -1744,10 +2669,53 @@
           ? `💬 ${res.source || "弹幕"} (${animeState.dmComments.length} 条)`
           : "💬 暂无匹配弹幕（可点🔍换词）";
       }
-    } catch {
+    } catch (_) {
       if (seq !== _animeDmSeq) return;
       if (st) st.textContent = "💬 弹幕加载失败";
     }
+  }
+
+  // ---------------- Player Overlays ----------------
+  function hideAnimeStageOverlay() {
+    const ov = $("#ap-stage-overlay");
+    if (ov) { ov.classList.add("hidden"); ov.replaceChildren(); }
+  }
+
+  function showAnimeStageLoading(msg) {
+    const ov = $("#ap-stage-overlay");
+    if (!ov) return;
+    ov.innerHTML = `<div class="drama-spinner" style="margin-bottom:10px;"></div><div>${escapeHtml(msg || "正在缓冲...")}</div>`;
+    ov.classList.remove("hidden");
+  }
+
+  function showAnimeStageError(msg, onRetry) {
+    const ov = $("#ap-stage-overlay");
+    if (!ov) return;
+    ov.replaceChildren();
+    const txt = document.createElement("div");
+    txt.textContent = msg;
+    const actions = document.createElement("div");
+    actions.className = "cinema-stage-overlay-actions";
+    const retryBtn = document.createElement("button");
+    retryBtn.type = "button";
+    retryBtn.className = "btn btn-xs btn-primary cinema-stage-retry-btn";
+    retryBtn.textContent = "↻ 重试当前线路";
+    retryBtn.addEventListener("click", () => { hideAnimeStageOverlay(); onRetry(); });
+    const switchBtn = document.createElement("button");
+    switchBtn.type = "button";
+    switchBtn.className = "btn btn-xs btn-soft cinema-stage-retry-btn";
+    switchBtn.textContent = "⇄ 换源搜索";
+    switchBtn.addEventListener("click", () => $("#btn-ap-switch-src")?.click());
+    actions.appendChild(retryBtn);
+    actions.appendChild(switchBtn);
+    ov.appendChild(txt);
+    ov.appendChild(actions);
+    ov.classList.remove("hidden");
+  }
+
+  function hideAnimeNextOverlay() {
+    const ov = $("#ap-next-overlay");
+    if (ov) { ov.classList.add("hidden"); ov.replaceChildren(); }
   }
 
   let animePlayVersion = 0;
@@ -1756,13 +2724,16 @@
     clearInterval(animeState.progressTimer);
     animeState.progressTimer = null;
     clearDanmakuLayer();
+    hideAnimeStageOverlay();
+    hideAnimeNextOverlay();
     if (animeState.hls) {
-      try { animeState.hls.destroy(); } catch {}
+      try { animeState.hls.destroy(); } catch (_) {}
       animeState.hls = null;
     }
     const v = $("#anime-video");
     if (v) {
-      try { v.pause(); v.removeAttribute("src"); v.load(); } catch {}
+      v.onloadedmetadata = v.oncanplay = v.onerror = v.onpause = v.onplay = v.ontimeupdate = v.onended = null;
+      try { v.pause(); v.removeAttribute("src"); v.load(); } catch (_) {}
     }
     const ifr = $("#anime-iframe");
     if (ifr) {
@@ -1804,7 +2775,7 @@
         });
       });
     }
-    if ($("#anime-dd-appid")) $("#anime-dd-appid").value = animeState.config?.dandan_appid || "";
+    if ($("#anime-dd-appid")) $("#anime-dd-appid").value = (animeState.config && animeState.config.dandan_appid) || "";
   }
 
   async function loadKazumiShop(force = false) {
@@ -1818,7 +2789,7 @@
         box.innerHTML = `<span class="muted-text" style="font-size:12px;">规则仓库为空</span>`;
         return;
       }
-      box.innerHTML = "";
+      const frag = document.createDocumentFragment();
       for (const r of rules) {
         const card = document.createElement("div");
         card.className = "kz-rule-card";
@@ -1850,11 +2821,71 @@
             btn.disabled = false;
           }
         });
-        box.appendChild(card);
+        frag.appendChild(card);
       }
+      box.replaceChildren(frag);
     } catch (e) {
       box.innerHTML = `<span class="muted-text" style="font-size:12px;">同步失败：${escapeHtml(e.message)}</span>`;
     }
+  }
+
+  function _isVodFav(sourceKey, vodId) {
+    const uid = `${sourceKey}:${vodId}`;
+    return (animeState.userdata.favorites || []).some((x) => `${x.source_key}:${x.vod_id}` === uid);
+  }
+
+  function _createVodCard(it, opts = {}) {
+    const card = document.createElement("div");
+    card.className = "anime-card";
+    const cover = it.pic ? animeImgUrl(it.pic) : (opts.fallbackPic ? animeImgUrl(opts.fallbackPic) : "");
+    const showFav = !!opts.showFav;
+    const isFav = showFav && _isVodFav(it.source_key, it.vod_id);
+    const prog = opts.showProgress ? cinemaFormatProgress(it.position, it.duration) : { pct: 0 };
+    const tl = opts.badgeTL || it.source_name || it.source_key || "影视";
+    const br = opts.badgeBR !== undefined ? opts.badgeBR : (it.remarks || "");
+    const sub = opts.sub !== undefined ? opts.sub : ([it.type_name, it.year, it.area].filter(Boolean).join(" · ") || it.source_name || "");
+    card.innerHTML = `
+      <div class="anime-poster">
+        ${cover ? `<img src="${escapeHtml(cover)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />` : (opts.emoji || "🎬")}
+        <span class="cinema-card-play-overlay" aria-hidden="true">▶</span>
+        ${tl ? `<span class="anime-badge-tl">${escapeHtml(tl)}</span>` : ""}
+        ${showFav ? `<button type="button" class="cinema-card-fav-btn${isFav ? " is-fav" : ""}" aria-label="追番">${isFav ? "★" : "☆"}</button>` : ""}
+        ${br ? `<span class="anime-badge-br">${escapeHtml(br)}</span>` : ""}
+        ${prog.pct > 0 ? `<div class="cinema-card-progress"><span style="width:${prog.pct}%"></span></div>` : ""}
+      </div>
+      <div class="anime-card-body">
+        <div class="anime-card-title" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</div>
+        <div class="anime-card-meta">${escapeHtml(sub)}</div>
+      </div>
+    `;
+    const img = card.querySelector("img");
+    if (img) cinemaAttachImgFade(img, opts.emoji || "🎬");
+    const favBtn = card.querySelector(".cinema-card-fav-btn");
+    if (favBtn) {
+      favBtn.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        try {
+          const res = await api("/api/anime/favorite", {
+            method: "POST",
+            body: JSON.stringify({
+              source_key: it.source_key,
+              source_name: it.source_name,
+              vod_id: it.vod_id,
+              name: it.name,
+              pic: it.pic,
+              remarks: it.remarks,
+              year: it.year,
+            }),
+          });
+          animeState.userdata.favorites = res.favorites || [];
+          favBtn.classList.toggle("is-fav", !!res.is_fav);
+          favBtn.textContent = res.is_fav ? "★" : "☆";
+          toast(res.is_fav ? "已加入追番列表" : "已取消追番");
+        } catch (err) { toast("操作失败：" + err.message); }
+      });
+    }
+    card.addEventListener("click", opts.onClick);
+    return card;
   }
 
   async function openBgmSubjectView(bgmItem) {
@@ -1864,20 +2895,25 @@
     $("#anime-bgm-view")?.classList.remove("hidden");
     stopAnimePlayer();
 
-    $("#bgm-det-poster").src = bgmItem.pic ? animeImgUrl(bgmItem.pic) : "";
+    const posterUrl = bgmItem.pic ? animeImgUrl(bgmItem.pic) : "";
+    if ($("#bgm-det-poster")) $("#bgm-det-poster").src = posterUrl;
+    if ($("#bgm-hero-ambient")) $("#bgm-hero-ambient").style.backgroundImage = posterUrl ? `url("${posterUrl.replace(/"/g, "")}")` : "none";
     $("#bgm-det-title").textContent = bgmItem.name || "加载中...";
     $("#bgm-det-sub").textContent = [bgmItem.name_jp, bgmItem.date || bgmItem.air_date || bgmItem.info].filter(Boolean).join(" · ");
     $("#bgm-rank-pill").textContent = bgmItem.score ? `★ ${Number(bgmItem.score).toFixed(1)}${bgmItem.rank ? " · #" + bgmItem.rank : ""}` : "Bangumi";
     $("#bgm-det-tags").innerHTML = "";
     $("#bgm-det-summary").textContent = "正在加载 Bangumi 详细简介...";
     const matchBox = $("#bgm-matched-sources");
-    matchBox.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在并发搜索全网播放源（GiriGiri爱 / 魔都 / 暴风 / 量子 / 极速）...</div>`;
+    cinemaRenderSkeletons(matchBox, 6);
 
-    // 1. Parallel fetch Bangumi subject details + multi-source playable matches
     if (bgmItem.bgm_id) {
       api(`/api/anime/subject?id=${encodeURIComponent(bgmItem.bgm_id)}`).then((sub) => {
-        if (animeState.curBgmSubject?.bgm_id !== bgmItem.bgm_id) return;
-        if (sub.pic) $("#bgm-det-poster").src = animeImgUrl(sub.pic);
+        if (!animeState.curBgmSubject || animeState.curBgmSubject.bgm_id !== bgmItem.bgm_id) return;
+        if (sub.pic) {
+          const p = animeImgUrl(sub.pic);
+          $("#bgm-det-poster").src = p;
+          if ($("#bgm-hero-ambient")) $("#bgm-hero-ambient").style.backgroundImage = `url("${p.replace(/"/g, "")}")`;
+        }
         $("#bgm-det-title").textContent = sub.name || bgmItem.name;
         $("#bgm-det-sub").textContent = [sub.name_jp, sub.date, sub.eps ? `共 ${sub.eps} 话` : ""].filter(Boolean).join(" · ");
         $("#bgm-rank-pill").textContent = sub.score
@@ -1896,27 +2932,19 @@
       const sr = await api(`/api/anime/search?q=${encodeURIComponent(bgmItem.name)}&source=all`);
       const hits = sr.items || [];
       if (!hits.length) {
-        matchBox.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">暂未自动匹配到片源，可点右上角「自定义关键词搜源」尝试简短番名</div>`;
+        matchBox.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">暂未自动匹配到片源，可点右上角「🌐 多源影视库搜索」或「自定义关键词搜源」</div>`;
         return;
       }
-      matchBox.innerHTML = "";
+      const frag = document.createDocumentFragment();
       for (const it of hits.slice(0, 18)) {
-        const card = document.createElement("div");
-        card.className = "anime-card";
-        card.innerHTML = `
-          <div class="anime-poster">
-            ${it.pic ? `<img src="${animeImgUrl(it.pic)}" alt="" loading="lazy" />` : (bgmItem.pic ? `<img src="${animeImgUrl(bgmItem.pic)}" alt="" loading="lazy" />` : "🎬")}
-            <span class="anime-badge-tl">${escapeHtml(it.source_name || it.source_key)}</span>
-            ${it.remarks ? `<span class="anime-badge-br">${escapeHtml(it.remarks)}</span>` : ""}
-          </div>
-          <div class="anime-card-body">
-            <div class="anime-card-title" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</div>
-            <div class="anime-card-meta">${escapeHtml([it.year, it.type_name, it.ep_count ? it.ep_count + "集" : ""].filter(Boolean).join(" · "))}</div>
-          </div>
-        `;
-        card.addEventListener("click", () => openAnimeDetail(it.source_key, it.vod_id, it));
-        matchBox.appendChild(card);
+        frag.appendChild(_createVodCard(it, {
+          fallbackPic: bgmItem.pic,
+          showFav: true,
+          sub: [it.year, it.type_name, it.ep_count ? it.ep_count + "集" : ""].filter(Boolean).join(" · "),
+          onClick: () => openAnimeDetail(it.source_key, it.vod_id, it),
+        }));
       }
+      matchBox.replaceChildren(frag);
     } catch (e) {
       matchBox.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">搜源失败：${escapeHtml(e.message)}</div>`;
     }
@@ -1929,81 +2957,70 @@
     const pager = $("#anime-pager");
     if (!grid) return;
 
+    cinemaRenderRecentSearches($("#anime-recent-searches"), (kw) => {
+      if ($("#anime-search-input")) $("#anime-search-input").value = kw;
+      runAnimeSearch(kw, $("#anime-source-select")?.value || "all");
+    });
+
     $$("#anime-tabs .game-pill").forEach((b) => b.classList.toggle("active", b.dataset.atab === animeState.tab));
     wdBar?.classList.toggle("hidden", animeState.tab !== "calendar");
     tagBar?.classList.toggle("hidden", animeState.tab !== "browse");
     pager?.classList.toggle("hidden", !["latest", "browse"].includes(animeState.tab));
 
-    // 1. Trending (Bangumi)
     if (animeState.tab === "trending") {
       if (!animeState.trendingItems.length) {
-        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在加载 Bangumi 热门趋势榜...</div>`;
+        cinemaRenderSkeletons(grid, 12);
         return;
       }
-      grid.innerHTML = "";
+      const frag = document.createDocumentFragment();
       for (const it of animeState.trendingItems) {
-        const card = document.createElement("div");
-        card.className = "anime-card";
-        card.innerHTML = `
-          <div class="anime-poster">
-            ${it.pic ? `<img src="${animeImgUrl(it.pic)}" alt="" loading="lazy" />` : "🔥"}
-            ${it.score ? `<span class="anime-badge-tl">★ ${Number(it.score).toFixed(1)}</span>` : ""}
-            ${it.rank ? `<span class="anime-badge-br">Rank #${it.rank}</span>` : `<span class="anime-badge-br">热播</span>`}
-          </div>
-          <div class="anime-card-body">
-            <div class="anime-card-title" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</div>
-            <div class="anime-card-meta">${escapeHtml(it.info || it.name_jp || "")}</div>
-          </div>
-        `;
-        card.addEventListener("click", () => openBgmSubjectView(it));
-        grid.appendChild(card);
+        frag.appendChild(_createVodCard(it, {
+          emoji: "🔥",
+          badgeTL: it.score ? `★ ${Number(it.score).toFixed(1)}` : "",
+          badgeBR: it.rank ? `Rank #${it.rank}` : "热播",
+          sub: it.info || it.name_jp || "",
+          onClick: () => openBgmSubjectView(it),
+        }));
       }
+      grid.replaceChildren(frag);
       return;
     }
 
-    // 2. Daily Calendar (Bangumi)
     if (animeState.tab === "calendar") {
       if (!animeState.calendarDays.length) {
-        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在加载 Bangumi 每日新番表...</div>`;
+        cinemaRenderSkeletons(grid, 12);
         return;
       }
       if (wdBar) {
-        wdBar.innerHTML = "";
+        const wdFrag = document.createDocumentFragment();
         animeState.calendarDays.forEach((d, idx) => {
           const b = document.createElement("button");
           b.type = "button";
           b.className = `game-pill${animeState.calendarDayIdx === idx ? " active" : ""}`;
           b.textContent = `${d.weekday} (${(d.items || []).length})`;
           b.addEventListener("click", () => { animeState.calendarDayIdx = idx; renderAnimeGrid(); });
-          wdBar.appendChild(b);
+          wdFrag.appendChild(b);
         });
+        wdBar.replaceChildren(wdFrag);
       }
-      const dayItems = animeState.calendarDays[animeState.calendarDayIdx]?.items || [];
-      grid.innerHTML = "";
+      const dayItems = (animeState.calendarDays[animeState.calendarDayIdx] && animeState.calendarDays[animeState.calendarDayIdx].items) || [];
+      const frag = document.createDocumentFragment();
       for (const it of dayItems) {
-        const card = document.createElement("div");
-        card.className = "anime-card";
-        card.innerHTML = `
-          <div class="anime-poster">
-            ${it.pic ? `<img src="${animeImgUrl(it.pic)}" alt="" loading="lazy" />` : "🌸"}
-            ${it.score ? `<span class="anime-badge-tl">★ ${Number(it.score).toFixed(1)}</span>` : ""}
-            <span class="anime-badge-br">查看与选源</span>
-          </div>
-          <div class="anime-card-body">
-            <div class="anime-card-title" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</div>
-            <div class="anime-card-meta">${escapeHtml(it.air_date || it.name_jp || "")}</div>
-          </div>
-        `;
-        card.addEventListener("click", () => openBgmSubjectView(it));
-        grid.appendChild(card);
+        frag.appendChild(_createVodCard(it, {
+          emoji: "🌸",
+          badgeTL: it.score ? `★ ${Number(it.score).toFixed(1)}` : "",
+          badgeBR: "查看与选源",
+          sub: it.air_date || it.name_jp || "",
+          onClick: () => openBgmSubjectView(it),
+        }));
       }
+      grid.replaceChildren(frag);
       return;
     }
 
-    // 3. Browse / High-score Hall of Fame (Bangumi)
     if (animeState.tab === "browse") {
       if (tagBar) {
-        tagBar.innerHTML = "";
+        const tgFrag = document.createDocumentFragment();
         for (const t of BGM_TAGS) {
           const b = document.createElement("button");
           b.type = "button";
@@ -2013,31 +3030,25 @@
             animeState.browseTag = t;
             loadAnimeBrowse(1);
           });
-          tagBar.appendChild(b);
+          tgFrag.appendChild(b);
         }
+        tagBar.replaceChildren(tgFrag);
       }
       if (!animeState.browseItems.length) {
-        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在加载 Bangumi 高分殿堂...</div>`;
+        cinemaRenderSkeletons(grid, 12);
         return;
       }
-      grid.innerHTML = "";
+      const frag = document.createDocumentFragment();
       for (const it of animeState.browseItems) {
-        const card = document.createElement("div");
-        card.className = "anime-card";
-        card.innerHTML = `
-          <div class="anime-poster">
-            ${it.pic ? `<img src="${animeImgUrl(it.pic)}" alt="" loading="lazy" />` : "🏆"}
-            ${it.score ? `<span class="anime-badge-tl">★ ${Number(it.score).toFixed(1)}</span>` : ""}
-            ${it.rank ? `<span class="anime-badge-br">#${it.rank}</span>` : ""}
-          </div>
-          <div class="anime-card-body">
-            <div class="anime-card-title" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</div>
-            <div class="anime-card-meta">${escapeHtml([it.date, ...(it.tags || []).slice(0, 2)].filter(Boolean).join(" · "))}</div>
-          </div>
-        `;
-        card.addEventListener("click", () => openBgmSubjectView(it));
-        grid.appendChild(card);
+        frag.appendChild(_createVodCard(it, {
+          emoji: "🏆",
+          badgeTL: it.score ? `★ ${Number(it.score).toFixed(1)}` : "",
+          badgeBR: it.rank ? `#${it.rank}` : "",
+          sub: [it.date].concat((it.tags || []).slice(0, 2)).filter(Boolean).join(" · "),
+          onClick: () => openBgmSubjectView(it),
+        }));
       }
+      grid.replaceChildren(frag);
       if (pager) {
         pager.innerHTML = `
           <button type="button" class="btn btn-xs btn-soft" id="an-pg-prev" ${animeState.browsePage <= 1 ? "disabled" : ""}>‹ 上一页</button>
@@ -2050,7 +3061,6 @@
       return;
     }
 
-    // 4. Latest / Search / Favorites / History (Playable VOD items)
     let items = [];
     if (animeState.tab === "latest") items = animeState.latestItems;
     else if (animeState.tab === "search") items = animeState.searchItems;
@@ -2069,27 +3079,20 @@
       return;
     }
 
-    grid.innerHTML = "";
+    const frag = document.createDocumentFragment();
+    const isHist = animeState.tab === "history";
     for (const it of items) {
-      const card = document.createElement("div");
-      card.className = "anime-card";
-      const sub = animeState.tab === "history"
-        ? `看到 ${it.ep_title || "第" + (Number(it.ep_index || 0) + 1) + "集"}`
-        : [it.type_name, it.year, it.area].filter(Boolean).join(" · ") || it.source_name || "";
-      card.innerHTML = `
-        <div class="anime-poster">
-          ${it.pic ? `<img src="${animeImgUrl(it.pic)}" alt="" loading="lazy" />` : "🎬"}
-          <span class="anime-badge-tl">${escapeHtml(it.source_name || it.source_key || "影视")}</span>
-          ${it.remarks ? `<span class="anime-badge-br">${escapeHtml(it.remarks)}</span>` : ""}
-        </div>
-        <div class="anime-card-body">
-          <div class="anime-card-title" title="${escapeHtml(it.name)}">${escapeHtml(it.name)}</div>
-          <div class="anime-card-meta">${escapeHtml(sub)}</div>
-        </div>
-      `;
-      card.addEventListener("click", () => openAnimeDetail(it.source_key, it.vod_id, it));
-      grid.appendChild(card);
+      const prog = isHist ? cinemaFormatProgress(it.position, it.duration) : { text: "" };
+      frag.appendChild(_createVodCard(it, {
+        showFav: true,
+        showProgress: isHist,
+        sub: isHist
+          ? [`看到 ${it.ep_title || "第" + (Number(it.ep_index || 0) + 1) + "集"}`, prog.text].filter(Boolean).join(" · ")
+          : ([it.type_name, it.year, it.area].filter(Boolean).join(" · ") || it.source_name || ""),
+        onClick: () => openAnimeDetail(it.source_key, it.vod_id, it),
+      }));
     }
+    grid.replaceChildren(frag);
 
     if (animeState.tab === "latest" && pager) {
       pager.innerHTML = `
@@ -2103,15 +3106,18 @@
   }
 
   async function loadAnimeTrending(force = false) {
-    if (animeState.trendingItems.length && !force) { renderAnimeGrid(); return; }
-    const grid = $("#anime-grid");
-    if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在获取 Bangumi 实时热门番剧...</div>`;
+    if (animeState.trendingItems.length && !force) {
+      renderCinemaHero(animeState.trendingItems);
+      renderAnimeGrid();
+      return;
+    }
+    cinemaRenderSkeletons($("#anime-grid"), 12);
     try {
       const data = await api("/api/anime/trending");
       animeState.trendingItems = data.items || [];
+      renderCinemaHero(animeState.trendingItems);
       renderAnimeGrid();
-    } catch (e) {
-      // Fallback to latest playable sources if Bangumi trending fails
+    } catch (_) {
       animeState.tab = "latest";
       loadAnimeHome(true);
     }
@@ -2119,8 +3125,7 @@
 
   async function loadAnimeBrowse(page = 1) {
     animeState.browsePage = Math.max(1, page);
-    const grid = $("#anime-grid");
-    if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在加载高分殿堂 (${escapeHtml(animeState.browseTag)})...</div>`;
+    cinemaRenderSkeletons($("#anime-grid"), 12);
     try {
       const data = await api(`/api/anime/browse?tag=${encodeURIComponent(animeState.browseTag)}&sort=${encodeURIComponent(animeState.browseSort)}&page=${animeState.browsePage}`);
       animeState.browseItems = data.items || [];
@@ -2128,15 +3133,23 @@
       animeState.browsePageCount = data.pagecount || 1;
       renderAnimeGrid();
     } catch (e) {
+      const grid = $("#anime-grid");
       if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">加载失败：${escapeHtml(e.message)}</div>`;
     }
   }
 
   async function loadAnimeHome(force = false) {
     if (animeState.loaded && !force) {
+      renderContinueWatchingRail();
       if (animeState.tab === "trending" && !animeState.trendingItems.length) loadAnimeTrending(false);
-      else renderAnimeGrid();
+      else {
+        if (animeState.trendingItems.length) renderCinemaHero(animeState.trendingItems);
+        renderAnimeGrid();
+      }
       return;
+    }
+    if (!animeState.trendingItems.length && !animeState.latestItems.length) {
+      cinemaRenderSkeletons($("#anime-grid"), 12);
     }
     try {
       const data = await api(`/api/anime/home?source=${encodeURIComponent(animeState.latestSource)}&page=${animeState.latestPage}`);
@@ -2144,17 +3157,45 @@
       animeState.userdata = data.userdata || { favorites: [], history: [] };
       if (data.config) {
         animeState.config = data.config;
-        animeState.dmEnabled = data.config.danmaku_enabled !== false;
+        animeState.dmEnabled = data.config.danmaku_enabled !== false && loadCinemaPrefs().dmEnabled !== false;
         syncDanmakuToggleBtn();
+        syncDanmakuControlsUI();
       }
       const lt = data.latest || {};
       animeState.latestItems = lt.items || [];
       animeState.latestPage = lt.page || 1;
       animeState.latestPageCount = lt.pagecount || 1;
+      if (Array.isArray(data.trending) && data.trending.length) {
+        animeState.trendingItems = data.trending;
+      }
+      if (Array.isArray(data.drama_history) && typeof dramaState !== "undefined") {
+        dramaState.history = data.drama_history;
+      }
+      if (Array.isArray(data.source_history) && typeof srcHub !== "undefined") {
+        srcHub.history = data.source_history;
+      }
+      if (typeof data.favorites_count === "number") {
+        _updateHubFavBadge(data.favorites_count);
+      }
       animeState.loaded = true;
       renderAnimeSourcesUI();
-      if (animeState.tab === "trending") await loadAnimeTrending(force);
-      else renderAnimeGrid();
+      renderCinemaHero(animeState.trendingItems);
+      renderContinueWatchingRail();
+      if (animeState.tab === "trending" && !animeState.trendingItems.length) {
+        await loadAnimeTrending(force);
+      } else {
+        renderAnimeGrid();
+      }
+      // Silent idle prefetch for daily calendar
+      if (!animeState.calendarDays.length) {
+        setTimeout(() => {
+          if (!animeState.calendarDays.length) {
+            api("/api/anime/calendar").then((cd) => {
+              if (cd && Array.isArray(cd.days)) animeState.calendarDays = cd.days;
+            }).catch(() => {});
+          }
+        }, 1200);
+      }
     } catch (e) {
       const grid = $("#anime-grid");
       if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">加载失败：${escapeHtml(e.message)}</div>`;
@@ -2163,8 +3204,7 @@
 
   async function loadAnimeLatest(page = 1) {
     animeState.latestPage = Math.max(1, page);
-    const grid = $("#anime-grid");
-    if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在加载第 ${animeState.latestPage} 页...</div>`;
+    cinemaRenderSkeletons($("#anime-grid"), 12);
     try {
       const lt = await api(`/api/anime/latest?source=${encodeURIComponent(animeState.latestSource)}&page=${animeState.latestPage}`);
       animeState.latestItems = lt.items || [];
@@ -2177,13 +3217,13 @@
 
   async function loadAnimeCalendar() {
     if (animeState.calendarDays.length) { renderAnimeGrid(); return; }
-    const grid = $("#anime-grid");
-    if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在获取 Bangumi 每日新番表...</div>`;
+    cinemaRenderSkeletons($("#anime-grid"), 12);
     try {
       const data = await api("/api/anime/calendar");
       animeState.calendarDays = data.days || [];
       renderAnimeGrid();
     } catch (e) {
+      const grid = $("#anime-grid");
       if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">获取新番表失败：${escapeHtml(e.message)}</div>`;
     }
   }
@@ -2191,19 +3231,20 @@
   async function runAnimeSearch(kw, srcKey = "all") {
     const q = (kw || "").trim();
     if (!q) return;
+    cinemaAddRecentSearch(q);
     animeState.tab = "search";
     animeState.searchKw = q;
     $("#anime-bgm-view")?.classList.add("hidden");
     $("#anime-player-view")?.classList.add("hidden");
     $("#anime-lobby-view")?.classList.remove("hidden");
     stopAnimePlayer();
-    const grid = $("#anime-grid");
-    if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">正在全网多源并发搜索「${escapeHtml(q)}」...</div>`;
+    cinemaRenderSkeletons($("#anime-grid"), 12);
     try {
       const data = await api(`/api/anime/search?q=${encodeURIComponent(q)}&source=${encodeURIComponent(srcKey)}`);
       animeState.searchItems = data.items || [];
       renderAnimeGrid();
     } catch (e) {
+      const grid = $("#anime-grid");
       if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">搜索失败：${escapeHtml(e.message)}</div>`;
     }
   }
@@ -2212,8 +3253,7 @@
     const btn = $("#btn-ap-fav");
     const d = animeState.curDetail;
     if (!btn || !d) return;
-    const uid = `${d.source_key}:${d.vod_id}`;
-    const isFav = (animeState.userdata.favorites || []).some((x) => `${x.source_key}:${x.vod_id}` === uid);
+    const isFav = _isVodFav(d.source_key, d.vod_id);
     btn.textContent = isFav ? "★ 已追番" : "☆ 追番";
     btn.classList.toggle("btn-primary", isFav);
   }
@@ -2227,7 +3267,75 @@
     if (!animeState.dmEnabled) clearDanmakuLayer();
   }
 
-  async function playAnimeEpisode(lineIdx, epIdx, resumeSec = 0) {
+  function _resolveAnimeEpCached(rawUrl) {
+    const hit = animeState.resolveCache.get(rawUrl);
+    if (hit && Date.now() - hit.ts < 8 * 60 * 1000) return Promise.resolve(hit.data);
+    return api(`/api/anime/resolve?url=${encodeURIComponent(rawUrl)}`).then((rr) => {
+      animeState.resolveCache.set(rawUrl, { ts: Date.now(), data: rr });
+      if (animeState.resolveCache.size > 32) {
+        animeState.resolveCache.delete(animeState.resolveCache.keys().next().value);
+      }
+      return rr;
+    });
+  }
+
+  function _prefetchNextAnimeEp(line, curIdx) {
+    if (!line || !line.episodes || curIdx + 1 >= line.episodes.length) return;
+    const nextEp = line.episodes[curIdx + 1];
+    if (!nextEp || !nextEp.url) return;
+    const low = nextEp.url.toLowerCase();
+    if (nextEp.need_resolve || (!low.includes(".m3u8") && !low.includes(".mp4"))) {
+      _resolveAnimeEpCached(nextEp.url).catch(() => {});
+    }
+  }
+
+  function _tryFailoverAnimeLine(d, curLineIdx, epIdx, resumeSec) {
+    if (!d || !d.lines || d.lines.length <= 1) return false;
+    animeState.triedLines.add(curLineIdx);
+    for (let i = 0; i < d.lines.length; i++) {
+      if (!animeState.triedLines.has(i) && d.lines[i].episodes && d.lines[i].episodes.length) {
+        toast(`当前线路异常，自动切换至「${d.lines[i].name}」...`);
+        playAnimeEpisode(i, Math.min(epIdx, d.lines[i].episodes.length - 1), resumeSec, true);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function _updateAnimeNextOverlay(eps, li, ei) {
+    const v = $("#anime-video");
+    const ov = $("#ap-next-overlay");
+    if (!v || !ov) return;
+    const autoOn = !$("#ap-autonext") || $("#ap-autonext").checked;
+    const hasNext = ei + 1 < eps.length;
+    const rem = Number.isFinite(v.duration) ? v.duration - v.currentTime : 999;
+    if (autoOn && hasNext && !animeState.nextPromptCancelled && v.duration > 30 && rem > 0 && rem <= 12) {
+      const nextEp = eps[ei + 1];
+      const label = (nextEp && nextEp.title) || `第 ${ei + 2} 集`;
+      ov.replaceChildren();
+      const txt = document.createElement("span");
+      txt.className = "cinema-next-overlay-txt";
+      txt.innerHTML = `即将连播 <strong>${escapeHtml(label)}</strong> · ${Math.ceil(rem)}s`;
+      const goBtn = document.createElement("button");
+      goBtn.type = "button";
+      goBtn.className = "btn btn-xs btn-primary";
+      goBtn.textContent = "立即播放";
+      goBtn.addEventListener("click", () => playAnimeEpisode(li, ei + 1, 0));
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "btn btn-xs btn-soft";
+      cancelBtn.textContent = "取消";
+      cancelBtn.addEventListener("click", () => { animeState.nextPromptCancelled = true; hideAnimeNextOverlay(); });
+      ov.appendChild(txt);
+      ov.appendChild(goBtn);
+      ov.appendChild(cancelBtn);
+      ov.classList.remove("hidden");
+    } else if (rem > 14 || !hasNext) {
+      hideAnimeNextOverlay();
+    }
+  }
+
+  async function playAnimeEpisode(lineIdx, epIdx, resumeSec = 0, isFailover = false) {
     const d = animeState.curDetail;
     if (!d || !d.lines || !d.lines.length) {
       toast("该番剧暂无可用播放线路");
@@ -2238,57 +3346,68 @@
     const eps = line.episodes || [];
     if (!eps.length) return;
     const ei = Math.max(0, Math.min(epIdx, eps.length - 1));
+    if (!isFailover) animeState.triedLines = new Set([li]);
     animeState.curLineIdx = li;
     animeState.curEpIdx = ei;
+    animeState.nextPromptCancelled = false;
+    const dispPos = animeState.epReversed ? (eps.length - 1 - ei) : ei;
+    animeState.epRangeStart = Math.floor(dispPos / 40) * 40;
     const ep = eps[ei];
 
-    $("#ap-now-ep").textContent = `正在播放：${ep.title} (${line.name})`;
-    $$("#ap-lines .game-pill").forEach((b, i) => b.classList.toggle("active", i === li));
-    $$("#ap-episodes .anime-ep-btn").forEach((b, i) => b.classList.toggle("active", i === ei));
+    $("#ap-now-ep").textContent = `正在加载：${ep.title} (${line.name})`;
+    renderAnimeLinesAndEpisodes();
     if ($("#btn-ap-prev")) $("#btn-ap-prev").disabled = ei <= 0;
     if ($("#btn-ap-next")) $("#btn-ap-next").disabled = ei >= eps.length - 1;
 
     stopAnimePlayer();
+    showAnimeStageLoading(`正在解析 ${ep.title} ...`);
     const playVersion = animePlayVersion;
     let mediaUrl = ep.url;
     let playMode = "direct";
     if (ep.need_resolve || (!mediaUrl.toLowerCase().includes(".m3u8") && !mediaUrl.toLowerCase().includes(".mp4"))) {
-      $("#ap-now-ep").textContent = `正在解析视频地址：${ep.title}...`;
       try {
-        const rr = await api(`/api/anime/resolve?url=${encodeURIComponent(ep.url)}`);
+        const rr = await _resolveAnimeEpCached(ep.url);
         mediaUrl = rr.url;
         playMode = rr.mode || "direct";
-        $("#ap-now-ep").textContent = `正在播放：${ep.title} (${line.name}${playMode === "iframe" ? " · 网页播放器" : ""})`;
       } catch (err) {
-        $("#ap-now-ep").textContent = `解析失败，请点击右上角「⇄ 换源搜索」`;
-        toast(err.message || "解析失败");
+        if (playVersion !== animePlayVersion) return;
+        if (_tryFailoverAnimeLine(d, li, ei, resumeSec)) return;
+        $("#ap-now-ep").textContent = "解析失败，请切换线路或换源搜索";
+        showAnimeStageError(err.message || "未能解析视频地址", () => playAnimeEpisode(li, ei, resumeSec));
         return;
       }
     }
 
     if (playVersion !== animePlayVersion) return;
+    $("#ap-now-ep").textContent = `正在播放：${ep.title} (${line.name}${playMode === "iframe" ? " · 网页播放器" : ""})`;
     const epNumMatch = String(ep.title || "").match(/(\d+)/);
     const epNum = epNumMatch ? parseInt(epNumMatch[1], 10) : (ei + 1);
     const video = $("#anime-video");
     const ifr = $("#anime-iframe");
     if (playMode === "iframe" && ifr) {
+      hideAnimeStageOverlay();
       video?.classList.add("hidden");
       ifr.classList.remove("hidden");
       ifr.src = mediaUrl;
       if ($("#ap-dm-status")) $("#ap-dm-status").textContent = "💬 网页内嵌播放模式（切直链源可开实时弹幕）";
+      _prefetchNextAnimeEp(line, ei);
       return;
     }
+
     loadDanmakuForEpisode(d.name, epNum);
     if (!video) return;
     const streamUrl = `/api/anime/stream?url=${encodeURIComponent(mediaUrl)}`;
-    const speed = Number($("#ap-speed")?.value || 1);
+    const speed = Number(($("#ap-speed") && $("#ap-speed").value) || loadCinemaPrefs().speed || 1);
 
     const onReady = () => {
+      if (playVersion !== animePlayVersion) return;
+      hideAnimeStageOverlay();
       video.playbackRate = speed;
-      if (resumeSec > 5 && (!video.duration || resumeSec < video.duration - 10)) {
-        try { video.currentTime = resumeSec; } catch {}
+      if (resumeSec > 5 && (!Number.isFinite(video.duration) || resumeSec < video.duration - 10)) {
+        try { video.currentTime = resumeSec; } catch (_) {}
       }
       video.play().catch(() => {});
+      _prefetchNextAnimeEp(line, ei);
     };
 
     if (mediaUrl.toLowerCase().includes(".m3u8")) await loadHls();
@@ -2300,19 +3419,33 @@
       hls.attachMedia(video);
       hls.on(window.Hls.Events.MANIFEST_PARSED, onReady);
       hls.on(window.Hls.Events.ERROR, (_, errData) => {
-        if (errData?.fatal) toast("当前线路加载异常，可切换其他线路或点「⇄ 换源搜索」");
+        if (errData && errData.fatal && playVersion === animePlayVersion) {
+          if (_tryFailoverAnimeLine(d, li, ei, video.currentTime || resumeSec)) return;
+          showAnimeStageError("当前线路加载异常，可重试或换源搜索", () => playAnimeEpisode(li, ei, video.currentTime || resumeSec));
+        }
       });
     } else {
       video.src = streamUrl;
       video.onloadedmetadata = onReady;
+      video.oncanplay = () => { if (playVersion === animePlayVersion) hideAnimeStageOverlay(); };
+      video.onerror = () => {
+        if (playVersion !== animePlayVersion) return;
+        if (_tryFailoverAnimeLine(d, li, ei, video.currentTime || resumeSec)) return;
+        showAnimeStageError("视频无法起播，可重试或换源搜索", () => playAnimeEpisode(li, ei, resumeSec));
+      };
     }
 
     const dmLayer = $("#anime-dm-layer");
-    video.onpause = () => dmLayer?.classList.add("paused");
+    video.onpause = () => { dmLayer?.classList.add("paused"); saveProg(); };
     video.onplay = () => dmLayer?.classList.remove("paused");
-    video.ontimeupdate = () => syncDanmakuTick(video.currentTime || 0);
+    video.ontimeupdate = () => {
+      syncDanmakuTick(video.currentTime || 0);
+      _updateAnimeNextOverlay(eps, li, ei);
+    };
     video.onended = () => {
-      if (animeState.curEpIdx + 1 < eps.length) {
+      hideAnimeNextOverlay();
+      const autoOn = !$("#ap-autonext") || $("#ap-autonext").checked;
+      if (autoOn && !animeState.nextPromptCancelled && animeState.curEpIdx + 1 < eps.length) {
         toast("自动播放下一集...");
         playAnimeEpisode(li, ei + 1, 0);
       }
@@ -2335,7 +3468,10 @@
           duration: video.duration || 0,
         }),
       }).then((res) => {
-        if (res.history) animeState.userdata.history = res.history;
+        if (res && res.history) {
+          animeState.userdata.history = res.history;
+          renderContinueWatchingRail();
+        }
       }).catch(() => {});
     };
     saveProg();
@@ -2347,9 +3483,11 @@
   function renderAnimeLinesAndEpisodes() {
     const d = animeState.curDetail;
     const linesBox = $("#ap-lines");
+    const rangesBox = $("#ap-ep-ranges");
     const epsBox = $("#ap-episodes");
     if (!d || !linesBox || !epsBox) return;
-    linesBox.innerHTML = "";
+
+    const lineFrag = document.createDocumentFragment();
     (d.lines || []).forEach((ln, idx) => {
       const b = document.createElement("button");
       b.type = "button";
@@ -2357,24 +3495,55 @@
       b.textContent = `${ln.is_m3u8 ? "⚡ " : ""}${ln.name} (${ln.episodes.length}集)`;
       b.addEventListener("click", () => {
         animeState.curLineIdx = idx;
+        animeState.epRangeStart = 0;
         renderAnimeLinesAndEpisodes();
         playAnimeEpisode(idx, Math.min(animeState.curEpIdx, ln.episodes.length - 1), 0);
       });
-      linesBox.appendChild(b);
+      lineFrag.appendChild(b);
     });
+    linesBox.replaceChildren(lineFrag);
+
+    const sortBtn = $("#btn-ap-ep-sort");
+    if (sortBtn) sortBtn.textContent = animeState.epReversed ? "⇅ 倒序" : "⇅ 正序";
+
     const curLine = (d.lines || [])[animeState.curLineIdx];
-    epsBox.innerHTML = "";
-    if (curLine) {
-      curLine.episodes.forEach((ep, idx) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = `anime-ep-btn${idx === animeState.curEpIdx ? " active" : ""}`;
-        b.textContent = ep.title;
-        b.title = ep.title;
-        b.addEventListener("click", () => playAnimeEpisode(animeState.curLineIdx, idx, 0));
-        epsBox.appendChild(b);
-      });
+    const eps = curLine ? curLine.episodes : [];
+    const chunk = 40;
+    const totalChunks = Math.max(1, Math.ceil(eps.length / chunk));
+    if (animeState.epRangeStart >= eps.length) animeState.epRangeStart = 0;
+
+    if (rangesBox) {
+      if (totalChunks > 1) {
+        rangesBox.innerHTML = Array.from({ length: totalChunks }, (_, ci) => {
+          const a = ci * chunk;
+          const b = Math.min(eps.length, a + chunk);
+          return `<button type="button" class="cinema-ep-range-btn ${animeState.epRangeStart === a ? "active" : ""}" data-ar="${a}">${a + 1}-${b}</button>`;
+        }).join("");
+        rangesBox.querySelectorAll("[data-ar]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            animeState.epRangeStart = Number(btn.dataset.ar || 0);
+            renderAnimeLinesAndEpisodes();
+          });
+        });
+      } else {
+        rangesBox.replaceChildren();
+      }
     }
+
+    const indexed = eps.map((ep, idx) => ({ ep, idx }));
+    if (animeState.epReversed) indexed.reverse();
+    const slice = indexed.slice(animeState.epRangeStart, animeState.epRangeStart + chunk);
+    const epFrag = document.createDocumentFragment();
+    slice.forEach(({ ep, idx }) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `anime-ep-btn${idx === animeState.curEpIdx ? " active" : ""}`;
+      b.textContent = ep.title;
+      b.title = ep.title;
+      b.addEventListener("click", () => playAnimeEpisode(animeState.curLineIdx, idx, 0));
+      epFrag.appendChild(b);
+    });
+    epsBox.replaceChildren(epFrag);
   }
 
   let _animeDetailSeq = 0;
@@ -2383,12 +3552,19 @@
     $("#anime-lobby-view")?.classList.add("hidden");
     $("#anime-bgm-view")?.classList.add("hidden");
     $("#anime-player-view")?.classList.remove("hidden");
-    $("#ap-title").textContent = hintItem?.name || "正在加载详情...";
-    $("#ap-source-badge").textContent = hintItem?.source_name || sourceKey;
+    $("#ap-title").textContent = (hintItem && hintItem.name) || "正在加载详情...";
+    $("#ap-source-badge").textContent = (hintItem && hintItem.source_name) || sourceKey;
     $("#ap-now-ep").textContent = "正在解析播放线路...";
-    $("#ap-lines").innerHTML = "";
-    $("#ap-episodes").innerHTML = "";
+    $("#ap-lines").replaceChildren();
+    $("#ap-episodes").replaceChildren();
+    $("#ap-ep-ranges")?.replaceChildren();
     $("#ap-desc").textContent = "";
+    const amb = $("#ap-ambient");
+    if (amb) {
+      const hintPic = hintItem && hintItem.pic ? animeImgUrl(hintItem.pic) : "";
+      amb.style.backgroundImage = hintPic ? `url("${hintPic.replace(/"/g, "")}")` : "none";
+    }
+    showAnimeStageLoading("正在拉取线路与剧集信息...");
     try {
       const detail = await api(`/api/anime/detail?source=${encodeURIComponent(sourceKey)}&id=${encodeURIComponent(vodId)}`);
       if (seq !== _animeDetailSeq) return;
@@ -2396,41 +3572,46 @@
       $("#ap-title").textContent = detail.name;
       $("#ap-source-badge").textContent = detail.source_name || sourceKey;
       $("#ap-desc").textContent = [detail.year, detail.area, detail.type_name, detail.content].filter(Boolean).join(" · ");
+      if (amb && detail.pic) {
+        amb.style.backgroundImage = `url("${animeImgUrl(detail.pic).replace(/"/g, "")}")`;
+      }
       syncAnimeFavBtn();
       syncDanmakuToggleBtn();
+      syncDanmakuControlsUI();
 
       const uid = `${detail.source_key}:${detail.vod_id}`;
       const hist = (animeState.userdata.history || []).find((x) => `${x.source_key}:${x.vod_id}` === uid);
       animeState.curLineIdx = hist ? Math.min(hist.line_index || 0, Math.max(0, (detail.lines || []).length - 1)) : 0;
       animeState.curEpIdx = hist ? (hist.ep_index || 0) : 0;
       const resumeSec = hist ? Number(hist.position || 0) : 0;
+      if (resumeSec > 5) toast(`已续播上次进度：${cinemaFormatSec(resumeSec)}`);
 
       renderAnimeLinesAndEpisodes();
       if ((detail.lines || []).length) {
         playAnimeEpisode(animeState.curLineIdx, animeState.curEpIdx, resumeSec);
       } else {
         $("#ap-now-ep").textContent = "该源暂未解析到可播线路，请点击右上角「⇄ 换源搜索」";
+        showAnimeStageError("该源暂未解析到可播线路", () => openAnimeDetail(sourceKey, vodId, hintItem));
       }
     } catch (e) {
       if (seq !== _animeDetailSeq) return;
-      toast("加载详情失败：" + e.message);
-      $("#ap-now-ep").textContent = "加载失败：" + e.message;
+      $("#ap-now-ep").textContent = `加载详情失败：${e.message}`;
+      showAnimeStageError(`加载详情失败：${e.message}`, () => openAnimeDetail(sourceKey, vodId, hintItem));
     }
   }
 
-  $$("#page-anime .drama-chip-row").forEach((row) => {
+  // Allow mouse dragging on horizontal chip rows while preserving native touch scrolling.
+  $$(".drama-chip-row").forEach((row) => {
     let dragged = false;
     row.addEventListener("pointerdown", (down) => {
-      dragged = false;
       if (down.pointerType !== "mouse" || down.button !== 0 || row.scrollWidth <= row.clientWidth) return;
-      if (down.clientY >= row.getBoundingClientRect().top + row.clientHeight) return;
-
       const startScroll = row.scrollLeft;
-      const tracking = new AbortController();
-      const options = { signal: tracking.signal };
+      const controller = new AbortController();
+      const options = { signal: controller.signal };
+      dragged = false;
       const finish = () => {
+        controller.abort();
         row.classList.remove("is-dragging");
-        tracking.abort();
       };
       window.addEventListener("pointermove", (move) => {
         if (move.pointerId !== down.pointerId) return;
@@ -2468,7 +3649,7 @@
 
     function reset() {
       clearTimeout(holdTimer);
-      if (touch?.mode === "hold") video.playbackRate = touch.previousRate;
+      if (touch && touch.mode === "hold") video.playbackRate = touch.previousRate;
       touch = null;
       hint.textContent = "";
     }
@@ -2478,10 +3659,11 @@
       if (event.touches.length !== 1 || !video.readyState) return;
       const finger = event.touches[0];
       const rect = video.getBoundingClientRect();
-      // Leave the native seek bar, volume and fullscreen controls to the browser.
       if (finger.clientY >= rect.bottom - 48) return;
-      touch = { x: finger.clientX, y: finger.clientY, width: rect.width,
-        startTime: video.currentTime, mode: "pending" };
+      touch = {
+        x: finger.clientX, y: finger.clientY, width: rect.width,
+        startTime: video.currentTime, mode: "pending",
+      };
       if (!video.paused && !video.ended) {
         holdTimer = setTimeout(() => {
           if (video.paused || video.ended) return;
@@ -2527,12 +3709,42 @@
     }, { passive: false });
     video.addEventListener("contextmenu", (event) => { if (touch) event.preventDefault(); });
     for (const name of ["touchcancel", "loadstart", "emptied", "ended", "error"]) video.addEventListener(name, reset);
-    video.addEventListener("pause", () => { if (touch?.mode === "hold") reset(); });
+    video.addEventListener("pause", () => { if (touch && touch.mode === "hold") reset(); });
     window.addEventListener("blur", reset);
     document.addEventListener("visibilitychange", () => { if (document.hidden) reset(); });
   }
 
   $$("#anime-video, #src-video, #drama-video, #iptv-video").forEach(bindVideoTouchGestures);
+  cinemaAttachDoubleTap($("#anime-video"), $("#ap-osd"));
+
+  // Unified Desktop Player Hotkeys (Anime + Multi-Source)
+  cinemaBindPlayerHotkeys(() => {
+    if (state.activePage !== "anime") return null;
+    if (mediaHubMode === "vod" && !$("#anime-player-view")?.classList.contains("hidden")) {
+      return {
+        video: $("#anime-video"),
+        osd: $("#ap-osd"),
+        onFullscreen: () => $("#btn-ap-fullscreen")?.click(),
+        onDanmaku: () => $("#btn-ap-dm-toggle")?.click(),
+        onNext: () => $("#btn-ap-next")?.click(),
+        onPrev: () => $("#btn-ap-prev")?.click(),
+        onSkipIntro: () => $("#btn-ap-skip-intro")?.click(),
+        onExit: () => $("#btn-anime-back")?.click(),
+      };
+    }
+    if (mediaHubMode === "sources" && !$("#src-player-view")?.classList.contains("hidden")) {
+      return {
+        video: $("#src-video"),
+        osd: $("#sp-osd"),
+        onFullscreen: () => $("#btn-sp-fullscreen")?.click(),
+        onNext: () => $("#btn-sp-next")?.click(),
+        onPrev: () => $("#btn-sp-prev")?.click(),
+        onSkipIntro: () => $("#btn-sp-skip-intro")?.click(),
+        onExit: () => $("#btn-src-back")?.click(),
+      };
+    }
+    return null;
+  });
 
   let mediaHubMode = "vod";
   let favoriteViewSeq = 0;
@@ -2549,13 +3761,13 @@
     liveSlot.classList.toggle("hidden", mode !== "live");
 
     if (mode !== "live") stopIptvPlayer();
-    if (mode !== "vod") stopAnimePlayer();
+    if (mode !== "vod") { stopAnimePlayer(); _stopHeroTimer(); }
     if (mode !== "drama") stopDramaPlayer();
     if (mode !== "sources") stopSourcesPlayer();
     if (mode === "live") {
       const card = $("#page-iptv > .surface-card");
       if (card) liveSlot.appendChild(card);
-      loadIptv(false, liveFavorite?.source || "", liveFavorite?.id);
+      loadIptv(false, (liveFavorite && liveFavorite.source) || "", liveFavorite && liveFavorite.id);
     } else if (mode === "favorites") {
       loadMediaFavorites();
     } else if (mode === "sources") {
@@ -2572,65 +3784,119 @@
   $$(".media-hub-tab").forEach((b) => b.addEventListener("click", () => setMediaHubMode(b.dataset.hubMode)));
 
   const favoriteGroups = {
-    sources: ["多源影视库", "/api/sources/favorites"],
-    vod: ["动漫与影视", "/api/anime/favorite"],
-    drama: ["短剧剧场", "/api/drama/favorite"],
-    live: ["电视直播", "/api/iptv/favorites"],
+    sources: ["🌐 多源影视库", "/api/sources/favorites"],
+    vod: ["🎬 动漫与影视", "/api/anime/favorite"],
+    drama: ["🎞️ 短剧剧场", "/api/drama/favorite"],
+    live: ["📺 电视直播", "/api/iptv/favorites"],
   };
 
   async function loadMediaFavorites() {
     const seq = ++favoriteViewSeq;
     const box = $("#media-favorites-list");
-    box.textContent = "正在读取收藏…";
+    cinemaRenderSkeletons(box, 6);
     try {
       const data = await api("/api/media/favorites");
       if (seq !== favoriteViewSeq) return;
-      box.replaceChildren();
-      animeState.userdata.favorites = data.vod;
-      dramaState.favorites = data.drama;
+      const vodList = data.vod || [];
+      const srcList = data.sources || [];
+      const drList = data.drama || [];
+      const liveList = data.live || [];
+      animeState.userdata.favorites = vodList;
+      if (typeof dramaState !== "undefined") dramaState.favorites = drList;
+      _updateHubFavBadge(vodList.length + srcList.length + drList.length + liveList.length);
+
+      const frag = document.createDocumentFragment();
       for (const [mode, [label, endpoint]] of Object.entries(favoriteGroups)) {
-        const items = data[mode];
+        const items = data[mode] || [];
         if (!items.length) continue;
         const section = document.createElement("section");
         section.className = "favorite-section";
-        section.innerHTML = `<h3>${label} · ${items.length}</h3><div class="favorite-grid"></div>`;
+        section.innerHTML = `<h3>${label} · ${items.length}</h3><div class="${mode === "live" ? "favorite-grid" : "fav-poster-grid"}"></div>`;
         const grid = section.lastElementChild;
+
         for (const item of items) {
           const title = item.title || item.name;
           const sub = item.source_name || item.source_label || "";
           const cover = mode === "sources" ? srcCoverUrl(item.cover, item.source)
-            : mode === "vod" ? animeImgUrl(item.pic) : item.cover || item.logo;
-          const row = document.createElement("div");
-          row.className = "favorite-row";
-          row.innerHTML = `<button type="button" class="favorite-open">
-            <span class="favorite-cover" aria-hidden="true">${cover ? `<img loading="lazy" referrerpolicy="no-referrer" alt="" src="${escapeHtml(cover)}">` : "🎬"}</span>
-            <span><strong>${escapeHtml(title)}</strong><small>${escapeHtml(sub)}</small></span></button>
-            <button type="button" class="btn ghost sm" aria-label="移出收藏：${escapeHtml(title)}">移出</button>`;
-          const img = row.querySelector("img");
-          if (img) img.onerror = () => { img.parentElement.textContent = "🎬"; };
-          row.firstElementChild.onclick = () => {
-            setMediaHubMode(mode, mode === "live" ? item : null);
-            if (mode === "sources") openSourceDetail(item.source, item.sourceId, item);
-            if (mode === "vod") openAnimeDetail(item.source_key, item.vod_id, item);
-            if (mode === "drama") openDramaSeries(item.id, { fallbackCard: item });
-          };
-          const remove = row.lastElementChild;
-          remove.onclick = async () => {
-            remove.disabled = true;
-            try {
-              await api(endpoint, { method: "POST", body: JSON.stringify({ ...item, favorite: false }) });
-              if (mediaHubMode === "favorites") await loadMediaFavorites();
-            } catch (err) { toast(err.message); remove.disabled = false; }
-          };
-          grid.appendChild(row);
+            : mode === "vod" ? animeImgUrl(item.pic) : (item.cover || item.logo || "");
+
+          if (mode === "live") {
+            const row = document.createElement("div");
+            row.className = "favorite-row";
+            row.innerHTML = `<button type="button" class="favorite-open">
+              <span class="favorite-cover" aria-hidden="true">${cover ? `<img loading="lazy" referrerpolicy="no-referrer" alt="" src="${escapeHtml(cover)}">` : "📺"}</span>
+              <span><strong>${escapeHtml(title)}</strong><small>${escapeHtml(sub)}</small></span></button>
+              <button type="button" class="btn ghost sm" aria-label="移出收藏：${escapeHtml(title)}">移出</button>`;
+            const img = row.querySelector("img");
+            if (img) img.onerror = () => { img.parentElement.textContent = "📺"; };
+            row.firstElementChild.onclick = () => setMediaHubMode("live", item);
+            const remove = row.lastElementChild;
+            remove.onclick = async () => {
+              remove.disabled = true;
+              try {
+                await api(endpoint, { method: "POST", body: JSON.stringify(Object.assign({}, item, { favorite: false })) });
+                if (mediaHubMode === "favorites") await loadMediaFavorites();
+              } catch (err) { toast(err.message); remove.disabled = false; }
+            };
+            grid.appendChild(row);
+          } else {
+            const card = document.createElement("div");
+            card.className = "fav-poster-card";
+            card.innerHTML =
+              `<div class="fav-poster-wrap">` +
+                (cover ? `<img loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="" src="${escapeHtml(cover)}" />` : "🎬") +
+                `<span class="cinema-card-play-overlay" aria-hidden="true">▶</span>` +
+                (sub ? `<span class="anime-badge-tl">${escapeHtml(sub)}</span>` : "") +
+                `<button type="button" class="fav-remove-btn" aria-label="移出收藏：${escapeHtml(title)}" title="移出收藏">✕</button>` +
+              `</div>` +
+              `<div class="fav-poster-body">` +
+                `<div class="fav-poster-title">${escapeHtml(title)}</div>` +
+                `<div class="fav-poster-sub">${escapeHtml(sub)}</div>` +
+              `</div>`;
+            const img = card.querySelector("img");
+            if (img) cinemaAttachImgFade(img, "🎬");
+            card.addEventListener("click", () => {
+              setMediaHubMode(mode);
+              if (mode === "sources") openSourceDetail(item.source, item.sourceId, item);
+              if (mode === "vod") openAnimeDetail(item.source_key, item.vod_id, item);
+              if (mode === "drama") openDramaSeries(item.id, { fallbackCard: item });
+            });
+            const remBtn = card.querySelector(".fav-remove-btn");
+            remBtn.addEventListener("click", async (ev) => {
+              ev.stopPropagation();
+              remBtn.disabled = true;
+              try {
+                await api(endpoint, { method: "POST", body: JSON.stringify(Object.assign({}, item, { favorite: false })) });
+                if (mediaHubMode === "favorites") await loadMediaFavorites();
+              } catch (err) { toast(err.message); remBtn.disabled = false; }
+            });
+            grid.appendChild(card);
+          }
         }
-        box.appendChild(section);
+        frag.appendChild(section);
       }
-      if (!box.childElementCount) box.textContent = "还没有收藏。在影片上点「☆ 收藏」，或在播放页追番、追剧、收藏频道。";
+      box.replaceChildren(frag);
+      if (!box.childElementCount) {
+        box.innerHTML = `<div class="empty-state" style="padding:42px 16px;">还没有收藏。在影片上点「☆ 收藏」，或在播放页追番、追剧、收藏频道。</div>`;
+      }
     } catch (err) {
       if (seq === favoriteViewSeq) box.textContent = `读取收藏失败：${err.message}。点击「收藏夹」重试。`;
     }
   }
+
+  // Hero events
+  $("#cinema-hero")?.addEventListener("mouseenter", () => { animeState.heroHover = true; });
+  $("#cinema-hero")?.addEventListener("mouseleave", () => { animeState.heroHover = false; });
+  $("#btn-hero-prev")?.addEventListener("click", () => { _paintHeroSlide(animeState.heroIdx - 1); _startHeroTimer(); });
+  $("#btn-hero-next")?.addEventListener("click", () => { _paintHeroSlide(animeState.heroIdx + 1); _startHeroTimer(); });
+  $("#btn-hero-play")?.addEventListener("click", () => {
+    const it = animeState.heroItems[animeState.heroIdx];
+    if (it) openBgmSubjectView(it);
+  });
+  $("#btn-hero-sources")?.addEventListener("click", () => {
+    const it = animeState.heroItems[animeState.heroIdx];
+    if (it && typeof searchInSourcesHub === "function") searchInSourcesHub(it.name);
+  });
 
   // Bind Kazumi Media Center events
   $$("#anime-tabs .game-pill").forEach((b) => {
@@ -2692,7 +3958,7 @@
   $("#btn-anime-trace")?.addEventListener("click", () => $("#anime-trace-input")?.click());
   $("#btn-trace-close")?.addEventListener("click", () => $("#anime-trace-panel")?.classList.add("hidden"));
   $("#anime-trace-input")?.addEventListener("change", async (e) => {
-    const file = e.target.files?.[0];
+    const file = e.target.files && e.target.files[0];
     e.target.value = "";
     if (!file) return;
     const panel = $("#anime-trace-panel");
@@ -2713,7 +3979,7 @@
         box.innerHTML = `<div class="muted-text" style="font-size:12px;">未识别到匹配番剧，请尝试更清晰的原始动画截图</div>`;
         return;
       }
-      box.innerHTML = "";
+      const frag = document.createDocumentFragment();
       for (const r of items) {
         const card = document.createElement("div");
         card.className = "trace-card";
@@ -2728,8 +3994,9 @@
           panel.classList.add("hidden");
           runAnimeSearch(kw, "all");
         });
-        box.appendChild(card);
+        frag.appendChild(card);
       }
+      box.replaceChildren(frag);
     } catch (err) {
       box.innerHTML = `<div class="muted-text" style="font-size:12px;">以图搜番失败：${escapeHtml(err.message)}</div>`;
     }
@@ -2741,8 +4008,12 @@
     $("#anime-lobby-view")?.classList.remove("hidden");
     renderAnimeGrid();
   });
+  $("#btn-bgm-cross-src")?.addEventListener("click", () => {
+    const kw = (animeState.curBgmSubject && animeState.curBgmSubject.name) || "";
+    if (kw && typeof searchInSourcesHub === "function") searchInSourcesHub(kw);
+  });
   $("#btn-bgm-manual-search")?.addEventListener("click", () => {
-    const def = animeState.curBgmSubject?.name || "";
+    const def = (animeState.curBgmSubject && animeState.curBgmSubject.name) || "";
     const kw = prompt("输入要搜索的番剧关键词：", def);
     if (!kw || !kw.trim()) return;
     if ($("#anime-search-input")) $("#anime-search-input").value = kw.trim();
@@ -2754,6 +4025,7 @@
     stopAnimePlayer();
     $("#anime-player-view")?.classList.add("hidden");
     $("#anime-lobby-view")?.classList.remove("hidden");
+    renderContinueWatchingRail();
     renderAnimeGrid();
   });
   $("#btn-ap-fav")?.addEventListener("click", async () => {
@@ -2778,33 +4050,81 @@
     } catch (err) { toast("操作失败：" + err.message); }
   });
   $("#btn-ap-switch-src")?.addEventListener("click", () => {
-    const name = animeState.curDetail?.name || "";
+    const name = (animeState.curDetail && animeState.curDetail.name) || "";
     if (!name) return;
     if ($("#anime-search-input")) $("#anime-search-input").value = name;
     runAnimeSearch(name, "all");
   });
   $("#btn-ap-dm-toggle")?.addEventListener("click", () => {
     animeState.dmEnabled = !animeState.dmEnabled;
+    saveCinemaPrefs({ dmEnabled: animeState.dmEnabled });
     syncDanmakuToggleBtn();
+    cinemaShowOsd($("#ap-osd"), animeState.dmEnabled ? "💬 弹幕已开启" : "💬 弹幕已关闭");
     api("/api/anime/config", { method: "POST", body: JSON.stringify({ danmaku_enabled: animeState.dmEnabled }) }).catch(() => {});
   });
-  $("#btn-ap-dm-search")?.addEventListener("click", () => {
-    const def = animeState.curDetail?.name || "";
-    const kw = prompt("输入番剧名称重新匹配弹幕：", def);
-    if (!kw || !kw.trim()) return;
-    const ep = animeState.curEpIdx + 1;
-    loadDanmakuForEpisode(kw.trim(), ep);
+  $("#btn-ap-dm-opts")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    $("#ap-dm-popover")?.classList.toggle("hidden");
+  });
+  document.addEventListener("click", (e) => {
+    const pop = $("#ap-dm-popover");
+    if (!pop || pop.classList.contains("hidden")) return;
+    if (!e.target.closest(".cinema-dm-anchor")) pop.classList.add("hidden");
   });
   $("#ap-dm-opacity")?.addEventListener("input", (e) => {
-    animeState.dmOpacity = Math.max(0.2, Math.min(1, (Number(e.target.value) || 85) / 100));
+    const pct = Math.max(20, Math.min(100, Number(e.target.value) || 85));
+    animeState.dmOpacity = pct / 100;
+    if ($("#ap-dm-opacity-val")) $("#ap-dm-opacity-val").textContent = `${pct}%`;
+    saveCinemaPrefs({ dmOpacity: animeState.dmOpacity });
     $$("#anime-dm-layer .anime-dm-item").forEach((el) => { el.style.opacity = String(animeState.dmOpacity); });
+  });
+  $$("#ap-dm-size-group button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      animeState.dmSize = Number(btn.dataset.dmSize) || 18;
+      saveCinemaPrefs({ dmSize: animeState.dmSize });
+      syncDanmakuControlsUI();
+    });
+  });
+  $$("#ap-dm-area-group button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      animeState.dmArea = Number(btn.dataset.dmArea) || 75;
+      saveCinemaPrefs({ dmArea: animeState.dmArea });
+      syncDanmakuControlsUI();
+    });
+  });
+  $("#btn-ap-dm-search")?.addEventListener("click", () => {
+    const def = (animeState.curDetail && animeState.curDetail.name) || "";
+    const kw = prompt("输入番剧名称重新匹配弹幕：", def);
+    if (!kw || !kw.trim()) return;
+    loadDanmakuForEpisode(kw.trim(), animeState.curEpIdx + 1);
+  });
+  $("#btn-ap-skip-intro")?.addEventListener("click", () => {
+    const v = $("#anime-video");
+    if (!v || !v.readyState) return;
+    const cap = Number.isFinite(v.duration) ? v.duration - 2 : v.currentTime + 85;
+    v.currentTime = Math.min(cap, v.currentTime + 85);
+    cinemaShowOsd($("#ap-osd"), `跳过片头 +85s · ${cinemaFormatSec(v.currentTime)}`);
+  });
+  $("#btn-ap-ep-sort")?.addEventListener("click", () => {
+    animeState.epReversed = !animeState.epReversed;
+    animeState.epRangeStart = 0;
+    renderAnimeLinesAndEpisodes();
   });
   $("#btn-ap-prev")?.addEventListener("click", () => playAnimeEpisode(animeState.curLineIdx, animeState.curEpIdx - 1, 0));
   $("#btn-ap-next")?.addEventListener("click", () => playAnimeEpisode(animeState.curLineIdx, animeState.curEpIdx + 1, 0));
   $("#ap-speed")?.addEventListener("change", (e) => {
+    const val = Number(e.target.value) || 1;
+    saveCinemaPrefs({ speed: val });
     const v = $("#anime-video");
-    if (v) v.playbackRate = Number(e.target.value) || 1;
+    if (v) v.playbackRate = val;
+    cinemaShowOsd($("#ap-osd"), `倍速 ${val}x`);
   });
+  $("#ap-autonext")?.addEventListener("change", (e) => {
+    saveCinemaPrefs({ autonext: !!e.target.checked });
+  });
+  if ($("#ap-speed") && _initCinemaPrefs.speed) $("#ap-speed").value = String(_initCinemaPrefs.speed);
+  if ($("#ap-autonext")) $("#ap-autonext").checked = _initCinemaPrefs.autonext !== false;
+  syncDanmakuControlsUI();
 
   __b.registerChunk("anime", {
     setMediaHubMode: typeof setMediaHubMode !== "undefined" ? setMediaHubMode : undefined,

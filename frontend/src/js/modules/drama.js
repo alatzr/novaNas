@@ -13,6 +13,7 @@
     series: null,
     epIdx: -1,
     epRangeStart: 0,
+    epReversed: false,
     hls: null,
     playSeq: 0,
     lastSaveTs: 0,
@@ -143,7 +144,10 @@
         duration: dur,
       }),
     }).then((r) => {
-      if (r?.history) dramaState.history = r.history;
+      if (r?.history) {
+        dramaState.history = r.history;
+        if (typeof renderContinueWatchingRail === "function") renderContinueWatchingRail();
+      }
     }).catch(() => {});
   }
 
@@ -159,11 +163,12 @@
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">${msg}</div>`;
       return;
     }
-    grid.innerHTML = "";
+    const frag = document.createDocumentFragment();
     list.forEach((it, idx) => {
       const card = document.createElement("div");
       card.className = "drama-card";
       const rankNum = it.rank || (dramaState.view === "discover" && dramaState.source === "hongguo" && dramaState.category.startsWith("hot-") && idx < 10 ? idx + 1 : 0);
+      const prog = mode === "history" ? cinemaFormatProgress(it.position, it.duration) : { pct: 0, text: "" };
       const epText = mode === "history"
         ? `看到第 ${it.ep_index || 1} 集${it.position > 5 ? ` · ${fmtTime(it.position)}` : ""}`
         : (it.episode_label || (it.total_episodes ? `全 ${it.total_episodes} 集` : ""));
@@ -172,23 +177,28 @@
         : ((it.tags && it.tags.length) ? it.tags.join(" · ") : (it.heat || it.intro || it.source_label || ""));
       card.innerHTML = `
         <div class="drama-poster-wrap">
-          ${it.cover ? `<img src="${escapeHtml(it.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" />` : `<div class="drama-poster-fallback">🎬</div>`}
+          ${it.cover ? `<img src="${escapeHtml(it.cover)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />` : `<div class="drama-poster-fallback">🎬</div>`}
+          <span class="cinema-card-play-overlay" aria-hidden="true">▶</span>
           ${rankNum ? `<span class="drama-badge-rank">#${rankNum}</span>` : ""}
           <span class="drama-badge-src">${escapeHtml(it.source_label || it.source || "短剧")}</span>
           ${epText ? `<div class="drama-badge-ep"><span>${escapeHtml(epText)}</span></div>` : ""}
+          ${prog.pct > 0 ? `<div class="cinema-card-progress"><span style="width:${prog.pct}%"></span></div>` : ""}
         </div>
         <div class="drama-card-body">
           <div class="drama-card-title">${escapeHtml(it.title)}</div>
           <div class="drama-card-sub">${escapeHtml(subText)}</div>
         </div>
       `;
+      const img = card.querySelector("img");
+      if (img) cinemaAttachImgFade(img, "🎬");
       card.addEventListener("click", () => {
         const startEp = mode === "history" ? Math.max(0, (Number(it.ep_index) || 1) - 1) : 0;
         const resumeSec = mode === "history" ? (Number(it.position) || 0) : 0;
         openDramaSeries(it.id, { fallbackCard: it, startEp, resumeSec });
       });
-      grid.appendChild(card);
+      frag.appendChild(card);
     });
+    grid.replaceChildren(frag);
   }
 
   function renderDramaGenres(genres = []) {
@@ -223,7 +233,7 @@
     const moreWrap = $("#drama-more-wrap");
     $("#drama-hg-cats")?.classList.toggle("hidden", dramaState.source !== "hongguo");
     if (!append && grid) {
-      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">正在拉取片单...</div>`;
+      cinemaRenderSkeletons(grid, 10);
     }
     if (meta) meta.textContent = "加载中...";
     try {
@@ -265,7 +275,7 @@
     const src = $("#drama-search-source")?.value || "all";
     const grid = $("#drama-grid");
     const meta = $("#drama-result-meta");
-    if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;padding:42px 16px;">正在全源检索「${escapeHtml(kw)}」...</div>`;
+    if (grid) cinemaRenderSkeletons(grid, 10);
     if (meta) meta.textContent = `正在检索「${kw}」...`;
     try {
       const d = await api(`/api/drama/search?q=${encodeURIComponent(kw)}&source=${encodeURIComponent(src)}`);
@@ -334,18 +344,22 @@
       rangesBox.innerHTML = "";
     }
 
-    const slice = eps.slice(dramaState.epRangeStart, dramaState.epRangeStart + chunk);
-    grid.innerHTML = "";
-    slice.forEach((ep, offset) => {
-      const idx = dramaState.epRangeStart + offset;
+    const sortBtn = $("#btn-dp-ep-sort");
+    if (sortBtn) sortBtn.textContent = dramaState.epReversed ? "⇅ 倒序" : "⇅ 正序";
+    const indexed = eps.map((ep, idx) => ({ ep, idx }));
+    if (dramaState.epReversed) indexed.reverse();
+    const slice = indexed.slice(dramaState.epRangeStart, dramaState.epRangeStart + chunk);
+    const frag = document.createDocumentFragment();
+    slice.forEach(({ ep, idx }) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `drama-ep-btn ${idx === dramaState.epIdx ? "active" : ""} ${ep.locked ? "locked" : ""}`;
       btn.textContent = String(ep.vid_index || idx + 1);
       btn.title = ep.title || `第 ${idx + 1} 集`;
       btn.addEventListener("click", () => playDramaEpisode(idx, 0));
-      grid.appendChild(btn);
+      frag.appendChild(btn);
     });
+    grid.replaceChildren(frag);
   }
 
   let _dramaCommentsSeq = 0;
@@ -381,7 +395,8 @@
     if (!ep) return;
     const seq = ++dramaState.playSeq;
     dramaState.epIdx = safeIdx;
-    dramaState.epRangeStart = Math.floor(safeIdx / 30) * 30;
+    const dispPos = dramaState.epReversed ? (s.episodes.length - 1 - safeIdx) : safeIdx;
+    dramaState.epRangeStart = Math.floor(dispPos / 30) * 30;
     renderDramaEpisodes();
 
     if ($("#dp-ep-badge")) $("#dp-ep-badge").textContent = `第 ${ep.vid_index || safeIdx + 1} / ${s.episodes.length} 集`;
@@ -691,9 +706,26 @@
       });
 
       $("#dp-speed")?.addEventListener("change", (e) => {
+        const val = Number(e.target.value || 1);
+        saveCinemaPrefs({ speed: val });
         const v = $("#drama-video");
-        if (v) v.playbackRate = Number(e.target.value || 1);
+        if (v) v.playbackRate = val;
+        cinemaShowOsd($("#dp-osd"), `倍速 ${val}x`);
       });
+
+      $("#btn-dp-ep-sort")?.addEventListener("click", () => {
+        dramaState.epReversed = !dramaState.epReversed;
+        dramaState.epRangeStart = 0;
+        renderDramaEpisodes();
+      });
+
+      const dpPrefs = loadCinemaPrefs();
+      if ($("#dp-speed") && dpPrefs.speed) $("#dp-speed").value = String(dpPrefs.speed);
+      if ($("#dp-autonext")) $("#dp-autonext").checked = dpPrefs.autonext !== false;
+      $("#dp-autonext")?.addEventListener("change", (e) => {
+        saveCinemaPrefs({ autonext: !!e.target.checked });
+      });
+      cinemaAttachDoubleTap($("#drama-video"), $("#dp-osd"));
 
       $("#dp-quality")?.addEventListener("change", () => {
         const v = $("#drama-video");
@@ -748,18 +780,23 @@
         if (e.key === "ArrowDown" || e.key === "PageDown") {
           e.preventDefault();
           $("#btn-dp-next")?.click();
+          cinemaShowOsd($("#dp-osd"), "⏭ 下一集");
         } else if (e.key === "ArrowUp" || e.key === "PageUp") {
           e.preventDefault();
           $("#btn-dp-prev")?.click();
+          cinemaShowOsd($("#dp-osd"), "⏮ 上一集");
         } else if (e.key === " " && v) {
           e.preventDefault();
-          if (v.paused) v.play().catch(() => {}); else v.pause();
+          if (v.paused) { v.play().catch(() => {}); cinemaShowOsd($("#dp-osd"), "▶ 播放"); }
+          else { v.pause(); cinemaShowOsd($("#dp-osd"), "⏸ 暂停"); }
         } else if (e.key === "ArrowRight" && v) {
           e.preventDefault();
           v.currentTime = Math.min(v.duration || v.currentTime + 5, v.currentTime + 5);
+          cinemaShowOsd($("#dp-osd"), `快进 +5s · ${cinemaFormatSec(v.currentTime)}`);
         } else if (e.key === "ArrowLeft" && v) {
           e.preventDefault();
           v.currentTime = Math.max(0, v.currentTime - 5);
+          cinemaShowOsd($("#dp-osd"), `快退 -5s · ${cinemaFormatSec(v.currentTime)}`);
         }
       });
     }

@@ -2,12 +2,12 @@
   "generator": "novanas/frontend/build.mjs",
   "assets": {
     "style.css": {
-      "version": "c659e11222",
-      "url": "/style.css?v=c659e11222",
-      "bytes": 416551,
-      "gzipBytes": 70431,
+      "version": "5ac998c61a",
+      "url": "/style.css?v=5ac998c61a",
+      "bytes": 434656,
+      "gzipBytes": 73527,
       "lines": 2,
-      "moduleCount": 37,
+      "moduleCount": 38,
       "modules": [
         "00-tokens.css",
         "01-base-components.css",
@@ -45,15 +45,16 @@
         "39-books.css",
         "40-camera.css",
         "41-pets.css",
+        "41b-cinema-flagship.css",
         "42-tv-remote.css"
       ]
     },
     "app.js": {
-      "version": "bf9ebe9c7d",
-      "url": "/app.js?v=bf9ebe9c7d",
-      "bytes": 621806,
-      "gzipBytes": 150757,
-      "lines": 14708,
+      "version": "1ef05252db",
+      "url": "/app.js?v=1ef05252db",
+      "bytes": 622036,
+      "gzipBytes": 150838,
+      "lines": 14716,
       "moduleCount": 20,
       "modules": [
         "core/dom.js",
@@ -79,10 +80,10 @@
       ]
     },
     "index.html": {
-      "version": "55e4e39825",
-      "bytes": 447376,
-      "gzipBytes": 85649,
-      "lines": 6805,
+      "version": "52b9bd03ab",
+      "bytes": 454045,
+      "gzipBytes": 86745,
+      "lines": 6904,
       "partialCount": 38,
       "partials": [
         "partials/login.html",
@@ -149,10 +150,10 @@
       "gzipBytes": 262
     },
     "sw.js": {
-      "version": "12d0e97e19",
+      "version": "810772004e",
       "url": "/static/sw.js",
       "bytes": 1947,
-      "gzipBytes": 848
+      "gzipBytes": 847
     }
   },
   "chunks": {
@@ -183,17 +184,18 @@
       ]
     },
     "anime": {
-      "version": "020ee3fc30",
-      "url": "/static/chunks/anime.js?v=020ee3fc30",
+      "version": "0d9c0c21e7",
+      "url": "/static/chunks/anime.js?v=0d9c0c21e7",
       "file": "chunks/anime.js",
-      "bytes": 119908,
-      "gzipBytes": 27441,
+      "bytes": 174379,
+      "gzipBytes": 40896,
       "pages": [
         "anime",
         "drama",
         "iptv"
       ],
       "modules": [
+        "modules/cinema-core.js",
         "modules/iptv.js",
         "modules/drama.js",
         "modules/media-hub.js",
@@ -201,11 +203,11 @@
       ]
     },
     "comics": {
-      "version": "bda3548310",
-      "url": "/static/chunks/comics.js?v=bda3548310",
+      "version": "3300215c28",
+      "url": "/static/chunks/comics.js?v=3300215c28",
       "file": "chunks/comics.js",
-      "bytes": 46547,
-      "gzipBytes": 11066,
+      "bytes": 46941,
+      "gzipBytes": 11203,
       "pages": [
         "comics"
       ],

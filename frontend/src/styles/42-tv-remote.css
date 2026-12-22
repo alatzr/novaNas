@@ -648,3 +648,55 @@ html.tv-mode #page-games .game-recent-item {
   background: rgba(18, 20, 32, 0.86) !important;
   border: 1.5px solid rgba(212, 180, 131, 0.25) !important;
 }
+
+/* 9. TV Flagship Cinema 2.0 (Chromium 83 zero-blur fast path) */
+html.tv-mode .cinema-hero {
+  height: 286px;
+}
+html.tv-mode .cinema-hero-bg,
+html.tv-mode .bgm-hero-ambient,
+html.tv-mode .cinema-stage-ambient,
+html.tv-mode .drama-ambient {
+  filter: none !important;
+  opacity: 0.22 !important;
+  display: none !important;
+}
+html.tv-mode .cinema-skeleton-poster,
+html.tv-mode .cinema-skeleton-line,
+html.tv-mode .iptv-live-dot {
+  animation: none !important;
+}
+html.tv-mode .cinema-hero-poster-wrap {
+  width: 156px;
+  height: 214px;
+}
+html.tv-mode .cinema-hero-cta {
+  height: 44px;
+  padding: 0 24px;
+  font-size: 15px;
+}
+html.tv-mode .cinema-continue-card {
+  flex: 0 0 280px;
+  width: 280px;
+  background: rgba(18, 21, 30, 0.94);
+  margin-right: 12px;
+}
+html.tv-mode .fav-poster-card {
+  background: rgba(18, 20, 30, 0.92);
+}
+html.tv-mode .fav-poster-wrap {
+  min-height: 215px;
+}
+html.tv-mode .cinema-hero-cta.tv-focus,
+html.tv-mode .cinema-hero-arrow.tv-focus,
+html.tv-mode .cinema-continue-card.tv-focus,
+html.tv-mode .fav-poster-card.tv-focus,
+html.tv-mode .cinema-ep-range-btn.tv-focus,
+html.tv-mode .iptv-recent-pill.tv-focus,
+html.tv-mode .cinema-recent-chip.tv-focus {
+  outline: 2.5px solid #e6c99b !important;
+  outline-offset: 2px;
+  border-color: #e6c99b !important;
+  transform: scale(1.025);
+  z-index: 8;
+}

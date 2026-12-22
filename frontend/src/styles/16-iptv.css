@@ -27,10 +27,10 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  color: var(--text-3);
+  gap: 12px;
+  color: rgba(245, 242, 235, 0.72);
   font-size: 13.5px;
-  background: radial-gradient(circle at center, #111827 0%, #05070c 100%);
+  background: radial-gradient(circle at 50% 42%, rgba(212, 180, 131, 0.12) 0%, #090b10 56%, #040508 100%);
   pointer-events: none;
 }
 .iptv-now-bar {
@@ -74,8 +74,9 @@
 }
 .iptv-ch-btn:hover { background: rgba(255, 255, 255, 0.08); }
 .iptv-ch-btn.active {
-  background: rgba(59, 130, 246, 0.18);
-  border-color: rgba(59, 130, 246, 0.55);
+  background: linear-gradient(135deg, rgba(212, 180, 131, 0.22), rgba(181, 141, 82, 0.12));
+  border-color: rgba(212, 180, 131, 0.62);
+  color: #f6e4c1;
 }
 .iptv-ch-logo {
   width: 34px;

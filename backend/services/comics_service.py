@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote, urlencode, urlparse
 
@@ -31,6 +32,7 @@ from ..core.config import (
     PICA_CONFIG_PATH,
     PICA_NONCE,
     PICA_SECRET_KEY,
+    THUMB_DIR,
     VENERA_RUNNER,
     VENERA_SOURCES_DIR,
     Image,
@@ -39,6 +41,313 @@ from ..core.storage import _nat_key, load_json_file, safe_nas_path, save_json_fi
 
 _dl_lock = threading.Lock()
 _dl_tasks = []
+
+_cache_lock = threading.Lock()
+_md_search_cache: "OrderedDict[str, tuple[float, list]]" = OrderedDict()
+_md_ch_cache: "OrderedDict[str, tuple[float, dict]]" = OrderedDict()
+_md_pg_cache: "OrderedDict[str, tuple[float, dict]]" = OrderedDict()
+_pica_lb_cache: "OrderedDict[str, tuple[float, list]]" = OrderedDict()
+_pica_list_cache: "OrderedDict[str, tuple[float, dict]]" = OrderedDict()
+_pica_ch_cache: "OrderedDict[str, tuple[float, dict]]" = OrderedDict()
+_pica_pg_cache: "OrderedDict[str, tuple[float, dict]]" = OrderedDict()
+_jm_rank_cache: "OrderedDict[str, tuple[float, list]]" = OrderedDict()
+_jm_ch_cache: "OrderedDict[str, tuple[float, dict]]" = OrderedDict()
+_jm_pg_cache: "OrderedDict[str, tuple[float, dict]]" = OrderedDict()
+_ven_exp_cache: "OrderedDict[str, tuple[float, list]]" = OrderedDict()
+_ven_search_cache: "OrderedDict[str, tuple[float, list]]" = OrderedDict()
+_ven_det_cache: "OrderedDict[str, tuple[float, dict]]" = OrderedDict()
+_ven_pg_cache: "OrderedDict[str, tuple[float, dict]]" = OrderedDict()
+
+
+def normalize_proxy_url(proxy: str) -> str:
+    s = str(proxy or "").strip()
+    if not s:
+        return ""
+    if "://" in s:
+        return s
+    return f"http://{s}"
+
+
+def _lru_get(cache: "OrderedDict", key: str, ttl: float):
+    now = time.monotonic()
+    with _cache_lock:
+        hit = cache.get(key)
+        if hit and (now - hit[0]) < ttl:
+            cache.move_to_end(key)
+            return hit[1]
+    return None
+
+
+def _lru_put(cache: "OrderedDict", key: str, val, max_items: int = 64):
+    now = time.monotonic()
+    with _cache_lock:
+        cache[key] = (now, val)
+        cache.move_to_end(key)
+        while len(cache) > max_items:
+            cache.popitem(last=False)
+
+
+# ================= Lossless Comic Image Two-Tier LRU Cache =================
+COMIC_CACHE_DIR = os.path.join(THUMB_DIR, "comic_cache")
+_IMG_RAM_MAX_ITEMS = 120
+_IMG_RAM_MAX_BYTES = 36 * 1024 * 1024
+_IMG_DISK_MAX_FILES = 800
+_IMG_DISK_TARGET_FILES = 600
+_IMG_DISK_CLEAN_EVERY = 100
+_IMG_MAX_BYTES = 16 * 1024 * 1024
+
+_img_lock = threading.Lock()
+_img_ram: "OrderedDict[str, tuple[bytes, str, str]]" = OrderedDict()
+_img_ram_bytes = 0
+_img_inflight: "dict[str, threading.Event]" = {}
+_img_write_count = 0
+_img_cleaning = False
+_ssl_ctx = ssl._create_unverified_context()
+_img_tls = threading.local()
+
+_COMIC_EXT_MAP = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".avif": "image/avif",
+}
+_COMIC_CTYPE_EXT = {
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+    "image/avif": ".avif",
+}
+
+
+def _img_ext(ctype: str, data: bytes) -> str:
+    base = (ctype or "").split(";", 1)[0].strip().lower()
+    if base in _COMIC_CTYPE_EXT:
+        return _COMIC_CTYPE_EXT[base]
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    if data[:3] == b"\xff\xd8\xff":
+        return ".jpg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return ".png"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return ".gif"
+    return ".jpg"
+
+
+def _is_valid_image_bytes(data: bytes, ctype: str) -> bool:
+    if not data or len(data) < 200:
+        return False
+    low_ct = (ctype or "").lower()
+    if "text/html" in low_ct or "application/json" in low_ct:
+        return False
+    head = data[:64].lstrip().lower()
+    if head.startswith((b"<!doctype", b"<html", b"<?xml", b'{"error')):
+        return False
+    return True
+
+
+def _img_ram_get(key: str):
+    with _img_lock:
+        hit = _img_ram.get(key)
+        if hit is not None:
+            _img_ram.move_to_end(key)
+            return hit
+    return None
+
+
+def _img_ram_put(key: str, data: bytes, ctype: str, etag: str):
+    global _img_ram_bytes
+    sz = len(data)
+    if sz <= 0 or sz > 4 * 1024 * 1024:
+        return
+    with _img_lock:
+        old = _img_ram.pop(key, None)
+        if old is not None:
+            _img_ram_bytes -= len(old[0])
+        _img_ram[key] = (data, ctype, etag)
+        _img_ram_bytes += sz
+        while len(_img_ram) > _IMG_RAM_MAX_ITEMS or _img_ram_bytes > _IMG_RAM_MAX_BYTES:
+            _, ev = _img_ram.popitem(last=False)
+            _img_ram_bytes -= len(ev[0])
+
+
+def _img_disk_find(key: str):
+    for ext, ctype in _COMIC_EXT_MAP.items():
+        p = os.path.join(COMIC_CACHE_DIR, key + ext)
+        if os.path.isfile(p):
+            try:
+                with open(p, "rb") as f:
+                    data = f.read(_IMG_MAX_BYTES + 1)
+                if data and len(data) <= _IMG_MAX_BYTES:
+                    return data, ctype
+            except OSError:
+                return None
+    return None
+
+
+def _img_prune_bg():
+    global _img_cleaning
+    try:
+        entries = []
+        with os.scandir(COMIC_CACHE_DIR) as it:
+            for ent in it:
+                if ent.is_file() and not ent.name.startswith("."):
+                    try:
+                        entries.append((ent.stat().st_mtime, ent.path))
+                    except OSError:
+                        continue
+        if len(entries) > _IMG_DISK_MAX_FILES:
+            entries.sort(key=lambda x: x[0])
+            for _, p in entries[: len(entries) - _IMG_DISK_TARGET_FILES]:
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    finally:
+        with _img_lock:
+            _img_cleaning = False
+
+
+def _img_disk_put(key: str, data: bytes, ctype: str):
+    global _img_write_count, _img_cleaning
+    try:
+        os.makedirs(COMIC_CACHE_DIR, exist_ok=True)
+        ext = _img_ext(ctype, data)
+        target = os.path.join(COMIC_CACHE_DIR, key + ext)
+        tmp = os.path.join(COMIC_CACHE_DIR, f".{key}.{threading.get_ident()}.tmp")
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, target)
+    except OSError:
+        return
+    clean_now = False
+    with _img_lock:
+        _img_write_count += 1
+        if _img_write_count >= _IMG_DISK_CLEAN_EVERY and not _img_cleaning:
+            _img_write_count = 0
+            _img_cleaning = True
+            clean_now = True
+    if clean_now:
+        threading.Thread(target=_img_prune_bg, daemon=True).start()
+
+
+def _get_thread_requests_session(proxy_url: str):
+    try:
+        import requests
+        import urllib3
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+    except Exception:
+        return None
+    smap = getattr(_img_tls, "sessions", None)
+    if smap is None:
+        smap = {}
+        _img_tls.sessions = smap
+    sess = smap.get(proxy_url)
+    if sess is None:
+        sess = requests.Session()
+        sess.verify = False
+        if proxy_url:
+            sess.proxies.update({"http": proxy_url, "https": proxy_url})
+        else:
+            sess.trust_env = False
+        smap[proxy_url] = sess
+    return sess
+
+
+def fetch_comic_image_cached(url: str, use_proxy_first: bool = True, referer: str = "", timeout: int = 18,
+                             decoder=None, cache_salt: str = "") -> tuple[bytes, str, str]:
+    """Fetch a comic page/cover losslessly through RAM + disk LRU cache with proxy/direct fallback."""
+    cfg_px = normalize_proxy_url(load_pica_config().get("proxy", ""))
+    key_raw = f"{cache_salt}|{url}|{referer}".encode("utf-8", errors="ignore")
+    key = hashlib.sha1(key_raw).hexdigest()
+    etag = f'"{key[:16]}"'
+
+    ram_hit = _img_ram_get(key)
+    if ram_hit is not None:
+        return ram_hit
+
+    disk_hit = _img_disk_find(key)
+    if disk_hit is not None:
+        data, ctype = disk_hit
+        _img_ram_put(key, data, ctype, etag)
+        return data, ctype, etag
+
+    owner = False
+    with _img_lock:
+        ev = _img_inflight.get(key)
+        if ev is None:
+            ev = threading.Event()
+            _img_inflight[key] = ev
+            owner = True
+
+    if not owner:
+        ev.wait(timeout=timeout + 2)
+        ram_hit = _img_ram_get(key)
+        if ram_hit is not None:
+            return ram_hit
+        disk_hit = _img_disk_find(key)
+        if disk_hit is not None:
+            return disk_hit[0], disk_hit[1], etag
+        raise RuntimeError("并发拉取漫画图片失败")
+
+    try:
+        modes = ([cfg_px, ""] if cfg_px else [""]) if use_proxy_first else (["", cfg_px] if cfg_px else [""])
+        host_low = (urlparse(url).hostname or "").lower()
+        is_md_host = host_low.endswith("mangadex.org") or host_low.endswith("mangadex.network")
+        ua = "NovaNAS/1.0 (Personal NAS Reader)" if is_md_host else "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36"
+        hdrs = {
+            "User-Agent": ua,
+            "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        }
+        if referer and not is_md_host:
+            hdrs["Referer"] = referer
+        last_err = None
+        for mpx in modes:
+            try:
+                sess = _get_thread_requests_session(mpx)
+                if sess is not None:
+                    r = sess.get(url, headers=hdrs, timeout=timeout, stream=True)
+                    r.raise_for_status()
+                    buf = bytearray()
+                    for chunk in r.iter_content(65536):
+                        if chunk:
+                            buf.extend(chunk)
+                            if len(buf) > _IMG_MAX_BYTES:
+                                raise ValueError("图片超过大小限制")
+                    data = bytes(buf)
+                    ctype = (r.headers.get("Content-Type") or "image/jpeg").split(";", 1)[0].strip()
+                else:
+                    opener = _build_pica_opener(mpx)
+                    req = urllib.request.Request(url, headers=hdrs)
+                    with opener.open(req, timeout=timeout) as resp:
+                        data = resp.read(_IMG_MAX_BYTES + 1)
+                        if len(data) > _IMG_MAX_BYTES:
+                            raise ValueError("图片超过大小限制")
+                        ctype = (resp.headers.get("Content-Type") or "image/jpeg").split(";", 1)[0].strip()
+                if not _is_valid_image_bytes(data, ctype):
+                    raise ValueError(f"上游返回非图片内容 ({ctype})")
+                if decoder is not None:
+                    data, ctype = decoder(data, ctype)
+                if not ctype.lower().startswith("image/"):
+                    ctype = _COMIC_EXT_MAP.get(_img_ext(ctype, data), "image/jpeg")
+                _img_ram_put(key, data, ctype, etag)
+                _img_disk_put(key, data, ctype)
+                return data, ctype, etag
+            except Exception as exc:
+                last_err = exc
+                continue
+        raise RuntimeError(f"拉取漫画图片失败: {last_err}")
+    finally:
+        with _img_lock:
+            done_ev = _img_inflight.pop(key, None)
+        if done_ev is not None:
+            done_ev.set()
 
 
 def _list_zip_images(zip_path: str):
@@ -183,15 +492,28 @@ def get_local_comic_detail(rel_id: str):
 
 
 def _http_get_json(url: str, timeout: int = 12):
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": "NovaNAS/1.0 (Personal NAS Reader)",
-            "Accept": "application/json",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    px = normalize_proxy_url(load_pica_config().get("proxy", ""))
+    modes = [px, ""] if px else [""]
+    hdrs = {
+        "User-Agent": "NovaNAS/1.0 (Personal NAS Reader)",
+        "Accept": "application/json",
+    }
+    last_err = None
+    for mpx in modes:
+        try:
+            sess = _get_thread_requests_session(mpx)
+            if sess is not None:
+                r = sess.get(url, headers=hdrs, timeout=timeout)
+                r.raise_for_status()
+                return r.json()
+            opener = _build_pica_opener(mpx)
+            req = urllib.request.Request(url, headers=hdrs)
+            with opener.open(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            last_err = exc
+            continue
+    raise RuntimeError(f"请求失败: {last_err}")
 
 
 def _pick_localized(obj, prefer=("zh", "zh-hk", "zh-ro", "en", "ja-ro", "ja")):
@@ -204,6 +526,10 @@ def _pick_localized(obj, prefer=("zh", "zh-hk", "zh-ro", "en", "ja-ro", "ja")):
 
 
 def mangadex_search(query: str, lang: str = "zh", sort: str = "popular", page: int = 1, tag: str = ""):
+    ck = f"{query.strip().lower()}|{lang}|{sort}|{page}|{tag}"
+    cached = _lru_get(_md_search_cache, ck, 120.0)
+    if cached is not None:
+        return cached
     limit = 40
     offset = max(0, (max(1, page) - 1) * limit)
     params = [
@@ -259,10 +585,18 @@ def mangadex_search(query: str, lang: str = "zh", sort: str = "popular", page: i
             "year": attr.get("year") or "",
             "tags": [t for t in tags if t],
         })
+    if results:
+        _lru_put(_md_search_cache, ck, results, 48)
     return results
 
 
 def mangadex_chapters(manga_id: str, lang: str = "zh"):
+    ck = f"{manga_id}|{lang}"
+    cached = _lru_get(_md_ch_cache, ck, 300.0)
+    if cached is not None:
+        progress = load_json_file(COMIC_PROGRESS_PATH, {}).get(f"online:{manga_id}")
+        return {"chapters": cached, "progress": progress}
+
     def _fetch(langs):
         params = [
             ("limit", "100"),
@@ -297,11 +631,17 @@ def mangadex_chapters(manga_id: str, lang: str = "zh"):
             continue
         seen.add(key)
         chapters.append({"id": cid, "title": label, "lang": lg, "pages_count": pages_cnt})
+    if chapters:
+        _lru_put(_md_ch_cache, ck, chapters, 48)
     progress = load_json_file(COMIC_PROGRESS_PATH, {}).get(f"online:{manga_id}")
     return {"chapters": chapters, "progress": progress}
 
 
 def mangadex_pages(chapter_id: str, quality: str = "data-saver"):
+    ck = f"{chapter_id}|{quality}"
+    cached = _lru_get(_md_pg_cache, ck, 300.0)
+    if cached is not None:
+        return cached
     raw = _http_get_json(f"{MANGADEX_API}/at-home/server/{quote(chapter_id)}")
     base_url = raw.get("baseUrl", "")
     ch = raw.get("chapter", {})
@@ -313,7 +653,10 @@ def mangadex_pages(chapter_id: str, quality: str = "data-saver"):
         f"/api/comics/proxy?url={quote(f'{base_url}/{folder}/{ch_hash}/{fn}')}"
         for fn in (files or [])
     ]
-    return {"pages": pages}
+    res = {"pages": pages}
+    if pages:
+        _lru_put(_md_pg_cache, ck, res, 48)
+    return res
 
 
 def _parallel_download_images(jobs: list, max_workers: int = 8, proxy_url: str = "") -> int:
@@ -333,6 +676,7 @@ def _parallel_download_images(jobs: list, max_workers: int = 8, proxy_url: str =
     if not pending:
         return saved
 
+    proxy_url = normalize_proxy_url(proxy_url)
     proxies = {"http": proxy_url, "https": proxy_url} if proxy_url else None
     tls = threading.local()
 
@@ -487,11 +831,12 @@ def save_pica_config(cfg):
 
 
 def _build_pica_opener(proxy_url: str):
-    ctx = ssl._create_unverified_context()
-    handlers = [urllib.request.HTTPSHandler(context=ctx)]
-    if proxy_url and proxy_url.strip():
-        p = proxy_url.strip()
+    handlers = [urllib.request.HTTPSHandler(context=_ssl_ctx)]
+    p = normalize_proxy_url(proxy_url)
+    if p:
         handlers.append(urllib.request.ProxyHandler({"http": p, "https": p}))
+    else:
+        handlers.append(urllib.request.ProxyHandler({}))
     return urllib.request.build_opener(*handlers)
 
 
@@ -612,24 +957,37 @@ def pica_categories():
 def pica_comics(category: str = "", sort: str = "dd", page: int = 1):
     if sort not in ("dd", "da", "ld", "vd"):
         sort = "dd"
+    ck = f"{category}|{sort}|{page}"
+    cached = _lru_get(_pica_list_cache, ck, 120.0)
+    if cached is not None:
+        return cached
     q = f"comics?page={max(1, page)}&s={sort}"
     if category and category != "all":
         q += f"&c={quote(category, safe='')}"
     data = _pica_request("GET", q)
     comics = data.get("comics", {})
-    return {
+    res = {
         "books": [_pica_format_comic(c) for c in comics.get("docs", [])],
         "page": int(comics.get("page", page) or page),
         "pages": int(comics.get("pages", 1) or 1),
         "total": int(comics.get("total", 0) or 0),
     }
+    if res["books"]:
+        _lru_put(_pica_list_cache, ck, res, 48)
+    return res
 
 
 def pica_leaderboard(tt: str = "H24"):
     if tt not in ("H24", "D7", "D30"):
         tt = "H24"
+    cached = _lru_get(_pica_lb_cache, tt, 180.0)
+    if cached is not None:
+        return cached
     data = _pica_request("GET", f"comics/leaderboard?tt={tt}&ct=VC")
-    return [_pica_format_comic(c) for c in data.get("comics", [])]
+    res = [_pica_format_comic(c) for c in data.get("comics", [])]
+    if res:
+        _lru_put(_pica_lb_cache, tt, res, 8)
+    return res
 
 
 def pica_favorites(page: int = 1, sort: str = "dd"):
@@ -669,26 +1027,34 @@ def pica_search(keyword: str, page: int = 1, sort: str = "ld"):
 
 
 def pica_chapters(book_id: str):
-    first = _pica_request("GET", f"comics/{quote(book_id)}/eps?page=1").get("eps", {})
-    docs = list(first.get("docs", []))
-    total_pages = int(first.get("pages", 1) or 1)
-    for p in range(2, min(total_pages + 1, 20)):
-        nxt = _pica_request("GET", f"comics/{quote(book_id)}/eps?page={p}").get("eps", {})
-        docs.extend(nxt.get("docs", []))
-    docs.sort(key=lambda x: x.get("order", 0))
-    chapters = [
-        {
-            "id": f"{book_id}::{ep.get('order', 1)}",
-            "order": ep.get("order", 1),
-            "title": ep.get("title") or f"第 {ep.get('order', 1)} 话",
-        }
-        for ep in docs
-    ]
+    cached = _lru_get(_pica_ch_cache, book_id, 300.0)
+    if cached is None:
+        first = _pica_request("GET", f"comics/{quote(book_id)}/eps?page=1").get("eps", {})
+        docs = list(first.get("docs", []))
+        total_pages = int(first.get("pages", 1) or 1)
+        for p in range(2, min(total_pages + 1, 20)):
+            nxt = _pica_request("GET", f"comics/{quote(book_id)}/eps?page={p}").get("eps", {})
+            docs.extend(nxt.get("docs", []))
+        docs.sort(key=lambda x: x.get("order", 0))
+        cached = [
+            {
+                "id": f"{book_id}::{ep.get('order', 1)}",
+                "order": ep.get("order", 1),
+                "title": ep.get("title") or f"第 {ep.get('order', 1)} 话",
+            }
+            for ep in docs
+        ]
+        if cached:
+            _lru_put(_pica_ch_cache, book_id, cached, 48)
     progress = load_json_file(COMIC_PROGRESS_PATH, {}).get(f"pica:{book_id}")
-    return {"chapters": chapters, "progress": progress}
+    return {"chapters": cached, "progress": progress}
 
 
 def pica_pages(book_id: str, order_id: str):
+    ck = f"{book_id}::{order_id}"
+    cached = _lru_get(_pica_pg_cache, ck, 300.0)
+    if cached is not None:
+        return cached
     first = _pica_request("GET", f"comics/{quote(book_id)}/order/{quote(str(order_id))}/pages?page=1").get("pages", {})
     docs = list(first.get("docs", []))
     total_pages = int(first.get("pages", 1) or 1)
@@ -700,7 +1066,10 @@ def pica_pages(book_id: str, order_id: str):
         raw_url = _pica_media_url(d.get("media", {}))
         if raw_url:
             pages.append(f"/api/comics/proxy?pica=1&url={quote(raw_url)}")
-    return {"pages": pages}
+    res = {"pages": pages}
+    if pages:
+        _lru_put(_pica_pg_cache, ck, res, 48)
+    return res
 
 
 def download_pica_chapter(manga_title: str, chapter_title: str, book_id: str, order_id: str, pack_cbz: bool = True):
@@ -791,23 +1160,54 @@ def start_batch_pica_download(manga_title: str, book_id: str, chapters: list, pa
 # ================= JMComic (hect0x7/JMComic-Crawler-Python) =================
 JM_DOMAINS = ["www.cdngwc.net", "www.cdngwc.club", "www.cdnhjk.net", "www.cdngwc.cc"]
 JM_IMG_HOST = "https://cdn-msp2.jmapiproxy2.cc"
+JM_IMG_HOSTS = [
+    "https://cdn-msp2.jmapiproxy2.cc",
+    "https://cdn-msp.jmapiproxy2.cc",
+    "https://cdn-msp3.jmapiproxy2.cc",
+    "https://cdn-msp.jmapiproxy1.cc",
+]
 _jm_lock = threading.Lock()
 _jm_client_cache = {"proxy": None, "client": None}
 
 
+def _ensure_crypto_alias():
+    """Map Cryptodome (pycryptodomex) to Crypto when pycryptodome isn't installed."""
+    import sys
+    if "Crypto" in sys.modules:
+        return
+    try:
+        import Crypto  # noqa: F401
+        return
+    except ImportError:
+        pass
+    try:
+        import Cryptodome
+        import Cryptodome.Cipher
+        import Cryptodome.Cipher.AES
+        import Cryptodome.Util
+        import Cryptodome.Util.Padding
+        sys.modules.setdefault("Crypto", Cryptodome)
+        sys.modules.setdefault("Crypto.Cipher", Cryptodome.Cipher)
+        sys.modules.setdefault("Crypto.Cipher.AES", Cryptodome.Cipher.AES)
+        sys.modules.setdefault("Crypto.Util", Cryptodome.Util)
+        sys.modules.setdefault("Crypto.Util.Padding", Cryptodome.Util.Padding)
+    except ImportError:
+        pass
+
+
 def get_jm_client():
+    _ensure_crypto_alias()
     import jmcomic
     jmcomic.disable_jm_log()
-    jmcomic.JmMagicConstants.APP_VERSION = "2.1.13"
-    jmcomic.JmModuleConfig.DOMAIN_API_LIST = list(JM_DOMAINS)
-    proxy = load_pica_config().get("proxy", "").strip()
+    proxy = normalize_proxy_url(load_pica_config().get("proxy", ""))
     with _jm_lock:
         if _jm_client_cache["client"] is not None and _jm_client_cache["proxy"] == proxy:
             return _jm_client_cache["client"]
         opt = jmcomic.JmOption.default()
         opt.client.postman.type = "requests"
         opt.client.retry_times = 2
-        opt.client.domain = list(JM_DOMAINS)
+        if not getattr(jmcomic.JmModuleConfig, "DOMAIN_API_LIST", None):
+            jmcomic.JmModuleConfig.DOMAIN_API_LIST = list(JM_DOMAINS)
         if proxy:
             opt.client.postman.meta_data["proxies"] = {"http": proxy, "https": proxy}
         else:
@@ -816,6 +1216,26 @@ def get_jm_client():
         _jm_client_cache["proxy"] = proxy
         _jm_client_cache["client"] = client
         return client
+
+
+def jm_fetch_cover(album_id: str) -> tuple[bytes, str, str]:
+    hosts = list(JM_IMG_HOSTS)
+    try:
+        import jmcomic
+        for d in (getattr(jmcomic.JmModuleConfig, "DOMAIN_IMAGE_LIST", None) or []):
+            h = d if str(d).startswith("http") else f"https://{d}"
+            if h not in hosts:
+                hosts.append(h)
+    except Exception:
+        pass
+    last_err = None
+    for host in hosts[:5]:
+        url = f"{host.rstrip('/')}/media/albums/{quote(str(album_id))}_3x4.jpg"
+        try:
+            return fetch_comic_image_cached(url, use_proxy_first=True, referer="https://18comic.vip/", timeout=10, cache_salt="jm_cov")
+        except Exception as exc:
+            last_err = exc
+    raise RuntimeError(f"JM 封面拉取失败: {last_err}")
 
 
 def _jm_format_item(aid: str, title: str, tags=None, desc: str = ""):
@@ -832,6 +1252,10 @@ def _jm_format_item(aid: str, title: str, tags=None, desc: str = ""):
 
 
 def jm_rank(time_key: str = "week", order_key: str = "view", page: int = 1, category: str = "all"):
+    ck = f"{time_key}|{order_key}|{page}|{category}"
+    cached = _lru_get(_jm_rank_cache, ck, 180.0)
+    if cached is not None:
+        return cached
     import jmcomic
     client = get_jm_client()
     t_map = {
@@ -865,6 +1289,8 @@ def jm_rank(time_key: str = "week", order_key: str = "view", page: int = 1, cate
     books = []
     for aid, title in res.iter_id_title():
         books.append(_jm_format_item(aid, title))
+    if books:
+        _lru_put(_jm_rank_cache, ck, books, 24)
     return books
 
 
@@ -891,28 +1317,34 @@ def jm_search(query: str, page: int = 1):
 
 
 def jm_chapters(album_id: str):
-    client = get_jm_client()
-    album = client.get_album_detail(str(album_id))
-    eps = album.episode_list or []
-    chapters = []
-    if eps:
-        for idx, ep in enumerate(eps, 1):
-            pid = str(ep[0])
-            ep_title = (ep[2] if len(ep) > 2 and ep[2] else f"第 {idx} 话")
-            chapters.append({"id": pid, "order": idx, "title": ep_title})
-    else:
-        chapters.append({"id": str(album.album_id), "order": 1, "title": "正篇"})
+    cached = _lru_get(_jm_ch_cache, str(album_id), 300.0)
+    if cached is None:
+        client = get_jm_client()
+        album = client.get_album_detail(str(album_id))
+        eps = album.episode_list or []
+        chapters = []
+        if eps:
+            for idx, ep in enumerate(eps, 1):
+                pid = str(ep[0])
+                ep_title = (ep[2] if len(ep) > 2 and ep[2] else f"第 {idx} 话")
+                chapters.append({"id": pid, "order": idx, "title": ep_title})
+        else:
+            chapters.append({"id": str(album.album_id), "order": 1, "title": "正篇"})
+        cached = {
+            "title": album.name,
+            "desc": getattr(album, "description", "") or f"作者：{getattr(album, 'author', '')}",
+            "tags": list(getattr(album, "tags", []) or [])[:6],
+            "chapters": chapters,
+        }
+        _lru_put(_jm_ch_cache, str(album_id), cached, 48)
     progress = load_json_file(COMIC_PROGRESS_PATH, {}).get(f"jm:{album_id}")
-    return {
-        "title": album.name,
-        "desc": getattr(album, "description", "") or f"作者：{getattr(album, 'author', '')}",
-        "tags": list(getattr(album, "tags", []) or [])[:6],
-        "chapters": chapters,
-        "progress": progress,
-    }
+    return {**cached, "progress": progress}
 
 
 def jm_pages(photo_id: str):
+    cached = _lru_get(_jm_pg_cache, str(photo_id), 300.0)
+    if cached is not None:
+        return cached
     client = get_jm_client()
     photo = client.get_photo_detail(str(photo_id), fetch_album=False)
     scramble_id = str(getattr(photo, "scramble_id", 220980) or 220980)
@@ -921,42 +1353,54 @@ def jm_pages(photo_id: str):
         pages.append(
             f"/api/jm/img?url={quote(img.img_url)}&pid={quote(str(photo_id))}&scramble_id={quote(scramble_id)}&fname={quote(img.filename)}"
         )
-    return {"pages": pages}
+    res = {"pages": pages}
+    if pages:
+        _lru_put(_jm_pg_cache, str(photo_id), res, 48)
+    return res
+
+
+def jm_fetch_decoded_image_cached(img_url: str, photo_id: str, scramble_id: str, fname: str) -> tuple[bytes, str, str]:
+    import jmcomic
+
+    def _decode(raw: bytes, ctype: str):
+        if not HAS_PIL:
+            return raw, ctype
+        try:
+            num = jmcomic.JmImageTool.get_num(int(scramble_id), int(photo_id), os.path.splitext(fname)[0])
+            if num <= 0:
+                return raw, ctype
+            with Image.open(io.BytesIO(raw)) as img_src:
+                w, h = img_src.size
+                img_decode = Image.new("RGB", (w, h))
+                over = h % num
+                for i in range(num):
+                    move = h // num
+                    y_src = h - (move * (i + 1)) - over
+                    y_dst = move * i
+                    if i == 0:
+                        move += over
+                    else:
+                        y_dst += over
+                    img_decode.paste(img_src.crop((0, y_src, w, y_src + move)), (0, y_dst))
+                buf = io.BytesIO()
+                img_decode.save(buf, format="WEBP", quality=85)
+                return buf.getvalue(), "image/webp"
+        except Exception:
+            return raw, ctype
+
+    return fetch_comic_image_cached(
+        img_url,
+        use_proxy_first=True,
+        referer="https://18comic.vip/",
+        timeout=20,
+        decoder=_decode,
+        cache_salt=f"jm:{photo_id}:{scramble_id}:{fname}",
+    )
 
 
 def jm_fetch_decoded_image(img_url: str, photo_id: str, scramble_id: str, fname: str):
-    import jmcomic
-    cfg = load_pica_config()
-    opener = _build_pica_opener(cfg.get("proxy", ""))
-    req = urllib.request.Request(img_url, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://18comic.vip/"})
-    with opener.open(req, timeout=22) as resp:
-        raw = resp.read()
-        ctype = resp.headers.get("Content-Type", "image/webp")
-
-    if not HAS_PIL:
-        return raw, ctype
-    try:
-        num = jmcomic.JmImageTool.get_num(int(scramble_id), int(photo_id), os.path.splitext(fname)[0])
-        if num <= 0:
-            return raw, ctype
-        with Image.open(io.BytesIO(raw)) as img_src:
-            w, h = img_src.size
-            img_decode = Image.new("RGB", (w, h))
-            over = h % num
-            for i in range(num):
-                move = h // num
-                y_src = h - (move * (i + 1)) - over
-                y_dst = move * i
-                if i == 0:
-                    move += over
-                else:
-                    y_dst += over
-                img_decode.paste(img_src.crop((0, y_src, w, y_src + move)), (0, y_dst))
-            buf = io.BytesIO()
-            img_decode.save(buf, format="WEBP", quality=85)
-            return buf.getvalue(), "image/webp"
-    except Exception:
-        return raw, ctype
+    data, ctype, _ = jm_fetch_decoded_image_cached(img_url, photo_id, scramble_id, fname)
+    return data, ctype
 
 
 def download_jm_chapter(manga_title: str, chapter_title: str, photo_id: str, pack_cbz: bool = True):
@@ -1058,7 +1502,126 @@ def start_batch_jm_download(manga_title: str, chapters: list, pack_cbz: bool):
     return task
 
 
-# ================= Venera Plugin Engine (64+ JS Comic Sources) =================
+# ================= Venera Plugin Engine (Persistent Fast Daemon) =================
+class _VeneraDaemon:
+    """Thread-safe persistent Node.js worker for Venera plugins (eliminates ~1.25s cold start)."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._proc = None
+        self._proxy = None
+        self._seq = 0
+        self._pending: "dict[int, dict]" = {}
+        self._reader_thread = None
+
+    def _kill_locked(self):
+        p = self._proc
+        self._proc = None
+        if p is not None:
+            try:
+                p.kill()
+            except Exception:
+                pass
+            try:
+                p.wait(timeout=1.5)
+            except Exception:
+                pass
+        for waiter in list(self._pending.values()):
+            waiter["error"] = "Venera 工作进程已重启"
+            waiter["ev"].set()
+        self._pending.clear()
+
+    def _reader_loop(self, proc):
+        try:
+            for line in proc.stdout:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    msg = json.loads(line)
+                except Exception:
+                    continue
+                rid = msg.get("id")
+                with self._lock:
+                    waiter = self._pending.pop(rid, None)
+                if waiter is not None:
+                    waiter["resp"] = msg
+                    waiter["ev"].set()
+        except Exception:
+            pass
+        finally:
+            with self._lock:
+                if self._proc is proc:
+                    self._proc = None
+                for waiter in list(self._pending.values()):
+                    waiter["error"] = "Venera 工作进程已退出"
+                    waiter["ev"].set()
+                self._pending.clear()
+
+    def _ensure_started_locked(self, proxy_url: str):
+        if self._proc is not None and self._proc.poll() is None and self._proxy == proxy_url:
+            return self._proc
+        self._kill_locked()
+        env = os.environ.copy()
+        env["VENERA_SOURCES_DIR"] = VENERA_SOURCES_DIR
+        env["VENERA_RT_DIR"] = os.path.join(BASE_DIR, "venera_rt")
+        if proxy_url:
+            env["VENERA_PROXY"] = proxy_url
+        else:
+            env.pop("VENERA_PROXY", None)
+        proc = subprocess.Popen(
+            ["node", VENERA_RUNNER, "--daemon"],
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            bufsize=1,
+        )
+        self._proc = proc
+        self._proxy = proxy_url
+        t = threading.Thread(target=self._reader_loop, args=(proc,), daemon=True)
+        t.start()
+        self._reader_thread = t
+        return proc
+
+    def call(self, action: str, key: str, args: list, timeout: int = 24):
+        proxy_url = normalize_proxy_url(load_pica_config().get("proxy", ""))
+        ev = threading.Event()
+        waiter = {"ev": ev, "resp": None, "error": None}
+        with self._lock:
+            proc = self._ensure_started_locked(proxy_url)
+            self._seq += 1
+            rid = self._seq
+            self._pending[rid] = waiter
+            payload = json.dumps({"id": rid, "action": action, "key": str(key), "args": [str(a) for a in args]}) + "\n"
+            try:
+                proc.stdin.write(payload)
+                proc.stdin.flush()
+            except Exception as exc:
+                self._pending.pop(rid, None)
+                self._kill_locked()
+                raise RuntimeError(f"Venera 通信失败: {exc}")
+
+        if not ev.wait(timeout=timeout):
+            with self._lock:
+                self._pending.pop(rid, None)
+                # Restart wedged worker only when no other requests are actively waiting
+                if not self._pending:
+                    self._kill_locked()
+            raise RuntimeError("漫画源请求超时，请重试或切换其他源")
+
+        if waiter["error"]:
+            raise RuntimeError(waiter["error"])
+        resp = waiter["resp"] or {}
+        if not resp.get("ok"):
+            raise RuntimeError(resp.get("error") or "Venera 插件执行失败")
+        return resp.get("result") or {}
+
+
+_venera_daemon = _VeneraDaemon()
+
+
 def list_venera_sources():
     idx_path = os.path.join(VENERA_SOURCES_DIR, "index.json")
     data = load_json_file(idx_path, [])
@@ -1069,21 +1632,29 @@ def list_venera_sources():
     ]
 
 
-def _run_venera(action: str, key: str, *args, timeout: int = 35):
+def _run_venera(action: str, key: str, *args, timeout: int = 24):
     if not os.path.isfile(VENERA_RUNNER):
         raise RuntimeError("venera_runner.mjs 未安装")
-    env = os.environ.copy()
-    env["VENERA_SOURCES_DIR"] = VENERA_SOURCES_DIR
-    env["VENERA_RT_DIR"] = os.path.join(BASE_DIR, "venera_rt")
-    proxy = load_pica_config().get("proxy", "").strip()
-    if proxy:
-        env["VENERA_PROXY"] = proxy
-    cmd = ["node", VENERA_RUNNER, action, str(key)] + [str(a) for a in args]
-    res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout)
-    if res.returncode != 0:
-        err = (res.stderr or res.stdout or "Venera 插件执行失败").strip().splitlines()
-        raise RuntimeError(err[-1][:220] if err else "Venera 插件执行失败")
-    return json.loads(res.stdout)
+    try:
+        return _venera_daemon.call(action, key, list(args), timeout=timeout)
+    except Exception as daemon_err:
+        # Cleanly surface plugin errors without falling back blindly on timeouts/plugin errors
+        msg = str(daemon_err)
+        if any(k in msg for k in ("工作进程", "通信失败")):
+            env = os.environ.copy()
+            env["VENERA_SOURCES_DIR"] = VENERA_SOURCES_DIR
+            env["VENERA_RT_DIR"] = os.path.join(BASE_DIR, "venera_rt")
+            proxy = normalize_proxy_url(load_pica_config().get("proxy", ""))
+            if proxy:
+                env["VENERA_PROXY"] = proxy
+            cmd = ["node", VENERA_RUNNER, action, str(key)] + [str(a) for a in args]
+            res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout)
+            if res.returncode != 0:
+                lines = [ln.strip() for ln in (res.stderr or res.stdout or "").splitlines()
+                         if ln.strip() and not ln.strip().startswith(("at ", "Node.js"))]
+                raise RuntimeError(lines[0][:220] if lines else "Venera 插件执行失败")
+            return json.loads(res.stdout)
+        raise
 
 
 def _proxy_venera_url(url: str, referer: str = "") -> str:
@@ -1097,32 +1668,63 @@ def _proxy_venera_url(url: str, referer: str = "") -> str:
     return q
 
 
+def _book_cover_ref(book: dict) -> str:
+    hdrs = book.get("coverHeaders") or {}
+    return str(hdrs.get("Referer") or hdrs.get("referer") or "")
+
+
 def venera_explore(key: str, page: int = 1):
+    ck = f"{key}|{page}"
+    cached = _lru_get(_ven_exp_cache, ck, 180.0)
+    if cached is not None:
+        return cached
     data = _run_venera("explore", key, str(page))
     books = data.get("books", [])
     for b in books:
-        b["cover"] = _proxy_venera_url(b.get("cover", ""))
+        b["cover"] = _proxy_venera_url(b.get("cover", ""), _book_cover_ref(b))
+        b.pop("coverHeaders", None)
+    if books:
+        _lru_put(_ven_exp_cache, ck, books, 48)
     return books
 
 
 def venera_search(key: str, query: str, page: int = 1):
-    if not query.strip():
+    q = query.strip()
+    if not q:
         return venera_explore(key, page)
-    data = _run_venera("search", key, query.strip(), str(page))
+    ck = f"{key}|{q.lower()}|{page}"
+    cached = _lru_get(_ven_search_cache, ck, 120.0)
+    if cached is not None:
+        return cached
+    data = _run_venera("search", key, q, str(page))
     books = data.get("books", [])
     for b in books:
-        b["cover"] = _proxy_venera_url(b.get("cover", ""))
+        b["cover"] = _proxy_venera_url(b.get("cover", ""), _book_cover_ref(b))
+        b.pop("coverHeaders", None)
+    if books:
+        _lru_put(_ven_search_cache, ck, books, 48)
     return books
 
 
 def venera_detail(key: str, comic_id: str):
-    data = _run_venera("detail", key, comic_id)
-    data["cover"] = _proxy_venera_url(data.get("cover", ""))
-    data["progress"] = load_json_file(COMIC_PROGRESS_PATH, {}).get(f"venera:{key}:{comic_id}")
-    return data
+    ck = f"{key}|{comic_id}"
+    cached = _lru_get(_ven_det_cache, ck, 300.0)
+    if cached is None:
+        data = _run_venera("detail", key, comic_id)
+        data["cover"] = _proxy_venera_url(data.get("cover", ""), _book_cover_ref(data))
+        data.pop("coverHeaders", None)
+        if data.get("chapters"):
+            _lru_put(_ven_det_cache, ck, data, 48)
+        cached = data
+    progress = load_json_file(COMIC_PROGRESS_PATH, {}).get(f"venera:{key}:{comic_id}")
+    return {**cached, "progress": progress}
 
 
 def venera_pages(key: str, comic_id: str, ep_id: str):
+    ck = f"{key}|{comic_id}|{ep_id}"
+    cached = _lru_get(_ven_pg_cache, ck, 300.0)
+    if cached is not None:
+        return cached
     data = _run_venera("pages", key, comic_id, ep_id)
     pages = []
     for item in data.get("images", []):
@@ -1131,7 +1733,10 @@ def venera_pages(key: str, comic_id: str, ep_id: str):
         ref = hdrs.get("Referer") or hdrs.get("referer") or ""
         if url:
             pages.append(_proxy_venera_url(url, ref))
-    return {"pages": pages}
+    res = {"pages": pages}
+    if pages:
+        _lru_put(_ven_pg_cache, ck, res, 48)
+    return res
 
 
 def download_venera_chapter(key: str, manga_title: str, chapter_title: str, comic_id: str, ep_id: str, pack_cbz: bool = True):

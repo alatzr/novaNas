@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 from ..core.config import DATA_DIR
 from ..core.http import RequestContext
 from ..core.router import Router
-from ..services import comics_service, domain
+from ..services import comics_service, domain, poster_cache
 from ..services import iptv_tvbox_service as iptv
 
 router = Router()
@@ -38,6 +38,25 @@ def sources_favorites_post(ctx: RequestContext):
         ctx.send_json({"error": "收藏记录或请求格式无效"}, 400)
     except OSError:
         ctx.send_json({"error": "收藏夹保存失败"}, 500)
+
+
+@router.get("/api/sources/history")
+def sources_history_get(ctx: RequestContext):
+    try:
+        library = domain.drama_client().get_library(DATA_DIR)
+        ctx.send_json({"ok": True, "history": library.get("source_history") or []})
+    except (ValueError, OSError):
+        ctx.send_json({"error": "观看记录读取失败"}, 500)
+
+
+@router.post("/api/sources/history")
+def sources_history_post(ctx: RequestContext):
+    try:
+        ctx.send_json(domain.drama_client().save_source_history(DATA_DIR, ctx.read_json()))
+    except (ValueError, TypeError):
+        ctx.send_json({"error": "观看记录格式无效"}, 400)
+    except OSError:
+        ctx.send_json({"error": "观看记录保存失败"}, 500)
 
 
 @router.get("/api/sources/list")
@@ -93,37 +112,21 @@ def sources_detail(ctx: RequestContext):
 
 @router.get("/api/sources/img")
 def sources_img(ctx: RequestContext):
-    h = ctx.handler
     drama_client = domain.drama_client()
     target = ctx.q("url", "").strip()
     ref = ctx.q("referer", "").strip()
+    src = ctx.q("source", "").strip()
     px = (comics_service.load_pica_config().get("proxy") or "http://127.0.0.1:7890").strip()
-    hdrs = {
-        "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36",
-        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-    }
-    try:
-        image_host = urlparse(target).hostname or ""
-        if image_host == "doubanio.com" or image_host.endswith(".doubanio.com"):
-            hdrs["Referer"] = "https://movie.douban.com/"
-        elif ref:
-            hdrs["Referer"] = ref
-        with drama_client.open_upstream_with_fallback(target, hdrs, proxy_url=px, timeout=12) as up:
-            limit = 4 * 1024 * 1024
-            data = up.read(limit + 1)
-            if len(data) > limit:
-                raise ValueError("封面超过大小限制")
-            ct = up.headers.get("Content-Type") or "image/jpeg"
-            if ctx.q("source", "") == "beabox":
-                data, ct = drama_client.decode_beabox_cover(data)
-            ctx.send_bytes(data, ct, 200, extra_headers=[("Cache-Control", "public, max-age=86400")])
-    except (BrokenPipeError, ConnectionResetError):
-        pass
-    except Exception:
-        h.send_response(404)
-        h.send_header("Content-Length", "0")
-        h.send_header("Cache-Control", "no-store")
-        h.end_headers()
+    image_host = (urlparse(target).hostname or "").lower()
+    if image_host == "doubanio.com" or image_host.endswith(".doubanio.com"):
+        effective_ref = "https://movie.douban.com/"
+    else:
+        effective_ref = ref
+    transform = drama_client.decode_beabox_cover if src == "beabox" else None
+    poster_cache.serve_poster(
+        ctx, target, referer=effective_ref, proxy_url=px, source=src or "sources",
+        transform=transform, timeout=12,
+    )
 
 
 @router.get("/api/sources/stream")

@@ -31,10 +31,15 @@
                 </div>
                 <div class="iptv-now-bar">
                   <div class="iptv-now-info">
-                    <div id="iptv-now-title" class="iptv-now-title">未选择频道</div>
+                    <div class="iptv-now-title-row">
+                      <span id="iptv-live-dot" class="iptv-live-dot hidden" aria-hidden="true"></span>
+                      <div id="iptv-now-title" class="iptv-now-title">未选择频道</div>
+                    </div>
                     <div id="iptv-now-status" class="muted-text">支持自动切线与 HLS 跨域代理</div>
                   </div>
                   <div class="btn-group">
+                    <button type="button" id="btn-iptv-prev-ch" class="btn btn-xs btn-soft" title="上一频道">‹ 上一台</button>
+                    <button type="button" id="btn-iptv-next-ch" class="btn btn-xs btn-soft" title="下一频道">下一台 ›</button>
                     <button type="button" id="btn-iptv-fullscreen" class="btn btn-xs btn-primary tv-fs-btn" title="全屏观看">⛶ 全屏</button>
                     <button id="btn-iptv-fav" class="btn btn-xs btn-soft hidden">☆ 收藏</button>
                     <button id="btn-iptv-next-line" class="btn btn-xs btn-soft hidden">换一条线路</button>
@@ -45,6 +50,7 @@
 
               <!-- 频道列表区 -->
               <div class="iptv-list-col">
+                <div id="iptv-recent-bar" class="iptv-recent-bar hidden"></div>
                 <div id="iptv-groups" class="pill-strip" style="padding-bottom:8px;"></div>
                 <div id="iptv-channels" class="iptv-channel-list"></div>
               </div>

@@ -179,9 +179,9 @@
   border-radius: 7px;
   font-size: 10.5px;
   color: #f4eee1;
-  background: rgba(10, 12, 18, 0.72);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(10, 12, 18, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  z-index: 3;
 }
 .drama-badge-ep {
   position: absolute;
@@ -195,9 +195,9 @@
   padding: 3px 8px;
   border-radius: 8px;
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.92);
-  background: linear-gradient(180deg, rgba(10, 12, 18, 0.45), rgba(10, 12, 18, 0.82));
-  backdrop-filter: blur(6px);
+  color: rgba(255, 255, 255, 0.94);
+  background: rgba(10, 12, 18, 0.84);
+  z-index: 3;
 }
 .drama-card-body {
   padding: 9px 10px 10px;
@@ -461,8 +461,7 @@
   #src-grid-columns { display: inline-block; margin-left: auto; flex-shrink: 0; }
   #src-lobby-view .drama-meta-bar { flex-wrap: wrap; }
   #src-grid { grid-template-columns: repeat(var(--source-columns, 3), minmax(0, 1fr)); gap: 8px; }
-  #src-grid .drama-card { container-type: inline-size; }
-  @container (max-width: 125px) {
+  @media (max-width: 760px) {
     #src-grid .drama-badge-src { display: none; }
     #src-grid .drama-card-body { padding: 6px; }
     #src-grid .drama-badge-ep { white-space: nowrap; overflow: hidden; }
@@ -477,14 +476,14 @@
 
 /* ================= Multi-Source Media Hub inside Media Center ================= */
 .drama-chip.src-ext-chip {
-  border-color: rgba(244, 114, 182, 0.28);
-  background: rgba(244, 114, 182, 0.08);
-  color: #f9cfe3;
+  border-color: rgba(212, 180, 131, 0.32);
+  background: rgba(212, 180, 131, 0.08);
+  color: #e6cfa6;
 }
 .drama-chip.src-ext-chip.active {
-  border-color: rgba(244, 114, 182, 0.72);
-  background: rgba(244, 114, 182, 0.24);
-  color: #fff;
+  border-color: rgba(230, 201, 155, 0.78);
+  background: linear-gradient(135deg, rgba(212, 180, 131, 0.28), rgba(168, 128, 70, 0.18));
+  color: #fbf3e2;
 }
 .src-video-wrap {
   position: relative;

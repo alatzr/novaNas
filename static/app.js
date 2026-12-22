@@ -5865,7 +5865,7 @@
 
   /* ====== [module: core/router.js] ====== */
   // ================= Lazy Chunk Loader & Bridge =================
-  const CHUNK_URLS = {"fitness":"/static/chunks/fitness.js?v=30f434ecc1","imgstudio":"/static/chunks/imgstudio.js?v=4f6e77a641","anime":"/static/chunks/anime.js?v=020ee3fc30","comics":"/static/chunks/comics.js?v=bda3548310","books":"/static/chunks/books.js?v=27e1129f69","camera":"/static/chunks/camera.js?v=6dda9c8cbf","games":"/static/chunks/games.js?v=a17372ea50","bills":"/static/chunks/bills.js?v=0f9e506fd7","pets":"/static/chunks/pets.js?v=35ab08a0b1","rootctl":"/static/chunks/rootctl.js?v=a123ecfb7e","ytdlp":"/static/chunks/ytdlp.js?v=766a40935f","hot-privacy-wol":"/static/chunks/hot-privacy-wol.js?v=8bd471915e"};
+  const CHUNK_URLS = {"fitness":"/static/chunks/fitness.js?v=30f434ecc1","imgstudio":"/static/chunks/imgstudio.js?v=4f6e77a641","anime":"/static/chunks/anime.js?v=0d9c0c21e7","comics":"/static/chunks/comics.js?v=3300215c28","books":"/static/chunks/books.js?v=27e1129f69","camera":"/static/chunks/camera.js?v=6dda9c8cbf","games":"/static/chunks/games.js?v=a17372ea50","bills":"/static/chunks/bills.js?v=0f9e506fd7","pets":"/static/chunks/pets.js?v=35ab08a0b1","rootctl":"/static/chunks/rootctl.js?v=a123ecfb7e","ytdlp":"/static/chunks/ytdlp.js?v=766a40935f","hot-privacy-wol":"/static/chunks/hot-privacy-wol.js?v=8bd471915e"};
   const PAGE_TO_CHUNK = {
     fitness: "fitness",
     imgstudio: "imgstudio",
@@ -13596,6 +13596,14 @@
       ".anime-stage",
       ".src-video-wrap",
       ".iptv-video-box",
+      ".cinema-hero-cta",
+      ".cinema-hero-arrow",
+      ".cinema-continue-card",
+      ".cinema-recent-chip",
+      ".cinema-ep-range-btn",
+      ".cinema-stage-retry-btn",
+      ".fav-poster-card",
+      ".iptv-recent-pill",
       ".drama-card",
       ".drama-ep-btn",
       ".drama-range-btn",

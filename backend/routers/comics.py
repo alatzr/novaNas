@@ -170,42 +170,54 @@ def comics_online_pages(ctx: RequestContext):
         ctx.send_json({"error": f"获取图片列表失败：{e}"}, 502)
 
 
+def _etag_matches(header_val: str, etag: str) -> bool:
+    if not header_val:
+        return False
+    val = header_val.strip()
+    if val == "*":
+        return True
+    for part in val.split(","):
+        tok = part.strip()
+        if tok.startswith("W/"):
+            tok = tok[2:].strip()
+        if tok == etag:
+            return True
+    return False
+
+
+def _send_comic_cached(ctx: RequestContext, data: bytes, ctype: str, etag: str):
+    h = ctx.handler
+    cc = "public, max-age=604800, immutable"
+    if _etag_matches(h.headers.get("If-None-Match", ""), etag):
+        h.send_response(304)
+        h.send_header("ETag", etag)
+        h.send_header("Cache-Control", cc)
+        h.send_header("Content-Length", "0")
+        h.end_headers()
+        return
+    ctx.send_bytes(data, ctype, 200, extra_headers=[("ETag", etag), ("Cache-Control", cc)])
+
+
 @router.get("/api/comics/proxy")
 def comics_proxy(ctx: RequestContext):
     h = ctx.handler
-    target_url = ctx.q("url", "")
+    target_url = ctx.q("url", "").strip()
     is_pica = ctx.q("pica", "0") == "1"
-    ref = ctx.q("ref", "")
+    ref = ctx.q("ref", "").strip()
     parsed_t = urlparse(target_url)
     if parsed_t.scheme not in ("http", "https"):
         h.send_error(400)
         return
     try:
-        if is_pica:
-            cfg = cs.load_pica_config()
-            opener = cs._build_pica_opener(cfg.get("proxy", ""))
-            hdrs = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"}
-            if ref:
-                hdrs["Referer"] = ref
-            req = urllib.request.Request(target_url, headers=hdrs)
-            with opener.open(req, timeout=22) as resp:
-                data = resp.read(_COMIC_PROXY_MAX_BYTES + 1)
-                if len(data) > _COMIC_PROXY_MAX_BYTES:
-                    h.send_error(413)
-                    return
-                ctype = resp.headers.get("Content-Type", "image/jpeg")
-        else:
-            req = urllib.request.Request(
-                target_url,
-                headers={"User-Agent": "NovaNAS/1.0", "Referer": "https://mangadex.org/"},
-            )
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                data = resp.read(_COMIC_PROXY_MAX_BYTES + 1)
-                if len(data) > _COMIC_PROXY_MAX_BYTES:
-                    h.send_error(413)
-                    return
-                ctype = resp.headers.get("Content-Type", "image/jpeg")
-        ctx.send_bytes(data, ctype, 200, extra_headers=[("Cache-Control", "public, max-age=86400")])
+        effective_ref = ref if is_pica else (ref or "https://mangadex.org/")
+        data, ctype, etag = cs.fetch_comic_image_cached(
+            target_url,
+            use_proxy_first=is_pica,
+            referer=effective_ref,
+            timeout=20,
+            cache_salt="pica" if is_pica else "md",
+        )
+        _send_comic_cached(ctx, data, ctype, etag)
     except Exception:
         h.send_error(502)
 
@@ -472,14 +484,8 @@ def jm_pages_get(ctx: RequestContext):
 def jm_cover_get(ctx: RequestContext):
     aid = ctx.q("id", "")
     try:
-        cfg = cs.load_pica_config()
-        opener = cs._build_pica_opener(cfg.get("proxy", ""))
-        url = f"{cs.JM_IMG_HOST}/media/albums/{quote(aid)}_3x4.jpg"
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://18comic.vip/"})
-        with opener.open(req, timeout=18) as resp:
-            data = resp.read()
-            ctype = resp.headers.get("Content-Type", "image/jpeg")
-        ctx.send_bytes(data, ctype, 200, extra_headers=[("Cache-Control", "public, max-age=86400")])
+        data, ctype, etag = cs.jm_fetch_cover(aid)
+        _send_comic_cached(ctx, data, ctype, etag)
     except Exception:
         ctx.handler.send_error(502)
 
@@ -491,8 +497,8 @@ def jm_img_get(ctx: RequestContext):
     sid = ctx.q("scramble_id", "220980")
     fname = ctx.q("fname", "00001.webp")
     try:
-        data, ctype = cs.jm_fetch_decoded_image(img_url, pid, sid, fname)
-        ctx.send_bytes(data, ctype, 200, extra_headers=[("Cache-Control", "public, max-age=86400")])
+        data, ctype, etag = cs.jm_fetch_decoded_image_cached(img_url, pid, sid, fname)
+        _send_comic_cached(ctx, data, ctype, etag)
     except Exception:
         ctx.handler.send_error(502)
 

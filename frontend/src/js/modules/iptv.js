@@ -1,13 +1,65 @@
   // ================= IPTV Live TV =================
   let iptvPlayVersion = 0;
+  let iptvVisibleChannels = [];
   function stopIptvPlayer() {
     iptvPlayVersion++;
+    $("#iptv-live-dot")?.classList.add("hidden");
     if (state.iptv.hls) {
       try { state.iptv.hls.destroy(); } catch (_) {}
       state.iptv.hls = null;
     }
     const v = $("#iptv-video");
     if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
+  }
+
+  function renderIptvRecentBar() {
+    const bar = $("#iptv-recent-bar");
+    if (!bar) return;
+    const prefs = loadCinemaPrefs();
+    const rec = Array.isArray(prefs.recentIptv) ? prefs.recentIptv : [];
+    if (!rec.length) {
+      bar.classList.add("hidden");
+      bar.replaceChildren();
+      return;
+    }
+    bar.classList.remove("hidden");
+    const frag = document.createDocumentFragment();
+    const lbl = document.createElement("span");
+    lbl.className = "iptv-recent-label";
+    lbl.textContent = "最近:";
+    frag.appendChild(lbl);
+    for (const item of rec) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "iptv-recent-pill";
+      btn.textContent = item.name;
+      btn.addEventListener("click", () => {
+        const ch = state.iptv.channels.find((c) => c.id === item.id);
+        if (ch) playIptvChannel(ch, 0);
+        else toast("当前源中暂未找到该频道");
+      });
+      frag.appendChild(btn);
+    }
+    bar.replaceChildren(frag);
+  }
+
+  function rememberIptvChannel(ch) {
+    if (!ch || !ch.id) return;
+    const prefs = loadCinemaPrefs();
+    const rec = Array.isArray(prefs.recentIptv) ? prefs.recentIptv : [];
+    const next = [{ id: ch.id, name: ch.name }].concat(rec.filter((x) => x.id !== ch.id)).slice(0, 10);
+    saveCinemaPrefs({ recentIptv: next });
+    renderIptvRecentBar();
+  }
+
+  function stepIptvChannel(delta) {
+    const list = iptvVisibleChannels.length ? iptvVisibleChannels : state.iptv.channels;
+    if (!list.length) return;
+    const curId = state.iptv.currentChannel ? state.iptv.currentChannel.id : "";
+    let idx = list.findIndex((c) => c.id === curId);
+    if (idx < 0) idx = 0;
+    else idx = (idx + delta + list.length) % list.length;
+    playIptvChannel(list[idx], 0);
   }
 
   let iptvLoadSeq = 0;
@@ -27,6 +79,7 @@
       state.iptv.channels = data.channels || [];
       state.iptv.favorites = data.favorites || [];
       $("#iptv-source-select").value = state.iptv.activeSource;
+      renderIptvRecentBar();
       renderIptvGroups();
       renderIptvChannels();
       if (favoriteId && viewSeq === favoriteViewSeq && state.activePage === "anime") {
@@ -72,6 +125,7 @@
       list = list.filter((c) => c.group === state.iptv.activeGroup);
     }
     if (q) list = list.filter((c) => c.name.toLowerCase().includes(q) || c.group.toLowerCase().includes(q));
+    iptvVisibleChannels = list.slice(0, 300);
 
     _lastActiveIptvBtn = null;
     box.innerHTML = "";
@@ -81,7 +135,7 @@
     }
 
     const frag = document.createDocumentFragment();
-    for (const ch of list.slice(0, 300)) {
+    for (const ch of iptvVisibleChannels) {
       const isCur = state.iptv.currentChannel && state.iptv.currentChannel.id === ch.id;
       const btn = document.createElement("button");
       btn.className = `iptv-ch-btn ${isCur ? "active" : ""}`;
@@ -145,13 +199,20 @@
     }
 
     _syncActiveIptvChannelO1(ch.id);
+    rememberIptvChannel(ch);
 
     const rawUrl = ch.urls[safeIdx];
     const proxyUrl = `/api/iptv/stream?url=${encodeURIComponent(rawUrl)}`;
     const video = $("#iptv-video");
 
+    const markLive = () => {
+      $("#iptv-now-status").textContent = `直播中 · ${ch.group}`;
+      $("#iptv-live-dot")?.classList.remove("hidden");
+    };
+
     const tryNextLine = (reason) => {
       if (state.iptv.currentChannel?.id !== ch.id || state.iptv.lineIndex !== safeIdx) return;
+      $("#iptv-live-dot")?.classList.add("hidden");
       if (safeIdx + 1 < ch.urls.length) {
         $("#iptv-now-status").textContent = `线路 ${safeIdx + 1} 不可用，自动切换线路 ${safeIdx + 2}...`;
         playIptvChannel(ch, safeIdx + 1);
@@ -175,7 +236,7 @@
       hls.loadSource(proxyUrl);
       hls.attachMedia(video);
       hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
-        $("#iptv-now-status").textContent = `直播中 · ${ch.group}`;
+        markLive();
         video.play().catch(() => {});
       });
       hls.on(window.Hls.Events.ERROR, (_, data) => {
@@ -188,13 +249,14 @@
     } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
       video.src = proxyUrl;
       video.onloadedmetadata = () => {
-        $("#iptv-now-status").textContent = `直播中 · ${ch.group}`;
+        markLive();
         video.play().catch(() => {});
       };
       video.onerror = () => tryNextLine("格式不支持或源失效");
     } else {
       video.src = proxyUrl;
       video.play().catch(() => {});
+      markLive();
     }
   }
 
@@ -226,6 +288,8 @@
     clearTimeout(_iptvSearchTimer);
     _iptvSearchTimer = setTimeout(renderIptvChannels, 150);
   });
+  $("#btn-iptv-prev-ch")?.addEventListener("click", () => stepIptvChannel(-1));
+  $("#btn-iptv-next-ch")?.addEventListener("click", () => stepIptvChannel(1));
   $("#btn-iptv-next-line")?.addEventListener("click", () => {
     if (state.iptv.currentChannel) playIptvChannel(state.iptv.currentChannel, state.iptv.lineIndex + 1);
   });

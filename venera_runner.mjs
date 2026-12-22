@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 /**
- * Lightweight Venera ComicSource JS Runtime for NovaNAS.
- * Executes Venera .js plugins (explore / search / detail / pages) and outputs JSON to stdout.
+ * High-speed Venera ComicSource JS Runtime for NovaNAS.
+ * Supports both one-shot CLI mode and persistent --daemon JSON-RPC mode.
+ * Fixes proxy URL normalization, CSS.escape, Network.fetchBytes, cookie jar, and onThumbnailLoad headers.
  */
 import fs from "node:fs";
 import path from "node:path";
+import readline from "node:readline";
 import vm from "node:vm";
 import crypto from "node:crypto";
 import { createRequire } from "node:module";
@@ -13,21 +15,43 @@ const HOME = process.env.HOME || "/data/data/com.termux/files/home";
 const SOURCES_DIR = process.env.VENERA_SOURCES_DIR || path.join(HOME, "novanas", "venera_sources");
 const RT_DIR = process.env.VENERA_RT_DIR || path.join(HOME, "novanas", "venera_rt");
 const DATA_DIR = path.join(HOME, "novanas", "venera_data");
-const PROXY_URL = (process.env.VENERA_PROXY || "").trim();
+
+function normalizeProxyUrl(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s)) return s;
+  return `http://${s}`;
+}
+
+const PROXY_URL = normalizeProxyUrl(process.env.VENERA_PROXY || "");
 
 const reqFromRt = createRequire(path.join(RT_DIR, "package.json"));
 const cheerio = reqFromRt("cheerio");
 const { fetch: undiciFetch, ProxyAgent, Agent } = reqFromRt("undici");
 
-const dispatcher = PROXY_URL
-  ? new ProxyAgent({ uri: PROXY_URL, connect: { rejectUnauthorized: false } })
-  : new Agent({ connect: { rejectUnauthorized: false } });
+const directDispatcher = new Agent({ connect: { rejectUnauthorized: false } });
+let dispatcher = directDispatcher;
+if (PROXY_URL) {
+  try {
+    dispatcher = new ProxyAgent({ uri: PROXY_URL, connect: { rejectUnauthorized: false } });
+  } catch (err) {
+    process.stderr.write(`[venera_runner] Invalid proxy URL ignored (${PROXY_URL}): ${err?.message || err}\n`);
+    dispatcher = directDispatcher;
+  }
+}
 
 // Redirect console.log inside plugins to stderr so stdout stays clean JSON
 const realStdoutWrite = process.stdout.write.bind(process.stdout);
 console.log = (...args) => process.stderr.write(args.join(" ") + "\n");
 console.info = console.log;
 console.warn = console.log;
+
+// ---- Polyfills ----
+if (!globalThis.CSS || typeof globalThis.CSS.escape !== "function") {
+  globalThis.CSS = {
+    escape: (s) => String(s ?? "").replace(/[^a-zA-Z0-9_-]/g, "\\$&"),
+  };
+}
 
 // ---- Venera Data Classes ----
 class Comic {
@@ -208,8 +232,14 @@ class HtmlDocument {
   }
 
   getElementById(id) {
-    const found = this.$(`#${CSS.escape ? id : id}`)[0] || this.$(`[id="${id}"]`)[0];
-    return found ? new HtmlElement(this.$, found) : null;
+    const sid = String(id ?? "");
+    const safe = sid.replace(/["\\]/g, "\\$&");
+    try {
+      const found = this.$(`[id="${safe}"]`)[0];
+      return found ? new HtmlElement(this.$, found) : null;
+    } catch {
+      return null;
+    }
   }
 
   dispose() {
@@ -260,14 +290,54 @@ const Convert = {
   },
 };
 
-// ---- Network ----
+// ---- Network (with cookie jar + fetchBytes) ----
 const cookieJar = new Map();
 
-async function sendRequest(method, url, headers = {}, data = undefined) {
+function _getCookieHeader(url) {
+  try {
+    const host = new URL(url).hostname;
+    const list = cookieJar.get(host);
+    if (!list || !list.length) return "";
+    return list.map((c) => `${c.name}=${c.value}`).join("; ");
+  } catch {
+    return "";
+  }
+}
+
+function _storeResponseCookies(url, res) {
+  try {
+    const host = new URL(url).hostname;
+    let rawList = [];
+    if (typeof res.headers.getSetCookie === "function") {
+      rawList = res.headers.getSetCookie() || [];
+    } else {
+      const sc = res.headers.get("set-cookie");
+      if (sc) rawList = [sc];
+    }
+    if (!rawList.length) return;
+    const cur = new Map((cookieJar.get(host) || []).map((c) => [c.name, c]));
+    for (const sc of rawList) {
+      const first = String(sc).split(";", 1)[0].trim();
+      const eq = first.indexOf("=");
+      if (eq > 0) {
+        const name = first.slice(0, eq).trim();
+        const value = first.slice(eq + 1).trim();
+        cur.set(name, new Cookie({ name, value, domain: host }));
+      }
+    }
+    cookieJar.set(host, Array.from(cur.values()));
+  } catch {}
+}
+
+function _prepareRequest(method, url, headers = {}, data = undefined) {
   const hdrs = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
     ...(headers || {}),
   };
+  if (!Object.keys(hdrs).some((k) => k.toLowerCase() === "cookie")) {
+    const ck = _getCookieHeader(url);
+    if (ck) hdrs["Cookie"] = ck;
+  }
   let body = undefined;
   if (data !== undefined && data !== null && method !== "GET" && method !== "HEAD") {
     if (typeof data === "string" || Buffer.isBuffer(data) || data instanceof Uint8Array) {
@@ -279,8 +349,13 @@ async function sendRequest(method, url, headers = {}, data = undefined) {
       }
     }
   }
+  return { hdrs, body };
+}
+
+async function sendRequest(method, url, headers = {}, data = undefined) {
+  const { hdrs, body } = _prepareRequest(method, url, headers, data);
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 20000);
+  const timer = setTimeout(() => ctrl.abort(), 16000);
   try {
     const res = await undiciFetch(url, {
       method,
@@ -290,10 +365,34 @@ async function sendRequest(method, url, headers = {}, data = undefined) {
       redirect: "follow",
       signal: ctrl.signal,
     });
+    _storeResponseCookies(res.url || url, res);
     const text = await res.text();
     const outHeaders = {};
     res.headers.forEach((v, k) => { outHeaders[k] = v; });
     return { status: res.status, headers: outHeaders, body: text };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchBytes(method, url, headers = {}, data = undefined) {
+  const { hdrs, body } = _prepareRequest(method, url, headers, data);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 16000);
+  try {
+    const res = await undiciFetch(url, {
+      method,
+      headers: hdrs,
+      body,
+      dispatcher,
+      redirect: "follow",
+      signal: ctrl.signal,
+    });
+    _storeResponseCookies(res.url || url, res);
+    const ab = await res.arrayBuffer();
+    const outHeaders = {};
+    res.headers.forEach((v, k) => { outHeaders[k] = v; });
+    return { status: res.status, headers: outHeaders, body: new Uint8Array(ab) };
   } finally {
     clearTimeout(timer);
   }
@@ -305,13 +404,14 @@ const Network = {
   put: (url, headers, data) => sendRequest("PUT", url, headers, data),
   delete: (url, headers) => sendRequest("DELETE", url, headers),
   sendRequest,
+  fetchBytes,
   getCookies: async (url) => cookieJar.get(new URL(url).hostname) || [],
   setCookies: async (url, list) => cookieJar.set(new URL(url).hostname, list || []),
   deleteCookies: async (url) => cookieJar.delete(new URL(url).hostname),
 };
 
-// Mount globals for Venera plugins
-Object.assign(globalThis, {
+// Shared runtime globals mounted into per-plugin sandbox contexts
+const sharedGlobals = {
   ComicSource,
   Comic,
   ComicDetails,
@@ -322,6 +422,7 @@ Object.assign(globalThis, {
   HtmlElement,
   Convert,
   Network,
+  CSS: globalThis.CSS,
   APP: { version: "1.6.0", locale: "zh_CN" },
   UI: {
     showMessage: () => {},
@@ -333,44 +434,112 @@ Object.assign(globalThis, {
   createUuid: () => crypto.randomUUID(),
   randomInt: (min, max) => Math.floor(Math.random() * (max - min + 1)) + min,
   randomDouble: (min, max) => Math.random() * (max - min) + min,
-});
+  URL,
+  URLSearchParams,
+  TextEncoder,
+  TextDecoder,
+  Buffer,
+  Uint8Array,
+  ArrayBuffer,
+  DataView,
+  setTimeout,
+  clearTimeout,
+  setInterval,
+  clearInterval,
+  console,
+  atob: globalThis.atob,
+  btoa: globalThis.btoa,
+  fetch: undiciFetch,
+};
+
+let indexCache = { mtimeMs: 0, list: [] };
+const pluginCache = new Map();
+
+function readIndexList() {
+  const indexPath = path.join(SOURCES_DIR, "index.json");
+  const st = fs.statSync(indexPath);
+  if (indexCache.mtimeMs !== st.mtimeMs) {
+    indexCache = {
+      mtimeMs: st.mtimeMs,
+      list: JSON.parse(fs.readFileSync(indexPath, "utf8")),
+    };
+  }
+  return indexCache.list;
+}
 
 function loadPluginByKey(key) {
-  const indexPath = path.join(SOURCES_DIR, "index.json");
-  const list = JSON.parse(fs.readFileSync(indexPath, "utf8"));
+  const list = readIndexList();
   const meta = list.find((x) => x.key === key);
   if (!meta) throw new Error(`Unknown Venera source key: ${key}`);
   const filePath = path.join(SOURCES_DIR, meta.fileName);
+  const st = fs.statSync(filePath);
+  const cached = pluginCache.get(key);
+  if (cached && cached.mtimeMs === st.mtimeMs && cached.filePath === filePath) {
+    return { inst: cached.inst, meta };
+  }
   const code = fs.readFileSync(filePath, "utf8");
   const m = code.match(/class\s+([A-Za-z0-9_$]+)\s+extends\s+ComicSource/);
   if (!m) throw new Error(`Cannot find ComicSource subclass in ${meta.fileName}`);
   const clsName = m[1];
+  const sandbox = { ...sharedGlobals };
+  sandbox.globalThis = sandbox;
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  const ctx = vm.createContext(sandbox);
   const wrapped = `${code}\n;globalThis.__VENERA_EXPORT__ = new ${clsName}();`;
-  vm.runInThisContext(wrapped, { filename: filePath });
-  const inst = globalThis.__VENERA_EXPORT__;
+  vm.runInContext(wrapped, ctx, { filename: filePath, timeout: 5000 });
+  const inst = sandbox.__VENERA_EXPORT__;
   if (typeof inst.init === "function") inst.init();
+  pluginCache.set(key, { inst, mtimeMs: st.mtimeMs, filePath });
   return { inst, meta };
 }
 
-function normalizeComic(c, key) {
+function resolveCover(inst, rawCover) {
+  const cover = String(rawCover || "");
+  if (!cover) return { cover: "", coverHeaders: {} };
+  if (inst && inst.comic && typeof inst.comic.onThumbnailLoad === "function") {
+    try {
+      const cfg = inst.comic.onThumbnailLoad(cover);
+      if (cfg && typeof cfg === "object") {
+        return {
+          cover: String(cfg.url || cover),
+          coverHeaders: cfg.headers && typeof cfg.headers === "object" ? cfg.headers : {},
+        };
+      }
+    } catch {}
+  }
+  return { cover, coverHeaders: {} };
+}
+
+function normalizeComic(c, key, inst) {
+  const { cover, coverHeaders } = resolveCover(inst, c.cover);
   return {
     id: String(c.id ?? ""),
     source: `venera:${key}`,
     title: String(c.title ?? "未命名"),
     desc: String(c.description || c.subTitle || "").slice(0, 200),
-    cover: String(c.cover || ""),
+    cover,
+    coverHeaders,
     tags: Array.isArray(c.tags) ? c.tags.slice(0, 4).map(String) : [],
     status: String(c.subTitle || ""),
   };
 }
 
+function _isMapLike(obj) {
+  return !!obj && (obj instanceof Map || (typeof obj.entries === "function" && typeof obj.get === "function" && typeof obj.set === "function"));
+}
+
+function _isArrayLikeReal(obj) {
+  return Array.isArray(obj) || (obj && typeof obj.length === "number" && typeof obj !== "string" && typeof obj !== "function");
+}
+
 function flattenChapters(chapters) {
   const out = [];
   if (!chapters) return out;
-  const entries = chapters instanceof Map ? Array.from(chapters.entries()) : Object.entries(chapters);
+  const entries = _isMapLike(chapters) ? Array.from(chapters.entries()) : Object.entries(chapters);
   for (const [k, v] of entries) {
-    if (v instanceof Map || (v && typeof v === "object" && !Array.isArray(v))) {
-      const subEntries = v instanceof Map ? Array.from(v.entries()) : Object.entries(v);
+    if (_isMapLike(v) || (v && typeof v === "object" && !Array.isArray(v))) {
+      const subEntries = _isMapLike(v) ? Array.from(v.entries()) : Object.entries(v);
       for (const [sk, sv] of subEntries) {
         out.push({ id: String(sk), title: `${k} · ${sv}` });
       }
@@ -381,12 +550,10 @@ function flattenChapters(chapters) {
   return out;
 }
 
-async function main() {
-  const [, , action, key, arg1, arg2] = process.argv;
+async function runAction(action, key, arg1 = "", arg2 = "") {
   if (!action || !key) throw new Error("Usage: venera_runner.mjs <explore|search|detail|pages> <key> [args...]");
   const { inst } = loadPluginByKey(key);
 
-  let result;
   if (action === "explore") {
     const page = parseInt(arg1 || "1", 10) || 1;
     const exp = (inst.explore || [])[0];
@@ -402,7 +569,6 @@ async function main() {
       } else if (res && Array.isArray(res.comics)) {
         rawComics.push(...res.comics);
       } else if (res && typeof res === "object") {
-        // singlePageWithMultiPart returns { "推荐": [Comic...], "热门": [Comic...] }
         for (const val of Object.values(res)) {
           if (Array.isArray(val)) rawComics.push(...val);
           else if (val && Array.isArray(val.comics)) rawComics.push(...val.comics);
@@ -412,15 +578,17 @@ async function main() {
     const seen = new Set();
     const books = [];
     for (const c of rawComics) {
-      const norm = normalizeComic(c, key);
+      const norm = normalizeComic(c, key, inst);
       if (norm.id && !seen.has(norm.id)) {
         seen.add(norm.id);
         books.push(norm);
       }
     }
-    result = { books: books.slice(0, 48) };
-  } else if (action === "search") {
-    const kw = arg1 || "";
+    return { books: books.slice(0, 48) };
+  }
+
+  if (action === "search") {
+    const kw = String(arg1 || "");
     const page = parseInt(arg2 || "1", 10) || 1;
     if (!inst.search || typeof inst.search.load !== "function") {
       throw new Error("此漫画源不支持搜索");
@@ -433,12 +601,14 @@ async function main() {
     });
     const res = await inst.search.load(kw, defaultOpts, page);
     const rawComics = Array.isArray(res) ? res : (res?.comics || []);
-    result = { books: rawComics.map((c) => normalizeComic(c, key)).slice(0, 48) };
-  } else if (action === "detail") {
-    const comicId = arg1 || "";
+    return { books: rawComics.map((c) => normalizeComic(c, key, inst)).slice(0, 48) };
+  }
+
+  if (action === "detail") {
+    const comicId = String(arg1 || "");
     const det = await inst.comic.loadInfo(comicId);
     const tags = [];
-    if (det.tags instanceof Map) {
+    if (_isMapLike(det.tags)) {
       for (const vals of det.tags.values()) {
         if (Array.isArray(vals)) tags.push(...vals);
       }
@@ -447,17 +617,21 @@ async function main() {
         if (Array.isArray(vals)) tags.push(...vals);
       }
     }
-    result = {
+    const { cover, coverHeaders } = resolveCover(inst, det.cover);
+    return {
       id: comicId,
       title: String(det.title || ""),
-      cover: String(det.cover || ""),
+      cover,
+      coverHeaders,
       desc: String(det.description || det.subTitle || "").slice(0, 300),
       tags: tags.slice(0, 6).map(String),
       chapters: flattenChapters(det.chapters),
     };
-  } else if (action === "pages") {
-    const comicId = arg1 || "";
-    const epId = arg2 || "";
+  }
+
+  if (action === "pages") {
+    const comicId = String(arg1 || "");
+    const epId = String(arg2 || "");
     const res = await inst.comic.loadEp(comicId, epId);
     const rawImgs = Array.isArray(res) ? res : (res?.images || []);
     const images = [];
@@ -473,15 +647,52 @@ async function main() {
       }
       if (url) images.push({ url, headers });
     }
-    result = { images };
-  } else {
-    throw new Error(`Unknown action: ${action}`);
+    return { images };
   }
 
+  throw new Error(`Unknown action: ${action}`);
+}
+
+function formatError(err) {
+  const msg = String(err?.message || err || "Venera 插件执行失败").replace(/\s+/g, " ").trim();
+  return msg.slice(0, 260);
+}
+
+async function startDaemon() {
+  const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+  rl.on("line", async (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let req;
+    try {
+      req = JSON.parse(trimmed);
+    } catch {
+      return;
+    }
+    const id = req.id;
+    try {
+      const args = Array.isArray(req.args) ? req.args : [];
+      const result = await runAction(req.action, req.key, args[0], args[1]);
+      realStdoutWrite(JSON.stringify({ id, ok: true, result }) + "\n");
+    } catch (err) {
+      realStdoutWrite(JSON.stringify({ id, ok: false, error: formatError(err) }) + "\n");
+    }
+  });
+  rl.on("close", () => process.exit(0));
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  if (args[0] === "--daemon") {
+    await startDaemon();
+    return;
+  }
+  const [action, key, arg1, arg2] = args;
+  const result = await runAction(action, key, arg1, arg2);
   realStdoutWrite(JSON.stringify(result));
 }
 
 main().catch((err) => {
-  process.stderr.write((err?.stack || err?.message || String(err)) + "\n");
+  process.stderr.write(formatError(err) + "\n");
   process.exit(1);
 });
